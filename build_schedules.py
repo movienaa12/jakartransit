@@ -297,7 +297,8 @@ def build_krl():
                 times.append(s)
             stt = stats(times)
             if stt:
-                dirs.append({"from": frm, "to": to, **stt})
+                row = {"from": frm, "to": to, **stt, "times": [s2t(t) for t in sorted(times)]}
+                dirs.append(row)
         if not dirs:
             warn.append(f"{line_id}: tanpa grup")
             continue
@@ -325,13 +326,25 @@ def build_manual():
         if not info:
             return {"src": "Kanal resmi operator LRT", "groups": fallback_groups, "note": note}
         st = info.get("stats", {})
+        deps_by_to = {d["to"]: d.get("deps", {}) for d in info.get("dirs", [])}
+
+        def attach_times(dir_list, day_key):
+            out_dirs = []
+            for d in dir_list:
+                row = dict(d)
+                deps = deps_by_to.get(d.get("to"), {}).get(day_key)
+                if deps:
+                    row["times"] = [s2t(t) for t in sorted(deps)]
+                out_dirs.append(row)
+            return out_dirs
+
         groups = []
         if "weekday" in st:
-            groups.append({"day": "Hari biasa (Sen–Jum)", "dirs": st["weekday"]})
+            groups.append({"day": "Hari biasa (Sen–Jum)", "dirs": attach_times(st["weekday"], "weekday")})
         if "weekend" in st:
-            groups.append({"day": "Akhir pekan / hari libur", "dirs": st["weekend"]})
+            groups.append({"day": "Akhir pekan / hari libur", "dirs": attach_times(st["weekend"], "weekend")})
         if "all" in st:
-            groups.append({"day": "Setiap hari", "dirs": st["all"]})
+            groups.append({"day": "Setiap hari", "dirs": attach_times(st["all"], "all")})
         return {
             "src": f"{info['src']} · diunduh {lrt_fetched}",
             "srcUrl": info["srcUrl"],

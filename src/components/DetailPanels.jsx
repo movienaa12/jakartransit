@@ -220,9 +220,11 @@ export function LineDetailPanel({
   onSelectStation,
 }) {
   const [showAllDirs, setShowAllDirs] = useState(false);
+  const [expandedDirs, setExpandedDirs] = useState({});
 
   useEffect(() => {
     setShowAllDirs(false);
+    setExpandedDirs({});
   }, [line.id]);
 
   const meta = MODE_META[line.mode] || MODE_META.tj;
@@ -325,19 +327,32 @@ export function LineDetailPanel({
                             : d.n
                             ? `${d.n} perjalanan/hari`
                             : "";
-                          return (
-                            <div
-                              key={di}
-                              className="flex items-center justify-between gap-3 px-3 py-2.5 text-xs"
-                            >
+                          const times = Array.isArray(d.times) ? d.times : [];
+                          const dirKey = `${gi}-${di}`;
+                          const autoOpen = times.length > 0 && times.length <= 12;
+                          const canToggle = times.length > 12;
+                          const isOpen = autoOpen || Boolean(expandedDirs[dirKey]);
+
+                          const rowHeader = (
+                            <div className="flex items-center justify-between gap-3">
                               <div className="min-w-0 flex-1">
                                 <p className="truncate font-bold text-foreground">{dirLabel}</p>
-                                {(freqText || d.peak) && (
+                                {(freqText || d.peak || canToggle) && (
                                   <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
                                     {freqText && <span>{freqText}</span>}
                                     {d.peak && (
                                       <span className="rounded-md bg-accent px-1.5 py-0.5 text-[10px] font-semibold text-accent-foreground">
                                         Sibuk {d.peak}
+                                      </span>
+                                    )}
+                                    {canToggle && (
+                                      <span className="inline-flex items-center gap-0.5 font-semibold text-primary">
+                                        {isOpen ? "Sembunyikan jam" : `${times.length} jam`}
+                                        {isOpen ? (
+                                          <ChevronUp className="size-3" aria-hidden="true" />
+                                        ) : (
+                                          <ChevronDown className="size-3" aria-hidden="true" />
+                                        )}
                                       </span>
                                     )}
                                   </div>
@@ -346,6 +361,52 @@ export function LineDetailPanel({
                               <span className="shrink-0 font-extrabold tabular-nums text-foreground">
                                 {formatDotClock(d.first)}–{formatDotClock(d.last)}
                               </span>
+                            </div>
+                          );
+
+                          return (
+                            <div key={di} className="text-xs">
+                              {canToggle ? (
+                                <button
+                                  type="button"
+                                  aria-expanded={isOpen}
+                                  onClick={() =>
+                                    setExpandedDirs((prev) => ({
+                                      ...prev,
+                                      [dirKey]: !prev[dirKey],
+                                    }))
+                                  }
+                                  className="block w-full cursor-pointer px-3 py-2.5 text-left transition-colors hover:bg-muted/70"
+                                >
+                                  {rowHeader}
+                                </button>
+                              ) : (
+                                <div className="px-3 py-2.5">{rowHeader}</div>
+                              )}
+                              {isOpen && times.length > 0 && (
+                                <div
+                                  className={`px-3 pb-2.5 ${
+                                    canToggle ? "pt-0.5" : "-mt-0.5"
+                                  }`}
+                                >
+                                  <div
+                                    className={`flex flex-wrap gap-1.5 ${
+                                      times.length > 24
+                                        ? "ptj-scroll max-h-40 overflow-y-auto pr-1"
+                                        : ""
+                                    }`}
+                                  >
+                                    {times.map((t, ti) => (
+                                      <span
+                                        key={`${t}-${ti}`}
+                                        className="rounded-lg border border-border/75 bg-card px-2 py-0.5 text-[11px] font-bold tabular-nums text-foreground"
+                                      >
+                                        {formatDotClock(t)}
+                                      </span>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
                             </div>
                           );
                         })}

@@ -229,7 +229,11 @@ test("Plered removed; Walahar (10 stasiun) and Jatiluhur (8 stasiun) match Gapek
 
   const schedTxt = fs.readFileSync(new URL("../../js/schedules.js", import.meta.url), "utf8");
   const sched = JSON.parse(schedTxt.slice(schedTxt.indexOf("{"), schedTxt.lastIndexOf("}") + 1));
-  assert.ok(sched["krl-LJ"] && sched["krl-LW"]);
+  assert.ok(sched["krl-LJ"] && sched["krl-LW"] && sched["krl-LM"]);
+  assert.equal(sched["krl-LM"].groups[0].dirs[0].times.length, 7);
+  assert.equal(sched["krl-LM"].groups[0].dirs[1].times.length, 7);
+  assert.equal(sched["krl-LW"].groups[0].dirs[0].times.length, 5);
+  assert.equal(sched["krl-LJ"].groups[0].dirs[0].times.length, 2);
 
   const gapekaTxt = fs.readFileSync(new URL("../../js/gapeka.js", import.meta.url), "utf8");
   const gapeka = JSON.parse(gapekaTxt.slice(gapekaTxt.indexOf("{"), gapekaTxt.lastIndexOf("}") + 1));
