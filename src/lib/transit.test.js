@@ -1,0 +1,646 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import test from "node:test";
+import {
+  buildSearchIndex,
+  extractLegPath,
+  filterTransitData,
+  findNearestStation,
+  findRoute,
+  findRouteOptions,
+  getLineDisplayName,
+  getLineVisual,
+  getMapTopologyMeta,
+  getRouteDayDepartures,
+  getStationBoard,
+  getStationCodes,
+  getStationLineCode,
+  haversineMeters,
+  MODE_META,
+  MODE_ORDER,
+  runSearch,
+} from "./transit.js";
+
+const rawData = JSON.parse(
+  fs
+    .readFileSync(new URL("../../js/data.js", import.meta.url), "utf8")
+    .replace(/^window\.TRANSIT_DATA=/, "")
+    .replace(/;?\s*$/, "")
+);
+const data = filterTransitData(rawData);
+
+const byName = (q) => data.stations.find((s) => s.name.toLowerCase().includes(q.toLowerCase()));
+const lineById = Object.fromEntries(data.lines.map((l) => [l.id, l]));
+
+test("findRoute finds direct MRT route with zero transfers", () => {
+  const from = byName("Lebak Bulus");
+  const to = byName("Bundaran HI");
+  const route = findRoute(data, from.id, to.id);
+
+  assert.ok(route);
+  assert.equal(route.sameStation, false);
+  assert.equal(route.transfers, 0);
+  assert.equal(route.legs.length, 1);
+  assert.equal(route.legs[0].type, "ride");
+  assert.equal(route.legs[0].line.mode, "mrt");
+  assert.equal(route.legs[0].stops[0].id, from.id);
+  assert.equal(route.legs[0].stops.at(-1).id, to.id);
+});
+
+test("findRoute connects cross-mode stations via walking transfer", () => {
+  const from = byName("Blok M");
+  const to = byName("Manggarai");
+  const route = findRoute(data, from.id, to.id);
+
+  assert.ok(route);
+  assert.equal(route.transfers, 1);
+  assert.ok(route.legs.some((l) => l.type === "walk" && l.meters <= 550));
+  assert.equal(route.legs.filter((l) => l.type === "ride").length, 2);
+});
+
+test("findRoute handles same station and unknown IDs safely", () => {
+  const s = data.stations[0];
+  const same = findRoute(data, s.id, s.id);
+  assert.equal(same.sameStation, true);
+  assert.equal(same.legs.length, 0);
+  assert.equal(findRoute(data, "does-not-exist", s.id), null);
+  assert.equal(findRoute(data, null, s.id), null);
+});
+
+test("search index filters stations vs lines and finds nearest station", () => {
+  const idx = buildSearchIndex(data);
+  const stations = runSearch(idx, "blok m", { type: "station" });
+  assert.ok(stations.length > 0 && stations.every((s) => s.type === "station"));
+
+  const commuter = runSearch(idx, "commuter", { type: "line" });
+  assert.ok(commuter.length > 0 && commuter.every((it) => it.mode === "krl"));
+  const krlAlias = runSearch(idx, "krl", { type: "line" });
+  assert.ok(krlAlias.length > 0 && krlAlias.every((it) => it.mode === "krl"));
+
+  const nearest = findNearestStation(data.stations, -6.195, 106.823);
+  assert.ok(nearest && nearest.meters < 500);
+});
+
+test("filterTransitData hides TransJakarta, renames KRL to Commuter, separates LRT Jabodebek & Jakarta, and scrubs cross-mode refs", () => {
+  assert.deepEqual(MODE_ORDER, ["mrt", "krl", "lrt-jabodebek", "lrt-jakarta"]);
+  assert.equal(MODE_META.krl.short, "Commuter");
+  assert.equal(MODE_META.krl.label, "Commuter Line");
+  assert.equal(MODE_META["lrt-jabodebek"].label, "LRT Jabodebek");
+  assert.equal(MODE_META["lrt-jakarta"].label, "LRT Jakarta");
+  assert.equal(data.lines.some((l) => l.mode === "tj"), false);
+  assert.equal(data.stations.some((s) => s.mode === "tj"), false);
+  for (const s of data.stations) {
+    assert.equal((s.modes || []).includes("tj"), false);
+    assert.equal((s.lines || []).some((id) => id.startsWith("tj-")), false);
+  }
+});
+
+test("rail geometry excludes Bandung/Garut outliers and extractLegPath hugs real tracks", () => {
+  for (const id of ["krl-B", "krl-C"]) {
+    const line = lineById[id];
+    assert.ok(line && line.paths.length > 0);
+    for (const path of line.paths) {
+      for (const [, lng] of path) {
+        assert.ok(lng <= 107.3, `${id} has outlier lng ${lng}`);
+      }
+    }
+  }
+
+  const route = findRoute(data, byName("Lebak Bulus").id, byName("Bundaran HI").id);
+  const leg = route.legs[0];
+  const pts = extractLegPath(leg.line, leg.stops);
+  assert.ok(pts.length > leg.stops.length * 4, `expected curved rail geometry, got ${pts.length} pts`);
+  assert.ok(haversineMeters(leg.stops[0], { lat: pts[0][0], lng: pts[0][1] }) < 80);
+  assert.ok(haversineMeters(leg.stops.at(-1), { lat: pts.at(-1)[0], lng: pts.at(-1)[1] }) < 80);
+
+  // Cek juga rute Commuter (double-track loop) dan LRT
+  const bogorRoute = findRoute(data, byName("Dukuh Atas").id, byName("Bogor").id);
+  for (const rLeg of bogorRoute.legs.filter((l) => l.type === "ride")) {
+    const rPts = extractLegPath(rLeg.line, rLeg.stops);
+    assert.ok(rPts.length > rLeg.stops.length, `${rLeg.line.id} should follow rail path`);
+  }
+});
+
+test("getStationBoard filters weekend-cancelled KA F and handles midnight rollover", () => {
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    TRANSIT_TIMETABLES: {},
+    TRANSIT_GAPEKA: {
+      lintas: { B: { line: "krl-B", name: "Lin Bogor" } },
+      stations: {
+        st1: [
+          {
+            l: "B",
+            d: "Bogor",
+            r: [
+              [23 * 60 + 50, "1001"],
+              [23 * 60 + 55, "1150F"],
+              [0 * 60 + 10, "1003"],
+            ],
+          },
+        ],
+      },
+    },
+    TRANSIT_RELASI: {
+      "1150F": ["Jakk", 0, "Sabtu/Minggu/Libur Nasional Batal", 0],
+    },
+  };
+
+  try {
+    const st = { id: "st1", mode: "krl", name: "Test" };
+
+    // Jumat 23:45 WIB -> ketiga kereta muncul termasuk 00:10 besok (rolling past midnight)
+    const fri = getStationBoard(st, lineById, { sec: 23 * 3600 + 45 * 60, dow: 5, d: 4, m: 12, y: 2026 });
+    assert.equal(fri.items.length, 1);
+    assert.deepEqual(
+      fri.items[0].rows.map((r) => [r.time, r.tid]),
+      [
+        ["23:50", "1001"],
+        ["23:55", "1150F"],
+        ["00:10", "1003"],
+      ]
+    );
+
+    // Sabtu 23:45 WIB -> 1150F batal di akhir pekan
+    const sat = getStationBoard(st, lineById, { sec: 23 * 3600 + 45 * 60, dow: 6, d: 5, m: 12, y: 2026 });
+    assert.deepEqual(
+      sat.items[0].rows.map((r) => r.tid),
+      ["1001", "1003"]
+    );
+  } finally {
+    globalThis.window = prevWindow;
+  }
+});
+
+test("KRL official names, codes, and semantic line tokens match KAI Commuter standard", () => {
+  const expected = [
+    ["krl-B", "B", "Commuter Line Bogor", "--line-krl-b", "circle"],
+    ["krl-C", "C", "Commuter Line Cikarang", "--line-krl-c", "circle"],
+    ["krl-R", "R", "Commuter Line Rangkasbitung", "--line-krl-r", "circle"],
+    ["krl-T", "T", "Commuter Line Tangerang", "--line-krl-t", "circle"],
+    ["krl-TP", "TP", "Commuter Line Tanjung Priok", "--line-krl-tp", "circle"],
+    ["krl-A", "A", "Commuter Line Basoetta", "--line-krl-a", "circle"],
+    ["krl-LJ", "LJ", "Commuter Line Jatiluhur", "--line-krl-lj", "square"],
+    ["krl-LW", "LW", "Commuter Line Walahar", "--line-krl-lw", "square"],
+  ];
+  for (const [id, code, name, varName, shape] of expected) {
+    const line = lineById[id];
+    assert.ok(line, `line ${id} should exist`);
+    const vis = getLineVisual(line, "krl");
+    assert.equal(vis.code, code);
+    assert.equal(vis.varName, varName);
+    assert.equal(vis.shape, shape);
+    assert.equal(getLineDisplayName(line), name);
+  }
+
+  // Commuter Line Jatiluhur (LJ) via Gapeka alias maupun ID resmi
+  const lj = getLineVisual("jatiluhur", "krl");
+  assert.equal(lj.code, "LJ");
+  assert.equal(lj.name, "Commuter Line Jatiluhur");
+  assert.equal(lj.varName, "--line-krl-lj");
+  assert.equal(lj.shape, "square");
+});
+
+test("Plered removed; Walahar (10 stasiun) and Jatiluhur (8 stasiun) match Gapeka 2026 PDF", () => {
+  assert.equal(data.stations.some((s) => s.id === "1227377761" || s.name === "Plered"), false);
+  assert.equal(lineById["krl-B"].stations.includes("1227377761"), false);
+  assert.equal(lineById["krl-C"].stations.includes("1227377761"), false);
+
+  const stById = Object.fromEntries(data.stations.map((s) => [s.id, s]));
+  const lwNames = lineById["krl-LW"].stations.map((id) => stById[id]?.name);
+  const ljNames = lineById["krl-LJ"].stations.map((id) => stById[id]?.name);
+  assert.deepEqual(lwNames, [
+    "Cikarang",
+    "Lemahabang",
+    "Kedunggedeh",
+    "Karawang",
+    "Klari",
+    "Kosambi",
+    "Dawuan",
+    "Cikampek",
+    "Cibungur",
+    "Purwakarta",
+  ]);
+  assert.deepEqual(ljNames, lwNames.slice(0, 8));
+
+  const idx = buildSearchIndex(data);
+  const jatiHits = runSearch(idx, "line jati", { type: "line" });
+  assert.ok(jatiHits.some((x) => x.id === "krl-LJ"));
+
+  const schedTxt = fs.readFileSync(new URL("../../js/schedules.js", import.meta.url), "utf8");
+  const sched = JSON.parse(schedTxt.slice(schedTxt.indexOf("{"), schedTxt.lastIndexOf("}") + 1));
+  assert.ok(sched["krl-LJ"] && sched["krl-LW"]);
+
+  const gapekaTxt = fs.readFileSync(new URL("../../js/gapeka.js", import.meta.url), "utf8");
+  const gapeka = JSON.parse(gapekaTxt.slice(gapekaTxt.indexOf("{"), gapekaTxt.lastIndexOf("}") + 1));
+  assert.equal(gapeka.lintas.jatiluhur.line, "krl-LJ");
+  assert.equal(gapeka.stations["1227377761"], undefined);
+  for (const id of ["g26-dwn", "7835804886", "g26-cbr", "g26-pwk"]) {
+    assert.ok(gapeka.stations[id]?.length > 0, `expected Gapeka board for ${id}`);
+  }
+});
+
+test("findRoute closes Cikarang loop (Jatinegara -> Matraman -> Tanah Abang) and Nambo branch (Citayam -> Cibinong)", () => {
+  const jngToThb = findRoute(data, "4797813240", byName("Tanah Abang").id);
+  assert.ok(jngToThb);
+  assert.equal(jngToThb.transfers, 0);
+  assert.equal(jngToThb.legs.length, 1);
+  assert.deepEqual(
+    jngToThb.legs[0].stops.map((s) => s.name),
+    ["Jatinegara", "Matraman", "Manggarai", "Sudirman", "BNI City", "Tanah Abang"]
+  );
+  const trackPts = extractLegPath(jngToThb.legs[0].line, jngToThb.legs[0].stops);
+  assert.ok(trackPts.length > 20, `expected real curved rail track, got ${trackPts.length} pts`);
+
+  const ctaToNmo = findRoute(data, "318841469", "1228345071");
+  assert.ok(ctaToNmo);
+  assert.equal(ctaToNmo.transfers, 0);
+  assert.deepEqual(
+    ctaToNmo.legs[0].stops.map((s) => s.name),
+    ["Citayam", "Cibinong", "Nambo"]
+  );
+});
+
+test("official station numbering resolves multi-line hubs, branches, MRT/LRT, and code search", () => {
+  const cikarang = byName("Cikarang");
+  assert.deepEqual(
+    getStationCodes(cikarang).map((c) => c.code),
+    ["C26", "LW01", "LJ01"]
+  );
+  assert.equal(getStationLineCode(cikarang, "krl-C")?.prefix, "C");
+  assert.equal(getStationLineCode(cikarang, "krl-C")?.number, "26");
+  assert.equal(getStationLineCode(cikarang, "krl-LW")?.visual.shape, "square");
+  assert.equal(getStationLineCode(cikarang, "krl-LJ")?.visual.shape, "square");
+
+  const manggarai = byName("Manggarai");
+  assert.deepEqual(
+    getStationCodes(manggarai).map((c) => c.code),
+    ["B09", "C13", "A01"]
+  );
+
+  const duri = byName("Duri");
+  assert.deepEqual(
+    getStationCodes(duri).map((c) => c.code),
+    ["C09", "T01", "A03"]
+  );
+
+  const nambo = byName("Nambo");
+  assert.deepEqual(
+    getStationCodes(nambo).map((c) => c.code),
+    ["b26"]
+  );
+
+  const lebakBulus = byName("Lebak Bulus");
+  const bundaranHi = byName("Bundaran HI");
+  assert.equal(getStationLineCode(lebakBulus, "mrt-M")?.code, "M01");
+  assert.equal(getStationLineCode(bundaranHi, "mrt-M")?.code, "M13");
+  assert.equal(getStationLineCode(lebakBulus, "mrt-M")?.visual.shape, "circle");
+  assert.equal(getStationLineCode(lebakBulus, "mrt-M")?.visual.varName, "--chart-1");
+
+  // Hanya MRT Lin Utara-Selatan (mrt-M) yang beroperasi; Lin Timur-Barat (mrt-TB) disembunyikan
+  assert.deepEqual(
+    data.lines.filter((l) => l.mode === "mrt").map((l) => l.id),
+    ["mrt-M"]
+  );
+  assert.equal(
+    data.stations.some((s) => s.name.includes("Tanjung Duren")),
+    false
+  );
+  assert.equal(
+    data.stations.filter((s) => getStationCodes(s).length === 0).length,
+    0
+  );
+
+  const lrtDukuhAtas = data.stations.find(
+    (s) => s.mode === "lrt-jabodebek" && s.name.includes("Dukuh Atas")
+  );
+  assert.deepEqual(
+    getStationCodes(lrtDukuhAtas).map((c) => c.code),
+    ["BK01", "CB01"]
+  );
+  assert.equal(getLineVisual(lineById["lrt-BK"]).varName, "--line-lrt-bk");
+  assert.equal(getLineVisual(lineById["lrt-BK"]).colorName, "Hijau");
+  assert.equal(getLineVisual(lineById["lrt-BK"]).shape, "circle");
+  assert.equal(getLineVisual(lineById["lrt-CB"]).varName, "--line-lrt-cb");
+  assert.equal(getLineVisual(lineById["lrt-CB"]).colorName, "Biru");
+  assert.equal(getLineVisual(lineById["lrt-S"]).varName, "--line-lrt-s");
+  assert.equal(getLineVisual(lineById["lrt-S"]).colorName, "Oranye");
+  assert.equal(lineById["lrt-BK"].mode, "lrt-jabodebek");
+  assert.equal(lineById["lrt-CB"].mode, "lrt-jabodebek");
+  assert.equal(lineById["lrt-S"].mode, "lrt-jakarta");
+
+  const velodrome = data.stations.find((s) => s.mode === "lrt-jakarta" && s.name === "Velodrome");
+  assert.deepEqual(
+    getStationCodes(velodrome).map((c) => c.code),
+    ["S06"]
+  );
+
+  const idx = buildSearchIndex(data);
+  assert.equal(runSearch(idx, "C26", { type: "station" })[0]?.name, "Cikarang");
+  assert.equal(runSearch(idx, "B09", { type: "station" })[0]?.name, "Manggarai");
+  assert.equal(runSearch(idx, "M06", { type: "station" })[0]?.name, "Blok M BCA");
+  assert.equal(runSearch(idx, "LW01", { type: "station" })[0]?.name, "Cikarang");
+  assert.equal(runSearch(idx, "BK14", { type: "station" })[0]?.name, "Jatimulya");
+  assert.equal(runSearch(idx, "CB12", { type: "station" })[0]?.name, "Harjamukti");
+  assert.equal(runSearch(idx, "S06", { type: "station" })[0]?.name, "Velodrome");
+});
+
+test("LRT Jabodebek and LRT Jakarta official schedules and per-station departure boards match operator sources", () => {
+  const schedTxt = fs.readFileSync(new URL("../../js/schedules.js", import.meta.url), "utf8");
+  const sched = JSON.parse(schedTxt.slice(schedTxt.indexOf("{"), schedTxt.lastIndexOf("}") + 1));
+  const ttTxt = fs.readFileSync(new URL("../../js/timetables.js", import.meta.url), "utf8");
+  const tt = JSON.parse(ttTxt.slice(ttTxt.indexOf("{"), ttTxt.lastIndexOf("}") + 1));
+
+  assert.equal(sched["lrt-BK"].srcUrl, "https://lrtjabodebek.kai.id/jadwal-keberangkatan");
+  assert.equal(sched["lrt-CB"].srcUrl, "https://lrtjabodebek.kai.id/jadwal-keberangkatan");
+  assert.equal(sched["lrt-S"].srcUrl, "https://www.lrtjakarta.co.id/schedule");
+  assert.equal(sched["lrt-BK"].groups.length, 2); // weekday + weekend
+  assert.equal(sched["lrt-CB"].groups.length, 2);
+  assert.equal(sched["lrt-S"].groups[0].dirs[0].first, "05:30");
+  assert.equal(sched["lrt-S"].groups[0].dirs[0].last, "22:30");
+  assert.equal(sched["lrt-S"].groups[0].dirs[1].first, "05:31");
+  assert.equal(sched["lrt-S"].groups[0].dirs[1].last, "22:43");
+
+  const prevWindow = globalThis.window;
+  globalThis.window = { TRANSIT_TIMETABLES: tt, TRANSIT_SCHEDULES: sched };
+  try {
+    // Jatimulya (BK14): hari biasa 05:10 -> hanya Arah Dukuh Atas BNI (05:12, 05:20, 05:29)
+    const jatimulya = data.stations.find((s) => s.mode === "lrt-jabodebek" && s.name === "Jatimulya");
+    const jmWd = getStationBoard(jatimulya, lineById, { sec: 5 * 3600 + 10 * 60, dow: 2, d: 1, m: 12, y: 2026 });
+    assert.equal(jmWd.items.length, 1);
+    assert.equal(jmWd.items[0].dest, "Dukuh Atas BNI");
+    assert.deepEqual(
+      jmWd.items[0].rows.map((r) => r.time),
+      ["05:12", "05:20", "05:29"]
+    );
+    assert.match(jmWd.srcText, /lrtjabodebek\.kai\.id/);
+
+    // Jatimulya (BK14): hari Minggu 05:20 -> jadwal akhir pekan (05:25, 05:44, 06:03)
+    const jmWe = getStationBoard(jatimulya, lineById, { sec: 5 * 3600 + 20 * 60, dow: 0, d: 6, m: 12, y: 2026 });
+    assert.deepEqual(
+      jmWe.items[0].rows.map((r) => r.time),
+      ["05:25", "05:44", "06:03"]
+    );
+
+    // Dukuh Atas LRT (BK01/CB01): hari biasa 06:00 -> Arah Jati Mulya (06:05) & Arah Harjamukti (06:09)
+    const daLrt = data.stations.find((s) => s.mode === "lrt-jabodebek" && s.name.includes("Dukuh Atas"));
+    const daWd = getStationBoard(daLrt, lineById, { sec: 6 * 3600, dow: 2, d: 1, m: 12, y: 2026 });
+    assert.equal(daWd.items.length, 2);
+    assert.equal(daWd.items[0].dest, "Jati Mulya");
+    assert.equal(daWd.items[0].rows[0].time, "06:05");
+    assert.equal(daWd.items[1].dest, "Harjamukti");
+    assert.equal(daWd.items[1].rows[0].time, "06:09");
+
+    // Velodrome (S06): 05:40 -> Arah Manggarai (05:44) & Arah Kelapa Gading (05:45)
+    const vel = data.stations.find((s) => s.mode === "lrt-jakarta" && s.name === "Velodrome");
+    const velBoard = getStationBoard(vel, lineById, { sec: 5 * 3600 + 40 * 60, dow: 2, d: 1, m: 12, y: 2026 });
+    assert.equal(velBoard.items.length, 2);
+    assert.equal(velBoard.items[0].dest, "Manggarai");
+    assert.equal(velBoard.items[0].rows[0].time, "05:44");
+    assert.equal(velBoard.items[1].dest, "Kelapa Gading");
+    assert.equal(velBoard.items[1].rows[0].time, "05:45");
+    assert.match(velBoard.srcText, /lrtjakarta\.co\.id/);
+  } finally {
+    globalThis.window = prevWindow;
+  }
+});
+
+test("Stasiun Rangkasbitung present on krl-R and krl-LM with R22/LM01 codes, route, and Gapeka board", () => {
+  const rk = byName("Rangkasbitung");
+  assert.ok(rk, "Stasiun Rangkasbitung should exist");
+  assert.equal(lineById["krl-R"].stations[0], rk.id);
+  assert.equal(lineById["krl-LM"].stations[0], rk.id);
+  assert.deepEqual(
+    getStationCodes(rk).map((c) => c.code),
+    ["R22", "LM01"]
+  );
+
+  const route = findRoute(data, rk.id, byName("Tanah Abang").id);
+  assert.ok(route && route.transfers === 0 && route.legs.length === 1);
+  assert.equal(route.legs[0].stops[0].name, "Rangkasbitung");
+  assert.equal(route.legs[0].stops.at(-1).name, "Tanah Abang");
+
+  const gapekaTxt = fs.readFileSync(new URL("../../js/gapeka.js", import.meta.url), "utf8");
+  const gapeka = JSON.parse(gapekaTxt.slice(gapekaTxt.indexOf("{"), gapekaTxt.lastIndexOf("}") + 1));
+  const rkGroups = gapeka.stations[rk.id];
+  assert.ok(Array.isArray(rkGroups) && rkGroups.length === 4);
+  assert.equal(
+    rkGroups.reduce((n, g) => n + g.r.length, 0),
+    64
+  );
+
+  const stById = Object.fromEntries(data.stations.map((s) => [s.id, s]));
+  const lmStops = lineById["krl-LM"].stations.map((id) => stById[id]);
+  assert.deepEqual(
+    lmStops.map((s) => s.name),
+    [
+      "Rangkasbitung",
+      "Jambu Baru",
+      "Catang",
+      "Cikeusal",
+      "Walantaka",
+      "Serang",
+      "Karangantu",
+      "Tonjong Baru",
+      "Cilegon",
+      "Krenceng",
+      "Merak",
+    ]
+  );
+  assert.deepEqual(
+    lmStops.map((s) => getStationLineCode(s, "krl-LM")?.code),
+    ["LM01", "LM02", "LM03", "LM04", "LM05", "LM06", "LM07", "LM08", "LM09", "LM10", "LM11"]
+  );
+  for (const s of lmStops) {
+    assert.ok(gapeka.stations[s.id]?.length > 0, `expected Gapeka board for ${s.name}`);
+  }
+
+  const thbToMer = findRoute(data, byName("Tanah Abang").id, byName("Merak").id);
+  assert.ok(thbToMer && thbToMer.transfers === 1);
+  const merakLeg = thbToMer.legs.find((l) => l.type === "ride" && l.line.id === "krl-LM");
+  assert.ok(merakLeg && merakLeg.stops.length === 11);
+  assert.ok(extractLegPath(merakLeg.line, merakLeg.stops).length > 100);
+});
+
+test("findRouteOptions returns Manggarai + Full Racket Kampung Bandan options with real per-stop times", () => {
+  const loadWin = (rel, marker) => {
+    const txt = fs.readFileSync(new URL(rel, import.meta.url), "utf8");
+    const i = txt.lastIndexOf(marker);
+    const b = txt.indexOf("{", i);
+    return JSON.parse(txt.slice(b, txt.lastIndexOf("}") + 1));
+  };
+
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    TRANSIT_GAPEKA: loadWin("../../js/gapeka.js", "window.TRANSIT_GAPEKA"),
+    TRANSIT_RELASI: loadWin("../../js/relasi.js", "window.TRANSIT_RELASI"),
+    TRANSIT_TIMETABLES: loadWin("../../js/timetables.js", "window.TRANSIT_TIMETABLES"),
+  };
+  try {
+    const opts = findRouteOptions(data, byName("Tanah Abang").id, byName("Cikarang").id, {
+      sec: 5 * 3600 + 30 * 60,
+      dow: 2,
+    });
+    assert.equal(opts.length, 2);
+    assert.equal(opts[0].viaLabel, "via Manggarai");
+    assert.equal(opts[0].speedTag, "fastest");
+    assert.equal(opts[0].departTime, "05.46");
+    assert.equal(opts[0].legs[0].trainId, "5026");
+    assert.equal(opts[0].legs[0].stopTimes.length, opts[0].legs[0].stops.length);
+
+    assert.equal(opts[1].viaLabel, "via Kampung Bandan (Full Racket)");
+    assert.equal(opts[1].speedTag, "slowest");
+    assert.equal(opts[1].isFullRacket, true);
+    assert.equal(opts[1].departTime, "06.01");
+    assert.equal(opts[1].legs[0].trainId, "5509 → 5510");
+    assert.equal(opts[1].legs[0].stopTimes.length, opts[1].legs[0].stops.length);
+    for (const opt of opts) {
+      const st = opt.legs[0].stopTimes;
+      for (let i = 1; i < st.length; i++) {
+        assert.ok(st[i].sec > st[i - 1].sec, `non-monotonic stop time at ${i} on ${opt.viaLabel}`);
+      }
+    }
+
+    // Pada 04:55: Full Racket tiba 06.49 paling awal, via Manggarai perjalanan tersingkat (75m vs 96m)
+    const earlyOpts = findRouteOptions(data, byName("Tanah Abang").id, byName("Cikarang").id, {
+      sec: 4 * 3600 + 55 * 60,
+      dow: 2,
+    });
+    assert.equal(earlyOpts.length, 2);
+    assert.ok(earlyOpts[0].arriveSec < earlyOpts[1].arriveSec);
+    assert.equal(earlyOpts[0].viaLabel, "via Kampung Bandan (Full Racket)");
+    assert.equal(earlyOpts[0].speedTag, "earliest_arrival");
+    assert.equal(earlyOpts[1].viaLabel, "via Manggarai");
+    assert.equal(earlyOpts[1].speedTag, "shortest_ride");
+
+    // Cisauk -> Karawang @ 05:00: koridor bersama Cikarang-Karawang memilih Walahar (08.05->08.41), bukan menunggu Jatiluhur 15.34
+    const cskToKw = findRouteOptions(data, byName("Cisauk").id, byName("Karawang").id, {
+      sec: 5 * 3600,
+      dow: 2,
+    });
+    assert.ok(cskToKw.length >= 1);
+    const bestKw = cskToKw[0];
+    const lastRide = bestKw.legs.filter((l) => l.type === "ride").at(-1);
+    assert.equal(lastRide.line.id, "krl-LW");
+    assert.ok(bestKw.arriveSec < 10 * 3600, `expected morning arrival, got ${bestKw.arriveTime}`);
+
+    // LRT Jabodebek per-stop real timetable
+    const jm = data.stations.find((s) => s.mode === "lrt-jabodebek" && s.name === "Jatimulya");
+    const da = data.stations.find((s) => s.mode === "lrt-jabodebek" && s.name.includes("Dukuh Atas"));
+    const lrtOpts = findRouteOptions(data, jm.id, da.id, { sec: 6 * 3600, dow: 2 });
+    assert.equal(lrtOpts.length, 1);
+    assert.equal(lrtOpts[0].departTime, "06.02");
+    assert.equal(lrtOpts[0].legs[0].stopTimes.length, lrtOpts[0].legs[0].stops.length);
+  } finally {
+    globalThis.window = prevWindow;
+  }
+});
+
+test("getRouteDayDepartures lists practical same-day departures for advance planning (Walahar + Jatiluhur)", () => {
+  const loadWin = (rel, marker) => {
+    const txt = fs.readFileSync(new URL(rel, import.meta.url), "utf8");
+    const i = txt.lastIndexOf(marker);
+    const b = txt.indexOf("{", i);
+    return JSON.parse(txt.slice(b, txt.lastIndexOf("}") + 1));
+  };
+
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    TRANSIT_GAPEKA: loadWin("../../js/gapeka.js", "window.TRANSIT_GAPEKA"),
+    TRANSIT_RELASI: loadWin("../../js/relasi.js", "window.TRANSIT_RELASI"),
+    TRANSIT_TIMETABLES: loadWin("../../js/timetables.js", "window.TRANSIT_TIMETABLES"),
+  };
+  try {
+    // Cikarang -> Karawang: semua 7 jadwal lokal harian (5 Walahar + 2 Jatiluhur)
+    const ckrKw = findRouteOptions(data, byName("Cikarang").id, byName("Karawang").id, {
+      sec: 4 * 3600,
+      dow: 2,
+    })[0];
+    const ckrSlots = getRouteDayDepartures(data, ckrKw, 2, { afterSec: 0, limit: 8 });
+    assert.deepEqual(
+      ckrSlots.map((s) => s.departTime),
+      ["06.14", "08.05", "11.03", "13.25", "15.34", "18.50", "21.05"]
+    );
+    assert.equal(ckrSlots[1].legs[0].line.id, "krl-LW"); // 08.05 Walahar
+    assert.equal(ckrSlots[4].legs[0].line.id, "krl-LJ"); // 15.34 Jatiluhur
+
+    // Cisauk -> Karawang (hari kerja): 6 jadwal satu hari yang mengejar 08.05, 11.03, 13.25, 15.34, 18.50, 21.05 tanpa menginap
+    const cskKw = findRouteOptions(data, byName("Cisauk").id, byName("Karawang").id, {
+      sec: 4 * 3600,
+      dow: 2,
+    })[0];
+    const cskSlots = getRouteDayDepartures(data, cskKw, 2, { afterSec: 4 * 3600, limit: 8 });
+    assert.equal(cskSlots.length, 6);
+    assert.ok(cskSlots.every((s) => s.arriveSec < 86400), "no overnight dead-wait slots");
+    assert.deepEqual(
+      cskSlots.map((s) => s.legs.filter((l) => l.type === "ride").at(-1).departTime),
+      ["08.05", "11.03", "13.25", "15.34", "18.50", "21.05"]
+    );
+
+    // Memilih salah satu slot (mis. mengejar Jatiluhur 15.34) menghasilkan jadwal yang cocok persis
+    const picked = cskSlots[3];
+    const reOpts = findRouteOptions(data, byName("Cisauk").id, byName("Karawang").id, {
+      sec: picked.departSec,
+      dow: 2,
+    });
+    const matched = reOpts.find((o) => o.viaLabel === picked.viaLabel) || reOpts[0];
+    assert.equal(matched.departSec, picked.departSec);
+    assert.equal(matched.arriveSec, picked.arriveSec);
+
+    // Akhir pekan (dow: 6) tetap berjalan bersih
+    const cskWe = getRouteDayDepartures(data, cskKw, 6, { afterSec: 4 * 3600, limit: 8 });
+    assert.ok(cskWe.length >= 5);
+  } finally {
+    globalThis.window = prevWindow;
+  }
+});
+
+test("getMapTopologyMeta classifies transit hubs, termini, regular stations, and cross-mode walk links", () => {
+  const { stationMeta, connectingLinks } = getMapTopologyMeta(data);
+
+  // Stasiun transit dalam stasiun (multi-lin warna berbeda)
+  const manggarai = stationMeta[byName("Manggarai").id];
+  assert.equal(manggarai.role, "transit");
+  assert.equal(manggarai.isTransit, true);
+  assert.equal(manggarai.dots.length, 3); // B, C, A
+
+  const tanahAbang = stationMeta[byName("Tanah Abang").id];
+  assert.equal(tanahAbang.role, "transit");
+  assert.equal(tanahAbang.dots.length, 2); // C, R
+
+  const cikarang = stationMeta[byName("Cikarang").id];
+  assert.equal(cikarang.role, "transit");
+  assert.equal(cikarang.isTerminus, true);
+  assert.equal(cikarang.dots.length, 2); // C + lokal (LW/LJ warna sama tidak diduplikasi)
+
+  // Stasiun lokal sewarna (LW+LJ) di tengah koridor tetap reguler
+  const karawang = stationMeta[byName("Karawang").id];
+  assert.equal(karawang.role, "regular");
+  assert.equal(karawang.isTransit, false);
+
+  // Stasiun awal/akhir: Bogor termasuk terminus, Matraman (di loop Cikarang) bukan terminus
+  const bogor = stationMeta[data.stations.find((s) => s.name === "Bogor").id];
+  assert.equal(bogor.role, "terminus");
+  assert.equal(bogor.isTerminus, true);
+
+  const matramanKrl = stationMeta[data.stations.find((s) => s.mode === "krl" && s.name === "Matraman").id];
+  assert.equal(matramanKrl.role, "regular");
+  assert.equal(matramanKrl.isTerminus, false);
+
+  // Sambungan jalan kaki lintas moda (perlu keluar stasiun): Sudirman <-> MRT Dukuh Atas & Cawang <-> LRT Cikoko
+  assert.ok(
+    connectingLinks.some(
+      (l) =>
+        (l.a.name === "Sudirman" && l.b.name.includes("Dukuh Atas BNI")) ||
+        (l.b.name === "Sudirman" && l.a.name.includes("Dukuh Atas BNI"))
+    )
+  );
+  assert.ok(
+    connectingLinks.some(
+      (l) =>
+        (l.a.name === "Cawang" && l.b.name === "Cikoko") ||
+        (l.b.name === "Cawang" && l.a.name === "Cikoko")
+    )
+  );
+  assert.equal(stationMeta[byName("Sudirman").id].isConnecting, true);
+});

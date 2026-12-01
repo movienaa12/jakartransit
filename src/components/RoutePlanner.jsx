@@ -1,0 +1,963 @@
+import { useMemo, useState } from "react";
+import {
+  ArrowRight,
+  ArrowUpDown,
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
+  Clock,
+  Crosshair,
+  Footprints,
+  Navigation,
+  RotateCcw,
+} from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { ModeIcon, ModeRingBadge } from "@/components/DetailPanels.jsx";
+import TransitSearchBox from "@/components/TransitSearchBox.jsx";
+import { getLineDisplayName, getLineVisual, getStationLineCode } from "@/lib/transit.js";
+
+const SPEED_TAG_META = {
+  fastest: {
+    label: "Tercepat",
+    variant: "default",
+    className: "h-5 rounded-full bg-primary px-2 text-[10px] font-bold text-primary-foreground",
+  },
+  earliest_arrival: {
+    label: "Tiba paling awal",
+    variant: "default",
+    className: "h-5 rounded-full bg-primary px-2 text-[10px] font-bold text-primary-foreground",
+  },
+  shortest_ride: {
+    label: "Perjalanan tersingkat",
+    variant: "outline",
+    className:
+      "h-5 rounded-full border border-primary/35 bg-accent px-2 text-[10px] font-bold text-accent-foreground",
+  },
+  slowest: {
+    label: "Paling lambat",
+    variant: "destructive",
+    className:
+      "h-5 rounded-full border border-destructive/30 bg-destructive/15 px-2 text-[10px] font-bold text-destructive",
+  },
+};
+
+function formatDuration(mins) {
+  const m = Math.max(1, Math.round(mins || 0));
+  if (m < 60) return `${m} mnt`;
+  const h = Math.floor(m / 60);
+  const rem = m % 60;
+  return rem ? `${h} jam ${rem} mnt` : `${h} jam`;
+}
+
+function StopRing({ line, stop, size = "xs" }) {
+  const sc = getStationLineCode(stop, line.id);
+  if (sc) {
+    return (
+      <ModeRingBadge
+        mode={line.mode}
+        line={line}
+        stationPrefix={sc.prefix}
+        stationNumber={sc.number}
+        size={size}
+      />
+    );
+  }
+  const vis = getLineVisual(line, line.mode);
+  return (
+    <span
+      aria-hidden="true"
+      className={`size-3 shrink-0 rounded-full border-2 bg-card ${vis.borderClass}`}
+    />
+  );
+}
+
+function RouteLegItem({ leg, onSelectStation, onSelectLine }) {
+  const [expanded, setExpanded] = useState(false);
+
+  if (leg.type === "walk") {
+    return (
+      <div className="flex items-start gap-3 py-3">
+        <div
+          aria-hidden="true"
+          className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full border border-dashed border-border bg-muted/60 text-muted-foreground"
+        >
+          <Footprints className="size-4" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[13.5px] font-bold text-foreground">Jalan kaki transit</p>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {leg.departTime && leg.arriveTime && (
+                <span className="text-[11px] font-semibold tabular-nums text-muted-foreground">
+                  {leg.departTime}–{leg.arriveTime}
+                </span>
+              )}
+              <Badge variant="secondary" className="h-5 shrink-0 px-2 text-[11px] font-bold tabular-nums">
+                {leg.minutes} mnt
+              </Badge>
+            </div>
+          </div>
+          <p className="mt-1 break-words text-xs text-muted-foreground">
+            ~{leg.meters} m · {leg.from.name} → {leg.to.name}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const vis = getLineVisual(leg.line, leg.line.mode);
+  const firstStop = leg.stops[0];
+  const lastStop = leg.stops[leg.stops.length - 1];
+  const middleStops = leg.stops.slice(1, -1);
+  const stopTimes = leg.stopTimes || [];
+  const firstTime = stopTimes[0]?.time || leg.departTime;
+  const lastTime = stopTimes[leg.stops.length - 1]?.time || leg.arriveTime;
+
+  return (
+    <div className="flex items-stretch gap-3 py-3.5">
+      {/* Kolom Timeline Vertikal */}
+      <div className="flex w-8 shrink-0 flex-col items-center">
+        <ModeRingBadge mode={leg.line.mode} line={leg.line} size="sm" />
+        <span
+          aria-hidden="true"
+          className={`my-1.5 w-[3px] flex-1 rounded-full opacity-70 ${vis.bgClass}`}
+        />
+        <span
+          aria-hidden="true"
+          className={`mb-0.5 size-3 shrink-0 rounded-full border-2 bg-card ${vis.borderClass}`}
+        />
+      </div>
+
+      {/* Detail Segmen Perjalanan */}
+      <div className="min-w-0 flex-1 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => onSelectLine(leg.line.id)}
+            className="min-w-0 cursor-pointer break-words text-left text-[13.5px] font-extrabold text-foreground transition-colors hover:text-primary hover:underline"
+          >
+            {getLineDisplayName(leg.line)}
+          </button>
+          <Badge variant="secondary" className="h-5 shrink-0 px-2 text-[11px] font-extrabold tabular-nums">
+            ~{leg.minutes} mnt
+          </Badge>
+        </div>
+
+        {/* Info Kereta & Jam Naik */}
+        {leg.departTime && (
+          <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-border/70 bg-accent/45 px-2.5 py-1.5 text-[11px]">
+            <span className="font-extrabold tabular-nums text-accent-foreground">
+              Naik {leg.departTime}
+            </span>
+            {leg.trainId && (
+              <span className="rounded-md bg-card px-1.5 py-0.5 text-[10.5px] font-bold tabular-nums text-foreground">
+                KA {leg.trainId}
+              </span>
+            )}
+            {leg.trainDest && (
+              <span className="truncate font-medium text-muted-foreground">
+                · Arah {leg.trainDest}
+              </span>
+            )}
+            {leg.isFullRacket && (
+              <Badge variant="outline" className="h-4 border-border bg-card px-1.5 text-[9.5px] font-bold">
+                Full Racket
+              </Badge>
+            )}
+            {leg.waitMinutes > 0 && (
+              <span className="ml-auto shrink-0 font-semibold tabular-nums text-muted-foreground">
+                tunggu {leg.waitMinutes} mnt
+              </span>
+            )}
+          </div>
+        )}
+
+        <div className="space-y-1.5 text-xs">
+          {/* Stasiun Naik */}
+          <button
+            type="button"
+            onClick={() => onSelectStation(firstStop.id)}
+            className="flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-xl bg-muted/50 px-2.5 py-1.5 text-left transition-colors hover:bg-muted"
+          >
+            <span className="flex min-w-0 items-center gap-2 font-semibold text-foreground">
+              <StopRing line={leg.line} stop={firstStop} size="xs" />
+              <span className="break-words">Naik di {firstStop.name}</span>
+            </span>
+            <span className="shrink-0 font-extrabold tabular-nums text-primary">
+              {firstTime || "Naik"}
+            </span>
+          </button>
+
+          {/* Daftar Pemberhentian Tengah + Estimasi Jam Tiap Stasiun */}
+          {middleStops.length > 0 && (
+            <div className="pl-1">
+              <button
+                type="button"
+                aria-expanded={expanded}
+                onClick={() => setExpanded((v) => !v)}
+                className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full px-2 py-1 text-[11.5px] font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                {expanded ? (
+                  <ChevronUp className="size-3.5" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="size-3.5" aria-hidden="true" />
+                )}
+                Melewati {middleStops.length} pemberhentian
+              </button>
+              {expanded && (
+                <ul className="mt-1 ml-2 space-y-1 border-l-2 border-border pl-2.5 text-xs">
+                  {middleStops.map((s, idx) => {
+                    const stTime = stopTimes[idx + 1];
+                    return (
+                      <li key={s.id} className="break-words">
+                        <button
+                          type="button"
+                          onClick={() => onSelectStation(s.id)}
+                          className="flex min-h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-1.5 py-1 text-left text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+                        >
+                          <span className="flex min-w-0 items-center gap-2">
+                            <StopRing line={leg.line} stop={s} size="xs" />
+                            <span className="truncate font-medium text-foreground">{s.name}</span>
+                          </span>
+                          {stTime?.time && (
+                            <span className="shrink-0 text-[11px] font-semibold tabular-nums text-muted-foreground">
+                              {stTime.exact ? stTime.time : `~${stTime.time}`}
+                            </span>
+                          )}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          )}
+
+          {/* Stasiun Turun */}
+          <button
+            type="button"
+            onClick={() => onSelectStation(lastStop.id)}
+            className="flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-xl bg-muted/50 px-2.5 py-1.5 text-left transition-colors hover:bg-muted"
+          >
+            <span className="flex min-w-0 items-center gap-2 font-semibold text-foreground">
+              <StopRing line={leg.line} stop={lastStop} size="xs" />
+              <span className="break-words">Turun di {lastStop.name}</span>
+            </span>
+            <span className="shrink-0 font-extrabold tabular-nums text-foreground">
+              {lastTime ? (stopTimes[leg.stops.length - 1]?.exact ? lastTime : `~${lastTime}`) : "Turun"}
+            </span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const HARI_SHORT = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
+const BULAN_SHORT = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+
+function formatPlanDate(iso, todayIso, tomorrowIso) {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
+    return { label: "Hari ini", dayType: null };
+  }
+  const [y, m, d] = iso.split("-").map(Number);
+  const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  const dayType = dow === 0 || dow === 6 ? "Akhir pekan" : "Hari kerja";
+  if (iso === todayIso) return { label: "Hari ini", dayType };
+  if (iso === tomorrowIso) return { label: "Besok", dayType };
+  return { label: `${HARI_SHORT[dow]}, ${d} ${BULAN_SHORT[m - 1]}`, dayType };
+}
+
+export default function RoutePlanner({
+  stations,
+  stationById,
+  searchIndex,
+  originId,
+  destId,
+  route,
+  routeOptions = [],
+  dayDepartures = [],
+  selectedRouteIdx = 0,
+  departDate = "",
+  todayIso = "",
+  tomorrowIso = "",
+  departTime = "",
+  defaultTimeLabel = "",
+  locatingOrigin,
+  onSetOrigin,
+  onSetDest,
+  onSelectRouteIdx,
+  onChangeDepartDate,
+  onChangeDepartTime,
+  onPickDeparture,
+  onSwap,
+  onClear,
+  onLocateOrigin,
+  onFocusRoute,
+  onSelectStation,
+  onSelectLine,
+}) {
+  const [swapSpin, setSwapSpin] = useState(false);
+  const originStation = originId ? stationById[originId] : null;
+  const destStation = destId ? stationById[destId] : null;
+  const isToday = !departDate || departDate === todayIso;
+  const isTomorrow = Boolean(tomorrowIso && departDate === tomorrowIso);
+  const isCustomDate = !isToday && !isTomorrow;
+  const isAnytime = departTime === "any";
+  const isPlanAhead = !isToday || isAnytime;
+  const dateMeta = formatPlanDate(departDate || todayIso, todayIso, tomorrowIso);
+
+  const quickRoutes = useMemo(() => {
+    const find = (q) => stations.find((s) => s.name.toLowerCase().includes(q.toLowerCase()));
+    const pairs = [
+      {
+        fromLabel: "Lebak Bulus",
+        toLabel: "Bundaran HI",
+        sub: "MRT Jakarta · Langsung",
+        est: "~26 mnt",
+        mode: "mrt",
+        lineId: "mrt-M",
+        a: find("Lebak Bulus"),
+        b: find("Bundaran HI"),
+      },
+      {
+        fromLabel: "Tanah Abang",
+        toLabel: "Cikarang",
+        sub: "Commuter Line Cikarang · 2 opsi",
+        est: "via MRI / KPB",
+        mode: "krl",
+        lineId: "krl-C",
+        a: find("Tanah Abang"),
+        b: find("Cikarang"),
+      },
+      {
+        fromLabel: "Dukuh Atas",
+        toLabel: "Bogor",
+        sub: "Commuter Line Cikarang + Bogor",
+        est: "1× transit",
+        mode: "krl",
+        lineId: "krl-B",
+        a: find("Dukuh Atas"),
+        b: find("Bogor"),
+      },
+    ];
+    return pairs.filter((p) => p.a && p.b);
+  }, [stations]);
+
+  const handleSwapClick = () => {
+    setSwapSpin(true);
+    onSwap();
+    setTimeout(() => setSwapSpin(false), 260);
+  };
+
+  const primaryRideMode = route?.legs?.find((l) => l.type !== "walk")?.line?.mode || "mrt";
+
+  const showDayDepartures =
+    route && !route.sameStation && dayDepartures.length > (isPlanAhead ? 0 : 1);
+
+  const dayDeparturesCard = showDayDepartures ? (
+    <Card
+      size="sm"
+      className="gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card py-0 shadow-xs ring-0"
+    >
+      <div className="flex items-center justify-between gap-2 border-b border-border/60 bg-muted/35 px-4 py-2.5">
+        <span className="truncate text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
+          Jadwal bisa diambil · {dateMeta.label}
+          {!isToday && dateMeta.dayType ? ` · ${dateMeta.dayType}` : ""}
+        </span>
+        <Badge variant="secondary" className="h-5 shrink-0 px-2 text-[10.5px] font-semibold tabular-nums">
+          {dayDepartures.length} jadwal
+        </Badge>
+      </div>
+      <div className="divide-y divide-border/60">
+        {dayDepartures.map((slot, si) => {
+          const isPicked =
+            slot.departSec === route.departSec && slot.arriveSec === route.arriveSec;
+          const rideLegs = slot.legs.filter((l) => l.type === "ride");
+          const keyLeg = rideLegs.at(-1);
+          const isMulti = rideLegs.length > 1;
+          const keyName = keyLeg
+            ? getLineDisplayName(keyLeg.line).replace("Commuter Line ", "")
+            : "";
+          return (
+            <button
+              key={`${slot.departSec}-${slot.arriveSec}-${si}`}
+              type="button"
+              onClick={() => onPickDeparture?.(slot)}
+              className={`flex w-full cursor-pointer items-center justify-between gap-3 border-l-4 px-3.5 py-2.5 text-left transition-colors ${
+                isPicked
+                  ? "border-l-primary bg-accent/45"
+                  : "border-l-transparent bg-card hover:bg-muted/50"
+              }`}
+            >
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-extrabold tabular-nums text-foreground">
+                    {slot.departTime} → {slot.arriveTime}
+                  </span>
+                  {isPicked && (
+                    <Badge className="h-4 rounded-full bg-primary px-1.5 text-[9.5px] font-bold text-primary-foreground">
+                      Dipilih
+                    </Badge>
+                  )}
+                </div>
+                {keyLeg && (
+                  <p className="mt-0.5 truncate text-[11px] text-muted-foreground tabular-nums">
+                    {isMulti
+                      ? `${keyName} ${keyLeg.departTime} dari ${keyLeg.stops[0]?.name}`
+                      : `${keyName}${keyLeg.trainId ? ` · KA ${keyLeg.trainId}` : ""}`}
+                  </p>
+                )}
+              </div>
+              <span className="shrink-0 text-xs font-bold tabular-nums text-foreground">
+                {formatDuration(slot.totalMinutes)}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </Card>
+  ) : null;
+
+  return (
+    <div className="flex flex-col gap-3.5">
+      {/* Kartu Rencanakan Perjalanan */}
+      <Card size="sm" className="gap-3 overflow-visible rounded-3xl border border-border/80 bg-card py-4 shadow-xs ring-0">
+        <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 py-0">
+          <div>
+            <CardTitle className="text-[15px] font-extrabold tracking-tight text-foreground">
+              Rencanakan Perjalanan
+            </CardTitle>
+            <p className="mt-0.5 text-[11.5px] text-muted-foreground">
+              Pilih titik awal, tujuan &amp; jam berangkat
+            </p>
+          </div>
+          {(originId || destId || departTime || !isToday) && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              onClick={onClear}
+              className="h-8 shrink-0 cursor-pointer rounded-full px-2.5 text-xs font-semibold text-muted-foreground hover:text-foreground"
+            >
+              <RotateCcw className="size-3.5" aria-hidden="true" />
+              Reset
+            </Button>
+          )}
+        </CardHeader>
+
+        <CardContent className="space-y-3 px-4">
+          {/* Kotak Input Dari / Tujuan dengan Tombol Swap Mengambang */}
+          <div className="relative rounded-2xl border border-border/75 bg-muted/40 p-3 pr-14">
+            <div className="flex items-stretch gap-3">
+              <div
+                className="flex flex-col items-center justify-between py-4"
+                aria-hidden="true"
+              >
+                <span className="size-3 rounded-full border-[3px] border-primary bg-card shadow-2xs" />
+                <span className="my-1.5 w-px flex-1 border-l-2 border-dashed border-muted-foreground/35" />
+                <span className="size-3 rounded-full border-[3px] border-destructive bg-card shadow-2xs" />
+              </div>
+
+              <div className="min-w-0 flex-1 space-y-2.5">
+                <TransitSearchBox
+                  id="originInput"
+                  label="Stasiun asal (Dari)"
+                  visibleLabel="Dari"
+                  placeholder="Pilih stasiun asal…"
+                  filterType="station"
+                  limit={7}
+                  valueLabel={originStation?.name || ""}
+                  searchIndex={searchIndex}
+                  inputClassName="bg-card"
+                  onSelect={(item) => onSetOrigin(item.id)}
+                  onClear={() => onSetOrigin(null)}
+                />
+
+                <TransitSearchBox
+                  id="destInput"
+                  label="Stasiun tujuan"
+                  visibleLabel="Tujuan"
+                  placeholder="Mau pergi ke mana?"
+                  filterType="station"
+                  limit={7}
+                  valueLabel={destStation?.name || ""}
+                  searchIndex={searchIndex}
+                  inputClassName="bg-card"
+                  onSelect={(item) => onSetDest(item.id)}
+                  onClear={() => onSetDest(null)}
+                />
+              </div>
+            </div>
+
+            <Button
+              type="button"
+              variant="default"
+              size="icon"
+              title="Tukar Dari dan Tujuan"
+              aria-label="Tukar Dari dan Tujuan"
+              disabled={!originId && !destId}
+              onClick={handleSwapClick}
+              className="absolute top-1/2 right-2.5 size-10 -translate-y-1/2 cursor-pointer rounded-full shadow-md transition-transform active:scale-95"
+            >
+              <ArrowUpDown
+                className={`size-4 transition-transform duration-200 ${swapSpin ? "rotate-180" : ""}`}
+                aria-hidden="true"
+              />
+            </Button>
+          </div>
+
+          {/* Pemilih Tanggal & Jam Berangkat (Hari ini, Besok, Tanggal sendiri + Kapan saja / Jam) */}
+          <div className="space-y-2 rounded-2xl border border-border/75 bg-muted/40 p-2.5">
+            <div
+              role="group"
+              aria-label="Pilih tanggal keberangkatan"
+              className="flex items-center gap-1.5"
+            >
+              <button
+                type="button"
+                aria-pressed={isToday}
+                onClick={() => onChangeDepartDate?.(todayIso)}
+                className={`h-8 shrink-0 cursor-pointer rounded-xl px-2.5 text-[11px] font-bold transition-colors ${
+                  isToday
+                    ? "bg-primary text-primary-foreground shadow-2xs"
+                    : "bg-card text-muted-foreground hover:bg-muted hover:text-foreground"
+                }`}
+              >
+                Hari ini
+              </button>
+              <button
+                type="button"
+                aria-pressed={isTomorrow}
+                onClick={() => onChangeDepartDate?.(tomorrowIso)}
+                className={`h-8 shrink-0 cursor-pointer rounded-xl px-2.5 text-[11px] font-bold transition-colors ${
+                  isTomorrow
+                    ? "bg-primary text-primary-foreground shadow-2xs"
+                    : "bg-card text-muted-foreground hover:bg-muted hover:text-foreground"
+                }`}
+              >
+                Besok
+              </button>
+              <Input
+                id="departDateInput"
+                type="date"
+                aria-label="Pilih tanggal sendiri"
+                min={todayIso || undefined}
+                value={departDate || todayIso}
+                onChange={(e) => onChangeDepartDate?.(e.target.value)}
+                className={`h-8 min-w-0 flex-1 rounded-xl px-2 text-[11px] font-bold tabular-nums shadow-none ${
+                  isCustomDate
+                    ? "border-primary bg-primary/10 text-primary"
+                    : "border-border/80 bg-card text-foreground"
+                }`}
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 px-0.5">
+              <Clock className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+              <button
+                type="button"
+                aria-pressed={isAnytime}
+                onClick={() => onChangeDepartTime?.(isAnytime ? "" : "any")}
+                className={`h-8 shrink-0 cursor-pointer rounded-xl px-2.5 text-[11px] font-bold transition-colors ${
+                  isAnytime
+                    ? "bg-primary text-primary-foreground shadow-2xs"
+                    : "bg-card text-muted-foreground hover:bg-muted hover:text-foreground"
+                }`}
+              >
+                Kapan saja
+              </button>
+              <Input
+                id="departTimeInput"
+                type="time"
+                aria-label="Jam berangkat"
+                value={isAnytime ? "" : departTime || defaultTimeLabel}
+                onChange={(e) => onChangeDepartTime?.(e.target.value)}
+                className={`h-8 w-[104px] rounded-xl border-border/80 bg-card px-2 text-xs font-bold tabular-nums shadow-none ${
+                  isAnytime ? "text-muted-foreground" : "text-foreground"
+                }`}
+              />
+              {!isToday || departTime ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="xs"
+                  onClick={() => {
+                    onChangeDepartDate?.(todayIso);
+                    onChangeDepartTime?.("");
+                  }}
+                  className="ml-auto h-7 shrink-0 cursor-pointer rounded-full px-2.5 text-[11px] font-bold"
+                >
+                  Sekarang
+                </Button>
+              ) : (
+                <span className="ml-auto shrink-0 text-[11px] font-semibold text-muted-foreground">
+                  Sekarang
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Tombol GPS Stasiun Terdekat */}
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={locatingOrigin}
+            onClick={onLocateOrigin}
+            className="h-10 w-full cursor-pointer rounded-2xl text-xs font-bold text-secondary-foreground"
+          >
+            <Crosshair
+              className={`size-3.5 text-primary ${locatingOrigin ? "animate-spin" : ""}`}
+              aria-hidden="true"
+            />
+            {locatingOrigin ? "Mencari stasiun terdekat…" : "Gunakan stasiun terdekat dari lokasiku"}
+          </Button>
+        </CardContent>
+      </Card>
+
+      {/* Hasil Rute */}
+      {originId && destId ? (
+        route ? (
+          route.sameStation ? (
+            <Card size="sm" className="rounded-3xl border border-border/80 bg-card py-5 text-center shadow-xs ring-0">
+              <CardContent className="px-4 text-xs text-muted-foreground">
+                Titik <span className="font-bold text-foreground">Dari</span> dan{" "}
+                <span className="font-bold text-foreground">Tujuan</span> sama. Pilih stasiun yang
+                berbeda.
+              </CardContent>
+            </Card>
+          ) : (
+            <div className="space-y-3">
+              {/* Daftar Opsi Rute bergaya Google Maps (Tercepat / Paling lambat + rantai jalur) */}
+              {routeOptions.length > 1 && (
+                <Card
+                  size="sm"
+                  className="gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card py-0 shadow-xs ring-0"
+                >
+                  <div className="flex items-center justify-between border-b border-border/60 bg-muted/35 px-4 py-2">
+                    <span className="text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
+                      {routeOptions.length} rute tersedia
+                    </span>
+                    <span className="text-[11px] font-medium text-muted-foreground">
+                      Pilih untuk lihat detail
+                    </span>
+                  </div>
+                  <div role="radiogroup" aria-label="Pilih opsi rute" className="divide-y divide-border/70">
+                    {routeOptions.map((opt, idx) => {
+                      const active = idx === selectedRouteIdx;
+                      const firstRide = opt.legs.find((l) => l.type === "ride");
+                      const totalWalkMin = opt.legs
+                        .filter((l) => l.type === "walk")
+                        .reduce((acc, l) => acc + (l.minutes || 0), 0);
+
+                      return (
+                        <button
+                          key={`${opt.viaLabel}-${idx}`}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => onSelectRouteIdx?.(idx)}
+                          className={`relative flex w-full cursor-pointer items-start gap-3 border-l-4 px-3.5 py-3 text-left transition-colors ${
+                            active
+                              ? "border-l-primary bg-accent/45"
+                              : "border-l-transparent bg-card hover:bg-muted/50"
+                          }`}
+                        >
+                          <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-foreground">
+                            <ModeIcon
+                              mode={firstRide?.line?.mode || "krl"}
+                              className="size-3.5"
+                            />
+                          </span>
+
+                          <div className="min-w-0 flex-1 space-y-1.5">
+                            {/* Baris 1: Jam berangkat – tiba + label Tercepat / Paling lambat + durasi */}
+                            <div className="flex items-baseline justify-between gap-2">
+                              <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                                <span className="text-[13.5px] font-extrabold tabular-nums text-foreground">
+                                  {opt.departTime}–{opt.arriveTime}
+                                </span>
+                                {opt.speedTag && SPEED_TAG_META[opt.speedTag] && (
+                                  <Badge
+                                    variant={SPEED_TAG_META[opt.speedTag].variant}
+                                    className={SPEED_TAG_META[opt.speedTag].className}
+                                  >
+                                    {SPEED_TAG_META[opt.speedTag].label}
+                                  </Badge>
+                                )}
+                              </div>
+                              <span className="shrink-0 text-xs font-extrabold tabular-nums text-foreground">
+                                {formatDuration(opt.totalMinutes)}
+                              </span>
+                            </div>
+
+                            {/* Baris 2: Rantai segmen jalur ala Google Maps */}
+                            <div className="flex flex-wrap items-center gap-1 text-[11px]">
+                              {opt.legs.map((leg, li) => (
+                                <span key={li} className="inline-flex items-center gap-1">
+                                  {li > 0 && (
+                                    <ChevronRight
+                                      className="size-3 shrink-0 text-muted-foreground/70"
+                                      aria-hidden="true"
+                                    />
+                                  )}
+                                  {leg.type === "walk" ? (
+                                    <span className="inline-flex items-center gap-0.5 rounded-md bg-muted px-1.5 py-0.5 text-[10.5px] font-semibold text-muted-foreground">
+                                      <Footprints className="size-3" aria-hidden="true" />
+                                      {leg.minutes} mnt
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1 rounded-full border border-border/80 bg-card py-0.5 pr-2 pl-0.5 font-bold text-foreground">
+                                      <ModeRingBadge
+                                        mode={leg.line.mode}
+                                        line={leg.line}
+                                        size="xs"
+                                      />
+                                      <span className="max-w-[140px] truncate">
+                                        {getLineDisplayName(leg.line).replace("Commuter Line ", "")}
+                                      </span>
+                                    </span>
+                                  )}
+                                </span>
+                              ))}
+                              {opt.viaLabel && opt.viaLabel !== "Langsung" && (
+                                <span className="text-[10.5px] font-semibold text-muted-foreground">
+                                  · {opt.viaLabel}
+                                </span>
+                              )}
+                            </div>
+
+                            {/* Baris 3: Ringkasan jam naik, nomor KA & tunggu/jalan */}
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
+                              <span className="tabular-nums">
+                                Naik <strong className="text-foreground">{opt.departTime}</strong> dari{" "}
+                                {originStation?.name}
+                              </span>
+                              {firstRide?.trainId && (
+                                <span className="tabular-nums">· KA {firstRide.trainId}</span>
+                              )}
+                              {opt.waitMinutes > 0 && (
+                                <span className="tabular-nums">· tunggu {opt.waitMinutes} mnt</span>
+                              )}
+                              {totalWalkMin > 0 && (
+                                <span className="inline-flex items-center gap-0.5 tabular-nums">
+                                  · <Footprints className="size-3" aria-hidden="true" />
+                                  {totalWalkMin} mnt
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </Card>
+              )}
+
+              {/* Pada mode rencana (besok/tanggal sendiri/kapan saja), tampilkan daftar jadwal di atas tiket */}
+              {isPlanAhead && dayDeparturesCard}
+
+              {/* Kartu Tiket / Boarding Pass Rute Terpilih */}
+              <Card
+                size="sm"
+                className="gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card py-0 shadow-sm ring-0"
+              >
+                <div className="bg-primary px-4 pt-4 pb-4 text-primary-foreground">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-[10.5px] font-bold tracking-wider uppercase opacity-80">
+                        {route.viaLabel || "Estimasi perjalanan"}
+                        {route.speedTag && SPEED_TAG_META[route.speedTag]
+                          ? ` · ${SPEED_TAG_META[route.speedTag].label}`
+                          : ""}
+                        {route.nextDay ? " · Besok" : ""}
+                      </p>
+                      <div className="mt-0.5 flex flex-wrap items-baseline gap-2">
+                        {route.departTime && route.arriveTime ? (
+                          <span className="text-xl font-extrabold leading-none tabular-nums">
+                            {route.departTime} → {route.arriveTime}
+                          </span>
+                        ) : (
+                          <span className="text-2xl font-extrabold leading-none tabular-nums">
+                            {formatDuration(route.totalMinutes)}
+                          </span>
+                        )}
+                        <span className="rounded-full bg-primary-foreground/15 px-2.5 py-0.5 text-[11px] font-bold tabular-nums">
+                          {formatDuration(route.totalMinutes)}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[11px] font-medium opacity-85 tabular-nums">
+                        {route.transfers === 0 ? "Langsung" : `${route.transfers}× transit`} ·{" "}
+                        {route.totalStops} pemberhentian
+                        {route.waitMinutes > 0 ? ` · tunggu ${route.waitMinutes} mnt` : ""}
+                      </p>
+                    </div>
+
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={onFocusRoute}
+                      className="h-9 shrink-0 cursor-pointer rounded-full bg-primary-foreground/15 px-3 text-xs font-bold text-primary-foreground hover:bg-primary-foreground/25"
+                    >
+                      <Navigation className="size-3.5" aria-hidden="true" />
+                      Fokus
+                    </Button>
+                  </div>
+
+                  {/* Strip Visual Asal --- [Ikon Moda] --- Tujuan */}
+                  <div className="mt-3.5 flex items-center gap-2.5 rounded-2xl bg-primary-foreground/10 px-3 py-2.5">
+                    <div className="min-w-0 flex-1">
+                      <span className="block text-[10px] font-semibold uppercase opacity-75">
+                        Dari {route.departTime ? `· ${route.departTime}` : ""}
+                      </span>
+                      <span className="block truncate text-xs font-extrabold">
+                        {originStation?.name}
+                      </span>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1.5 opacity-90" aria-hidden="true">
+                      <span className="h-px w-4 border-t border-dashed border-primary-foreground/60" />
+                      <span className="flex size-7 items-center justify-center rounded-full bg-primary-foreground text-primary shadow-2xs">
+                        <ModeIcon mode={primaryRideMode} className="size-3.5" />
+                      </span>
+                      <span className="h-px w-4 border-t border-dashed border-primary-foreground/60" />
+                    </div>
+
+                    <div className="min-w-0 flex-1 text-right">
+                      <span className="block text-[10px] font-semibold uppercase opacity-75">
+                        Tujuan {route.arriveTime ? `· ~${route.arriveTime}` : ""}
+                      </span>
+                      <span className="block truncate text-xs font-extrabold">
+                        {destStation?.name}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Pemisah Perforasi Tiket */}
+                <div className="relative flex items-center" aria-hidden="true">
+                  <span className="-ml-2.5 size-5 shrink-0 rounded-full border border-border/80 bg-background" />
+                  <div className="w-full border-t border-dashed border-border" />
+                  <span className="-mr-2.5 size-5 shrink-0 rounded-full border border-border/80 bg-background" />
+                </div>
+
+                {/* Daftar Segmen Rute */}
+                <CardContent className="divide-y divide-border/60 px-4 py-1">
+                  {route.legs.map((leg, idx) => (
+                    <RouteLegItem
+                      key={`${leg.type}-${idx}-${route.viaLabel || ""}`}
+                      leg={leg}
+                      onSelectStation={onSelectStation}
+                      onSelectLine={onSelectLine}
+                    />
+                  ))}
+                </CardContent>
+
+                <div className="flex items-start gap-2 border-t border-dashed border-border bg-muted/35 px-4 py-3 text-[11px] leading-relaxed text-muted-foreground">
+                  <Clock className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                  <p>
+                    {route.hasRealSchedule
+                      ? "Jam naik mengikuti jadwal resmi (Gapeka 2026 / operator); tanda ~ adalah estimasi tiba."
+                      : "Estimasi waktu berdasarkan jarak antar titik (menurut jadwal)."}{" "}
+                    Ketuk stasiun untuk papan keberangkatan.
+                  </p>
+                </div>
+              </Card>
+
+              {!isPlanAhead && dayDeparturesCard}
+            </div>
+          )
+        ) : (
+          <Card size="sm" className="rounded-3xl border border-border/80 bg-card py-5 text-center shadow-xs ring-0">
+            <CardContent className="px-4">
+              <p className="text-sm font-bold text-foreground">Rute belum ditemukan</p>
+              <p className="mt-1 break-words text-xs text-muted-foreground">
+                Belum ada jalur terhubung antar dua titik ini dalam jarak transfer 550 m.
+              </p>
+            </CardContent>
+          </Card>
+        )
+      ) : (
+        /* Kartu Rute Populer Bergaya Tiket Ringkas */
+        <div className="space-y-2.5">
+          {quickRoutes.length > 0 && (
+            <>
+              <div className="flex items-center justify-between px-1">
+                <h2 className="text-[13px] font-extrabold tracking-tight text-foreground">
+                  Rute populer
+                </h2>
+                <span className="text-[11px] font-medium text-muted-foreground">
+                  Ketuk untuk coba
+                </span>
+              </div>
+
+              <div className="space-y-2.5">
+                {quickRoutes.map((q) => (
+                  <button
+                    key={`${q.fromLabel}-${q.toLabel}`}
+                    type="button"
+                    onClick={() => {
+                      onSetOrigin(q.a.id);
+                      onSetDest(q.b.id);
+                    }}
+                    className="group block w-full cursor-pointer text-left"
+                  >
+                    <Card
+                      size="sm"
+                      className="gap-2.5 rounded-3xl border border-border/80 bg-card py-3.5 shadow-2xs ring-0 transition-all group-hover:border-primary/40 group-hover:shadow-sm group-active:scale-[0.99]"
+                    >
+                      <CardContent className="space-y-2.5 px-4">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <ModeRingBadge mode={q.mode} lineId={q.lineId} size="xs" />
+                            <span className="truncate text-[11.5px] font-semibold text-muted-foreground">
+                              {q.sub}
+                            </span>
+                          </div>
+                          <Badge
+                            variant="secondary"
+                            className="h-5 shrink-0 px-2 text-[10.5px] font-bold text-foreground"
+                          >
+                            {q.est}
+                          </Badge>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <span className="truncate text-[13.5px] font-extrabold text-foreground">
+                            {q.fromLabel}
+                          </span>
+                          <span
+                            className="flex min-w-8 flex-1 items-center gap-1 text-muted-foreground/70"
+                            aria-hidden="true"
+                          >
+                            <span className="size-1.5 rounded-full bg-primary" />
+                            <span className="h-px flex-1 border-t border-dashed border-border" />
+                            <ModeIcon mode={q.mode} className="size-3.5 text-primary" />
+                            <span className="h-px flex-1 border-t border-dashed border-border" />
+                            <ArrowRight className="size-3 text-primary" />
+                          </span>
+                          <span className="truncate text-[13.5px] font-extrabold text-foreground">
+                            {q.toLabel}
+                          </span>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+
+          <p className="px-1 pt-1 text-[11.5px] leading-relaxed text-muted-foreground">
+            Tips: Ketuk langsung stasiun di peta untuk melihat jadwal keberangkatan atau
+            menjadikannya titik asal &amp; tujuan.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}

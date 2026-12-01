@@ -1,0 +1,740 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/geist";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-heading: "Plus Jakarta Sans", "Geist Variable", system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", "Geist Variable", system-ui, sans-serif;
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-line-krl-b: var(--line-krl-b);
+  --color-line-krl-c: var(--line-krl-c);
+  --color-line-krl-r: var(--line-krl-r);
+  --color-line-krl-t: var(--line-krl-t);
+  --color-line-krl-tp: var(--line-krl-tp);
+  --color-line-krl-a: var(--line-krl-a);
+  --color-line-krl-local: var(--line-krl-local);
+  --color-line-krl-lj: var(--line-krl-lj);
+  --color-line-krl-lw: var(--line-krl-lw);
+  --color-line-lrt-bk: var(--line-lrt-bk);
+  --color-line-lrt-cb: var(--line-lrt-cb);
+  --color-line-lrt-s: var(--line-lrt-s);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+:root {
+  --background: oklch(0.985 0.002 250);
+  --foreground: oklch(0.18 0.014 255);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.18 0.014 255);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.18 0.014 255);
+  --primary: oklch(0.49 0.18 248);
+  --primary-foreground: oklch(0.99 0 0);
+  --secondary: oklch(0.955 0.009 245);
+  --secondary-foreground: oklch(0.22 0.016 255);
+  --muted: oklch(0.953 0.009 245);
+  --muted-foreground: oklch(0.46 0.014 255);
+  --accent: oklch(0.942 0.022 248);
+  --accent-foreground: oklch(0.30 0.12 248);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.912 0.007 250);
+  --input: oklch(0.90 0.008 250);
+  --ring: oklch(0.54 0.17 248);
+  /* Token moda transit: 1=MRT (Merah Lin Utara-Selatan), 2=LRT, 3=KRL, 4=TransJakarta */
+  --chart-1: oklch(0.50 0.195 16);
+  --chart-2: oklch(0.54 0.22 292);
+  --chart-3: oklch(0.55 0.22 25);
+  --chart-4: oklch(0.52 0.13 185);
+  --chart-5: oklch(0.58 0.14 162);
+  /* Token warna resmi jalur KRL Commuter Line */
+  --line-krl-b: oklch(0.55 0.22 25);      /* Bogor - Merah */
+  --line-krl-c: oklch(0.62 0.16 226);     /* Cikarang - Biru */
+  --line-krl-r: oklch(0.63 0.17 130);     /* Rangkasbitung - Hijau */
+  --line-krl-t: oklch(0.53 0.115 52);     /* Tangerang - Cokelat */
+  --line-krl-tp: oklch(0.60 0.21 350);    /* Tanjung Priok - Pink */
+  --line-krl-a: oklch(0.36 0.13 272);     /* Basoetta - Biru Tua */
+  --line-krl-local: oklch(0.45 0.12 155); /* Merak - Hijau Tua */
+  --line-krl-lj: oklch(0.38 0.008 260);   /* Jatiluhur - Abu-abu Tua (kotak) */
+  --line-krl-lw: oklch(0.67 0.008 260);   /* Walahar - Abu-abu (kotak) */
+  /* Token warna resmi LRT Jabodebek & LRT Jakarta */
+  --line-lrt-bk: oklch(0.45 0.13 152);    /* LRT Jabodebek Lin Bekasi - Hijau Tua */
+  --line-lrt-cb: oklch(0.42 0.16 262);    /* LRT Jabodebek Lin Cibubur - Biru Tua */
+  --line-lrt-s: oklch(0.61 0.21 36);      /* LRT Jakarta Lin Selatan - Oranye Merah */
+  --radius: 0.75rem;
+  --sidebar: oklch(1 0 0);
+  --sidebar-foreground: oklch(0.18 0.014 255);
+  --sidebar-primary: oklch(0.49 0.18 248);
+  --sidebar-primary-foreground: oklch(0.99 0 0);
+  --sidebar-accent: oklch(0.953 0.009 245);
+  --sidebar-accent-foreground: oklch(0.18 0.014 255);
+  --sidebar-border: oklch(0.912 0.007 250);
+  --sidebar-ring: oklch(0.54 0.17 248);
+}
+
+.dark {
+  --background: oklch(0.145 0.01 255);
+  --foreground: oklch(0.96 0.004 255);
+  --card: oklch(0.178 0.012 255);
+  --card-foreground: oklch(0.96 0.004 255);
+  --popover: oklch(0.195 0.012 255);
+  --popover-foreground: oklch(0.96 0.004 255);
+  --primary: oklch(0.62 0.145 248);
+  --primary-foreground: oklch(0.14 0.014 255);
+  --secondary: oklch(0.235 0.014 255);
+  --secondary-foreground: oklch(0.95 0.004 255);
+  --muted: oklch(0.228 0.014 255);
+  --muted-foreground: oklch(0.71 0.012 255);
+  --accent: oklch(0.265 0.038 248);
+  --accent-foreground: oklch(0.94 0.018 248);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 11%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.64 0.18 248);
+  --chart-1: oklch(0.64 0.19 16);
+  --chart-2: oklch(0.67 0.20 292);
+  --chart-3: oklch(0.66 0.21 25);
+  --chart-4: oklch(0.67 0.13 185);
+  --chart-5: oklch(0.69 0.15 162);
+  /* Token warna resmi jalur KRL Commuter Line (dark mode terkalibrasi kontras) */
+  --line-krl-b: oklch(0.66 0.21 25);      /* Bogor - Merah */
+  --line-krl-c: oklch(0.73 0.15 224);     /* Cikarang - Biru */
+  --line-krl-r: oklch(0.73 0.16 130);     /* Rangkasbitung - Hijau */
+  --line-krl-t: oklch(0.66 0.11 55);      /* Tangerang - Cokelat */
+  --line-krl-tp: oklch(0.71 0.19 350);    /* Tanjung Priok - Pink */
+  --line-krl-a: oklch(0.61 0.16 268);     /* Basoetta - Biru Tua */
+  --line-krl-local: oklch(0.62 0.13 155); /* Merak - Hijau Tua */
+  --line-krl-lj: oklch(0.60 0.008 260);   /* Jatiluhur - Abu-abu Tua (kotak) */
+  --line-krl-lw: oklch(0.76 0.008 260);   /* Walahar - Abu-abu (kotak) */
+  /* Token warna resmi LRT Jabodebek & LRT Jakarta (dark mode terkalibrasi kontras) */
+  --line-lrt-bk: oklch(0.63 0.15 152);    /* LRT Jabodebek Lin Bekasi - Hijau */
+  --line-lrt-cb: oklch(0.64 0.16 258);    /* LRT Jabodebek Lin Cibubur - Biru */
+  --line-lrt-s: oklch(0.70 0.19 38);      /* LRT Jakarta Lin Selatan - Oranye */
+  --sidebar: oklch(0.178 0.012 255);
+  --sidebar-foreground: oklch(0.96 0.004 255);
+  --sidebar-primary: oklch(0.64 0.18 248);
+  --sidebar-primary-foreground: oklch(0.14 0.014 255);
+  --sidebar-accent: oklch(0.228 0.014 255);
+  --sidebar-accent-foreground: oklch(0.96 0.004 255);
+  --sidebar-border: oklch(1 0 0 / 11%);
+  --sidebar-ring: oklch(0.64 0.18 248);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+  }
+  body {
+    @apply bg-background text-foreground antialiased overscroll-none;
+  }
+  html {
+    @apply font-sans;
+  }
+}
+
+/* ── Integrasi Leaflet dengan token shadcn ── */
+
+.leaflet-container {
+  font-family: var(--font-sans);
+  background: var(--muted);
+}
+
+.leaflet-bar {
+  border: 1px solid var(--border) !important;
+  border-radius: var(--radius-lg) !important;
+  overflow: hidden;
+  box-shadow: 0 4px 14px color-mix(in oklch, var(--foreground) 12%, transparent) !important;
+}
+
+.leaflet-bar a {
+  background: var(--card) !important;
+  color: var(--muted-foreground) !important;
+  border-bottom-color: var(--border) !important;
+  width: 36px !important;
+  height: 36px !important;
+  line-height: 36px !important;
+  font-size: 16px !important;
+}
+
+.leaflet-bar a:hover {
+  background: var(--muted) !important;
+  color: var(--foreground) !important;
+}
+
+.leaflet-control-attribution {
+  background: color-mix(in oklch, var(--card) 85%, transparent) !important;
+  backdrop-filter: blur(6px);
+  color: var(--muted-foreground) !important;
+  font-size: 10px !important;
+  padding: 2px 8px !important;
+  border-radius: 8px 0 0 0;
+}
+
+.leaflet-control-attribution a {
+  color: var(--foreground) !important;
+}
+
+.leaflet-control-scale-line {
+  background: color-mix(in oklch, var(--card) 85%, transparent) !important;
+  color: var(--muted-foreground) !important;
+  border-color: var(--border) !important;
+  font-size: 10px !important;
+  font-weight: 600;
+  border-radius: 6px;
+}
+
+.leaflet-popup-content-wrapper {
+  background: var(--card);
+  color: var(--card-foreground);
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--border);
+  box-shadow: 0 12px 32px color-mix(in oklch, var(--foreground) 18%, transparent);
+  padding: 0;
+}
+
+.leaflet-popup-content {
+  margin: 14px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.45;
+  max-width: 286px;
+}
+
+.leaflet-popup-tip {
+  background: var(--card);
+  border: 1px solid var(--border);
+  box-shadow: none;
+}
+
+.leaflet-popup-close-button {
+  color: var(--muted-foreground) !important;
+  padding: 6px 8px 0 0 !important;
+}
+
+.leaflet-popup-close-button:hover {
+  color: var(--foreground) !important;
+}
+
+.ptj-popup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ptj-popup-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding-right: 18px;
+}
+
+.ptj-popup-title-wrap {
+  min-width: 0;
+  flex: 1;
+}
+
+.ptj-popup-name {
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.25;
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+
+.ptj-popup-sub {
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--muted-foreground);
+}
+
+.ptj-popup-connect {
+  margin-top: 3px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--primary);
+}
+
+.ptj-popup-rings {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  max-width: 142px;
+}
+
+.ptj-popup-ring {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 31px;
+  height: 31px;
+  padding: 0;
+  border-radius: 999px;
+  border: 2.5px solid var(--border);
+  background: var(--card);
+  color: var(--foreground);
+  font-family: inherit;
+  cursor: pointer;
+  transition: transform 0.14s ease, background-color 0.14s ease;
+}
+
+.ptj-popup-ring:hover {
+  transform: scale(1.07);
+  background: var(--muted);
+}
+
+.ptj-popup-ring--square {
+  border-radius: 7px;
+}
+
+.ptj-popup-ring--more {
+  border-color: var(--border);
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 10px;
+  font-weight: 700;
+  cursor: default;
+}
+
+.ptj-popup-ring--more:hover {
+  transform: none;
+}
+
+.ptj-popup-ring-prefix {
+  font-size: 7.5px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.ptj-popup-ring-num {
+  margin-top: 1px;
+  font-size: 10.5px;
+  font-weight: 900;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.ptj-popup-ring-code {
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.ptj-popup-lines {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.ptj-popup-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 3px 8px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--muted);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ptj-popup-tag:hover {
+  background: var(--accent);
+}
+
+.ptj-popup-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex: none;
+}
+
+.ptj-popup-tag-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ptj-popup-route-btns,
+.ptj-popup-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.ptj-popup-actions {
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+
+.ptj-popup-btn {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 8px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--secondary);
+  color: var(--secondary-foreground);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ptj-popup-btn:hover {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+.ptj-popup-btn--primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.ptj-popup-btn--primary:hover {
+  background: color-mix(in oklch, var(--primary) 88%, var(--foreground));
+  border-color: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.leaflet-tooltip.station-label {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+  margin: -8px 0 0 6px;
+  color: var(--foreground);
+  font-size: 11px;
+  font-weight: 700;
+  text-shadow:
+    0 0 3px var(--background),
+    0 0 3px var(--background),
+    0 0 6px var(--background);
+  pointer-events: none;
+  display: none;
+}
+
+.leaflet-tooltip.station-label::before,
+.leaflet-tooltip.halte-label::before {
+  display: none;
+}
+
+.show-station-labels .leaflet-tooltip.station-label {
+  display: block;
+}
+
+.leaflet-tooltip.halte-label {
+  background: var(--card);
+  border: 1px solid var(--border);
+  box-shadow: 0 4px 12px color-mix(in oklch, var(--foreground) 12%, transparent);
+  color: var(--card-foreground);
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: var(--radius-md);
+  padding: 4px 8px;
+}
+
+.ptj-route-pin {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 800;
+  border: 2.5px solid var(--background);
+  box-shadow: 0 4px 12px color-mix(in oklch, var(--foreground) 28%, transparent);
+}
+
+.ptj-route-pin--start {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.ptj-route-pin--end {
+  background: var(--destructive);
+  color: var(--primary-foreground);
+}
+
+.leaflet-interactive:focus {
+  outline: none;
+}
+
+.transit-line {
+  transition: opacity 0.2s ease;
+  cursor: pointer;
+}
+
+.map-dimmed .transit-line {
+  opacity: 0.14 !important;
+}
+
+.map-dimmed .transit-line.is-selected {
+  opacity: 1 !important;
+}
+
+.map-dimmed .transfer-link {
+  opacity: 0.14 !important;
+}
+
+.map-dimmed .station-marker {
+  opacity: 0.14;
+}
+
+.map-dimmed .station-marker.is-related {
+  opacity: 1;
+}
+
+.leaflet-tooltip.station-label--transit {
+  font-weight: 800;
+  font-size: 11.5px;
+}
+
+.station-marker {
+  display: grid !important;
+  place-items: center;
+  transition: opacity 0.2s ease;
+}
+
+/* Simbol stasiun kereta bergaya peta transit: reguler (cincin), awal/akhir (cincin ganda), transit (kapsul multi-titik). */
+.ptj-stn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--card);
+  transition: transform 0.14s ease, width 0.14s ease, height 0.14s ease, padding 0.14s ease;
+}
+
+.ptj-stn:hover {
+  transform: scale(1.18);
+}
+
+.ptj-stn--regular {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  border: 3px solid var(--ptj-marker-color, var(--foreground));
+  box-shadow: 0 0 0 1.5px color-mix(in oklch, var(--background) 85%, transparent);
+}
+
+.ptj-stn--terminus {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  border: 2.5px solid var(--foreground);
+  box-shadow: 0 0 0 1.5px color-mix(in oklch, var(--background) 90%, transparent),
+    0 2px 5px color-mix(in oklch, var(--foreground) 22%, transparent);
+}
+
+.ptj-stn-core {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--ptj-marker-color, var(--foreground));
+  display: block;
+}
+
+.ptj-stn--transit {
+  gap: 3px;
+  padding: 3px 5px;
+  border-radius: 999px;
+  border: 2px solid var(--foreground);
+  box-shadow: 0 0 0 1.5px color-mix(in oklch, var(--background) 90%, transparent),
+    0 2px 6px color-mix(in oklch, var(--foreground) 24%, transparent);
+}
+
+.ptj-stn-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  display: block;
+  flex: none;
+}
+
+/* Zoom jauh (<= 12): perkecil proporsional agar jalur tetap lega namun stasiun transit langsung terlihat. */
+.map-zoom-compact .ptj-stn--regular {
+  width: 7px;
+  height: 7px;
+  border-width: 2px;
+}
+
+.map-zoom-compact .ptj-stn--terminus {
+  width: 11px;
+  height: 11px;
+  border-width: 2px;
+}
+
+.map-zoom-compact .ptj-stn--terminus .ptj-stn-core {
+  width: 5px;
+  height: 5px;
+}
+
+.map-zoom-compact .ptj-stn--transit {
+  gap: 2px;
+  padding: 2px 3px;
+  border-width: 1.5px;
+}
+
+.map-zoom-compact .ptj-stn--transit .ptj-stn-dot {
+  width: 5px;
+  height: 5px;
+}
+
+/* Zoom menengah (13): ukuran antara sebelum label stasiun tampil di zoom >= 14. */
+.map-zoom-mid .ptj-stn--regular {
+  width: 10px;
+  height: 10px;
+  border-width: 2.5px;
+}
+
+.map-zoom-mid .ptj-stn--terminus {
+  width: 14px;
+  height: 14px;
+}
+
+.map-zoom-mid .ptj-stn--terminus .ptj-stn-core {
+  width: 6px;
+  height: 6px;
+}
+
+.map-zoom-mid .ptj-stn--transit {
+  gap: 2.5px;
+  padding: 2.5px 4px;
+}
+
+.map-zoom-mid .ptj-stn--transit .ptj-stn-dot {
+  width: 6.5px;
+  height: 6.5px;
+}
+
+.ptj-map-icon {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  border: 1.5px solid var(--card);
+  color: var(--primary-foreground);
+  box-shadow: 0 2px 5px color-mix(in oklch, var(--foreground) 26%, transparent);
+  transition: transform 0.14s ease, width 0.14s ease, height 0.14s ease, border-radius 0.14s ease;
+}
+
+.ptj-map-icon--halte {
+  border-radius: 5px;
+}
+
+.ptj-map-icon:hover {
+  transform: scale(1.16);
+}
+
+.ptj-map-icon svg {
+  width: 12px;
+  height: 12px;
+  display: block;
+}
+
+.ptj-map-icon--halte svg {
+  width: 11px;
+  height: 11px;
+}
+
+.ptj-station-halo {
+  pointer-events: none;
+  border-radius: 999px;
+  border: 2px solid var(--foreground);
+  background: color-mix(in oklch, var(--foreground) 8%, transparent);
+  box-shadow: 0 0 0 4px color-mix(in oklch, var(--card) 70%, transparent);
+}
+
+.ptj-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+.ptj-no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.ptj-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .transit-line,
+  .station-marker {
+    transition: none;
+  }
+}
+
+.ptj-legend-brt {
+  background: repeating-linear-gradient(
+    90deg,
+    var(--chart-4) 0 6px,
+    transparent 6px 10px
+  );
+}

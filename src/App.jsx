@@ -1,0 +1,1682 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ChevronDown,
+  ChevronRight,
+  Crosshair,
+  Info,
+  Layers,
+  Map as MapIcon,
+  MapPin,
+  Maximize2,
+  Minus,
+  Moon,
+  Plus,
+  Route as RouteIcon,
+  Search,
+  Sun,
+  X,
+} from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Separator } from "@/components/ui/separator";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  LineDetailPanel,
+  ModeIcon,
+  ModeRingBadge,
+  StationDetailPanel,
+  StationExtraCodePills,
+  StationRingCluster,
+} from "@/components/DetailPanels.jsx";
+import RoutePlanner from "@/components/RoutePlanner.jsx";
+import { createTransitMap } from "@/lib/map.js";
+import {
+  buildSearchIndex,
+  clockOf,
+  filterTransitData,
+  findNearestStation,
+  findRouteOptions,
+  getLineDisplayName,
+  getLineRouteLabel,
+  getLineVisual,
+  getRouteDayDepartures,
+  getStationCodes,
+  KRL_LINE_META,
+  LRT_LINE_META,
+  MODE_META,
+  MODE_ORDER,
+  normalize,
+  nowWIB,
+  sortLines,
+} from "@/lib/transit.js";
+
+function setHash(hash) {
+  const url = hash ? `#${hash}` : location.pathname + location.search;
+  history.replaceState(null, "", url);
+}
+
+function readStorage(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStorage(key, value) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Abaikan bila storage diblokir (mode privat / iframe sandbox).
+  }
+}
+
+function dateIsoFromParts(y, m, d) {
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  const yy = dt.getUTCFullYear();
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(dt.getUTCDate()).padStart(2, "0");
+  return `${yy}-${mm}-${dd}`;
+}
+
+function parseDateIso(iso) {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
+  const [y, m, d] = iso.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (Number.isNaN(dt.getTime())) return null;
+  return {
+    y: dt.getUTCFullYear(),
+    m: dt.getUTCMonth() + 1,
+    d: dt.getUTCDate(),
+    dow: dt.getUTCDay(),
+  };
+}
+
+function ModeFilterPills({ mode, onChange, elevated = false }) {
+  const pills = [
+    { id: "all", label: "Semua", bgClass: null },
+    ...MODE_ORDER.map((m) => ({
+      id: m,
+      label: m === "tj" ? "TransJakarta" : MODE_META[m].short,
+      bgClass: MODE_META[m].bgClass,
+    })),
+  ];
+
+  return (
+    <div
+      role="group"
+      aria-label="Saring moda transportasi"
+      className="ptj-no-scrollbar -mx-1 flex items-center gap-2 overflow-x-auto px-1 py-0.5"
+    >
+      {pills.map((p) => {
+        const active = mode === p.id;
+        return (
+          <Button
+            key={p.id}
+            type="button"
+            size="sm"
+            variant={active ? "default" : "outline"}
+            aria-pressed={active}
+            onClick={() => onChange(p.id)}
+            className={`h-9 shrink-0 cursor-pointer rounded-full pr-3.5 pl-1.5 text-xs font-bold transition-colors active:scale-95 ${
+              active
+                ? "border-primary bg-primary text-primary-foreground shadow-sm hover:bg-primary/90"
+                : elevated
+                ? "border-border/80 bg-card/95 text-foreground shadow-sm backdrop-blur-md hover:bg-muted dark:bg-card/95 dark:hover:bg-muted"
+                : "border-border/80 bg-card text-foreground hover:bg-muted dark:bg-card dark:hover:bg-muted"
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              className={`flex size-6 shrink-0 items-center justify-center rounded-md ${
+                active
+                  ? "bg-primary-foreground/20 text-primary-foreground"
+                  : p.bgClass
+                  ? `${p.bgClass} text-primary-foreground shadow-2xs`
+                  : "bg-muted text-foreground"
+              }`}
+            >
+              <ModeIcon mode={p.id} className="size-3.5" />
+            </span>
+            <span>{p.label}</span>
+          </Button>
+        );
+      })}
+    </div>
+  );
+}
+
+export default function App() {
+  const rawData = typeof window !== "undefined" ? window.TRANSIT_DATA : null;
+  const data = useMemo(() => filterTransitData(rawData), [rawData]);
+
+  const [theme, setTheme] = useState(() => {
+    const saved = readStorage("ptj-theme");
+    if (saved === "dark" || saved === "light") return saved;
+    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  });
+  const [basemap, setBasemap] = useState(() => {
+    const saved = readStorage("ptj-basemap");
+    if (saved === "light" || saved === "dark" || saved === "osm") return saved;
+    return theme === "dark" ? "dark" : "light";
+  });
+
+  const [tab, setTab] = useState("stasiun");
+  const [mode, setMode] = useState("all");
+  const [selectedLineId, setSelectedLineId] = useState(null);
+  const [selectedStationId, setSelectedStationId] = useState(null);
+
+  const [lineQuery, setLineQuery] = useState("");
+  const [stationQuery, setStationQuery] = useState("");
+  const [stationLimit, setStationLimit] = useState(40);
+
+  const [originId, setOriginId] = useState(null);
+  const [destId, setDestId] = useState(null);
+  const [departDate, setDepartDate] = useState(""); // "" = hari ini (WIB), atau "YYYY-MM-DD"
+  const [departTime, setDepartTime] = useState(""); // "" = sekarang (WIB), "any" = kapan saja, atau "HH:MM"
+  const [selectedRouteVia, setSelectedRouteVia] = useState(null);
+  const [clockTick, setClockTick] = useState(0);
+
+  useEffect(() => {
+    if (departTime) return;
+    const id = setInterval(() => setClockTick((t) => t + 1), 60000);
+    return () => clearInterval(id);
+  }, [departTime]);
+
+  useEffect(() => {
+    setSelectedRouteVia(null);
+  }, [originId, destId]);
+
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const [locating, setLocating] = useState(false);
+  const [locatingOrigin, setLocatingOrigin] = useState(false);
+  const [mapReady, setMapReady] = useState(false);
+  const [mapError, setMapError] = useState("");
+  const [toast, setToast] = useState("");
+
+  const mapContainerRef = useRef(null);
+  const mapApiRef = useRef(null);
+  const stationSearchRef = useRef(null);
+  const lineSearchRef = useRef(null);
+  const scrollAreaRef = useRef(null);
+  const toastTimerRef = useRef(null);
+
+  const showToast = useCallback((msg, ms = 3200) => {
+    clearTimeout(toastTimerRef.current);
+    setToast(msg);
+    toastTimerRef.current = setTimeout(() => setToast(""), ms);
+  }, []);
+
+  const lineById = useMemo(() => {
+    const map = Object.create(null);
+    for (const l of data?.lines || []) map[l.id] = l;
+    return map;
+  }, [data]);
+
+  const stationById = useMemo(() => {
+    const map = Object.create(null);
+    for (const s of data?.stations || []) map[s.id] = s;
+    return map;
+  }, [data]);
+
+  const searchIndex = useMemo(() => (data ? buildSearchIndex(data) : []), [data]);
+
+  const { departInfo, todayIso, tomorrowIso, activeDateIso, defaultTimeLabel } = useMemo(() => {
+    const now = nowWIB();
+    const tIso = dateIsoFromParts(now.y, now.m, now.d);
+    const tmIso = dateIsoFromParts(now.y, now.m, now.d + 1);
+    const effIso = departDate || tIso;
+    const parsed = parseDateIso(effIso) || { y: now.y, m: now.m, d: now.d, dow: now.dow };
+    const isToday = effIso === tIso;
+    const liveLabel = clockOf(now.sec);
+
+    let sec = isToday ? now.sec : 4 * 3600;
+    if (departTime === "any") {
+      sec = 4 * 3600;
+    } else if (departTime && /^\d{2}:\d{2}$/.test(departTime)) {
+      const [h, m] = departTime.split(":").map(Number);
+      sec = h * 3600 + m * 60;
+    }
+
+    return {
+      departInfo: { ...parsed, sec },
+      todayIso: tIso,
+      tomorrowIso: tmIso,
+      activeDateIso: effIso,
+      defaultTimeLabel: liveLabel,
+    };
+  }, [departDate, departTime, clockTick]);
+
+  const routeOptions = useMemo(() => {
+    if (!data || !originId || !destId) return [];
+    return findRouteOptions(data, originId, destId, departInfo);
+  }, [data, originId, destId, departInfo]);
+
+  const activeRouteIdx = useMemo(() => {
+    if (!selectedRouteVia) return 0;
+    const idx = routeOptions.findIndex((o) => o.viaLabel === selectedRouteVia);
+    return idx >= 0 ? idx : 0;
+  }, [routeOptions, selectedRouteVia]);
+
+  const route = routeOptions[activeRouteIdx] || routeOptions[0] || null;
+
+  const dayDepartures = useMemo(() => {
+    if (!data || !route || route.sameStation) return [];
+    const isTodayLive = activeDateIso === todayIso && departTime === "";
+    const scanFrom = isTodayLive ? departInfo.sec : 4 * 3600;
+    return getRouteDayDepartures(data, route, departInfo.dow, {
+      afterSec: scanFrom,
+      limit: 8,
+    });
+  }, [data, route, activeDateIso, todayIso, departTime, departInfo]);
+
+  const groupedLines = useMemo(() => {
+    if (!data) return [];
+    const nq = normalize(lineQuery);
+    const visible = data.lines
+      .filter((l) => {
+        if (mode !== "all" && l.mode !== mode) return false;
+        if (!nq) return true;
+        const krl = KRL_LINE_META[l.id];
+        const lrt = LRT_LINE_META[l.id];
+        const hay = normalize(
+          `${getLineDisplayName(l)} ${l.displayName || ""} ${l.ref || ""} ${
+            krl?.code || lrt?.code || ""
+          } ${krl?.colorName || lrt?.colorName || ""} ${lrt?.operator || ""} ${getLineRouteLabel(
+            l
+          )} ${l.from || ""} ${l.to || ""} ${MODE_META[l.mode]?.label || ""} ${
+            l.mode === "krl" ? "krl commuter" : ""
+          }`
+        );
+        return hay.includes(nq);
+      })
+      .slice()
+      .sort(sortLines);
+
+    const groups = {};
+    for (const l of visible) {
+      (groups[l.mode] || (groups[l.mode] = [])).push(l);
+    }
+    return MODE_ORDER.filter((m) => groups[m]).map((m) => ({
+      mode: m,
+      meta: MODE_META[m],
+      items: groups[m],
+    }));
+  }, [data, mode, lineQuery]);
+
+  const filteredStations = useMemo(() => {
+    if (!data) return [];
+    const nq = normalize(stationQuery);
+    const compactQ = nq.replace(/\s+/g, "");
+    const list = (data.stations || []).filter((s) => {
+      if (mode !== "all") {
+        const sModes = [s.mode, ...(s.modes || [])];
+        if (!sModes.includes(mode)) return false;
+      }
+      if (!nq) return true;
+      if (normalize(s.name).includes(nq)) return true;
+      return getStationCodes(s).some((c) => c.code.toLowerCase().includes(compactQ));
+    });
+
+    list.sort((a, b) => {
+      if (nq) {
+        const aExact = getStationCodes(a).some((c) => c.code.toLowerCase() === compactQ) ? 0 : 1;
+        const bExact = getStationCodes(b).some((c) => c.code.toLowerCase() === compactQ) ? 0 : 1;
+        if (aExact !== bExact) return aExact - bExact;
+        const na = normalize(a.name);
+        const nb = normalize(b.name);
+        const sa = na.startsWith(nq) ? 0 : 1;
+        const sb = nb.startsWith(nq) ? 0 : 1;
+        if (sa !== sb) return sa - sb;
+      }
+      const railA = a.mode === "tj" ? 0 : 1;
+      const railB = b.mode === "tj" ? 0 : 1;
+      if (!nq && mode === "all" && railA !== railB) return railB - railA;
+      const linesDiff = (b.lines?.length || 0) - (a.lines?.length || 0);
+      if (linesDiff !== 0) return linesDiff;
+      return a.name.localeCompare(b.name, "id");
+    });
+
+    return list;
+  }, [data, mode, stationQuery]);
+
+  useEffect(() => {
+    setStationLimit(40);
+  }, [mode, stationQuery]);
+
+  const stats = useMemo(() => {
+    if (!data) return null;
+    const totalLines = data.lines.length;
+    const tjHaltes = data.stations.filter((s) => s.mode === "tj").length;
+    const railStations = data.stations.length - tjHaltes;
+    return { totalLines, railStations, tjHaltes };
+  }, [data]);
+
+  // Sinkronisasi tema terang/gelap ke class `.dark` (shadcn) dan `data-theme`
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle("dark", theme === "dark");
+    root.setAttribute("data-theme", theme);
+    writeStorage("ptj-theme", theme);
+    if (basemap !== "osm") {
+      setBasemap(theme === "dark" ? "dark" : "light");
+    }
+    requestAnimationFrame(() => mapApiRef.current?.refreshColors());
+  }, [theme]);
+
+  // Sinkronisasi basemap ke Leaflet
+  useEffect(() => {
+    mapApiRef.current?.setBasemap(basemap);
+    writeStorage("ptj-basemap", basemap);
+  }, [basemap]);
+
+  const handleSelectLine = useCallback(
+    (id, opts = {}) => {
+      const line = lineById[id];
+      if (!line) return;
+      setSelectedStationId(null);
+      const next = selectedLineId === id && !opts.keepOpen ? null : id;
+      setSelectedLineId(next);
+      if (next) {
+        setTab("jalur");
+        if (mode !== "all" && line.mode !== mode) {
+          setMode("all");
+          mapApiRef.current?.setMode("all");
+        }
+        mapApiRef.current?.highlightLine(next, { fit: !opts.fromMap });
+        setHash(`lin=${encodeURIComponent(next)}`);
+        setSheetOpen(true);
+        scrollAreaRef.current?.scrollTo({ top: 0 });
+      } else {
+        mapApiRef.current?.clearHighlights();
+        setHash("");
+      }
+    },
+    [lineById, selectedLineId, mode]
+  );
+
+  const handleSelectStation = useCallback(
+    (id, opts = {}) => {
+      const st = stationById[id];
+      if (!st) return;
+      setSelectedLineId(null);
+      setSelectedStationId(id);
+      setTab("stasiun");
+      if (mode !== "all" && st.mode !== mode) {
+        setMode("all");
+        mapApiRef.current?.setMode("all");
+      }
+      mapApiRef.current?.focusStation(id, { openPopup: !opts.fromMap });
+      setHash(`stasiun=${encodeURIComponent(id)}`);
+      setSheetOpen(true);
+      scrollAreaRef.current?.scrollTo({ top: 0 });
+    },
+    [stationById, mode]
+  );
+
+  const handleSetOrigin = useCallback((id) => {
+    setOriginId(id);
+    if (id) {
+      setSelectedLineId(null);
+      setSelectedStationId(null);
+      setTab("rute");
+      setSheetOpen(true);
+    }
+  }, []);
+
+  const handleSetDest = useCallback((id) => {
+    setDestId(id);
+    if (id) {
+      setSelectedLineId(null);
+      setSelectedStationId(null);
+      setTab("rute");
+      setSheetOpen(true);
+    }
+  }, []);
+
+  const mapCallbacksRef = useRef({});
+  mapCallbacksRef.current = {
+    onSelectLine: (id, opts) => handleSelectLine(id, { ...opts, keepOpen: true }),
+    onSelectStation: (id, opts) => handleSelectStation(id, opts),
+    onSetOrigin: (id) => handleSetOrigin(id),
+    onSetDest: (id) => handleSetDest(id),
+    onToast: showToast,
+  };
+
+  useEffect(() => {
+    if (!data) {
+      setMapError("Data transit tidak ditemukan.");
+      return;
+    }
+    if (typeof window.L === "undefined") {
+      setMapError("Gagal memuat peta. Periksa koneksi internet (Leaflet CDN).");
+      return;
+    }
+
+    const api = createTransitMap(mapContainerRef.current, data, {
+      onSelectLine: (id, opts) => mapCallbacksRef.current.onSelectLine?.(id, opts),
+      onSelectStation: (id, opts) => mapCallbacksRef.current.onSelectStation?.(id, opts),
+      onSetOrigin: (id) => mapCallbacksRef.current.onSetOrigin?.(id),
+      onSetDest: (id) => mapCallbacksRef.current.onSetDest?.(id),
+      onToast: (msg, ms) => mapCallbacksRef.current.onToast?.(msg, ms),
+    });
+
+    if (!api) return;
+    mapApiRef.current = api;
+    api.setBasemap(basemap);
+    setMapReady(true);
+
+    const h = location.hash.replace(/^#/, "");
+    if (h) {
+      const firstPart = h.split("&")[0];
+      const [key, rawVal] = firstPart.split("=");
+      const val = decodeURIComponent(rawVal || "");
+      if (key === "lin" && data.lines.some((l) => l.id === val)) {
+        setTab("jalur");
+        setSelectedLineId(val);
+        setSheetOpen(true);
+        api.highlightLine(val, { fit: true });
+      } else if (key === "stasiun" && data.stations.some((s) => s.id === val)) {
+        setTab("stasiun");
+        setSelectedStationId(val);
+        setSheetOpen(true);
+        api.focusStation(val, { openPopup: false });
+      } else if (key === "tab") {
+        if (val === "rute") {
+          setTab("rute");
+          setSheetOpen(true);
+        } else if (val === "jalur") {
+          setTab("jalur");
+          setSheetOpen(true);
+        } else if (val === "stasiun" || val === "halte") {
+          setTab("stasiun");
+          setSheetOpen(true);
+        }
+      }
+    }
+
+    const onResize = () => api.invalidateSize();
+    window.addEventListener("resize", onResize);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      api.destroy();
+      mapApiRef.current = null;
+    };
+  }, [data]);
+
+  const hadRouteRef = useRef(false);
+
+  useEffect(() => {
+    const api = mapApiRef.current;
+    if (!api || selectedLineId || selectedStationId) return;
+    if (route && !route.sameStation && route.legs.length > 0) {
+      hadRouteRef.current = true;
+      if (mode !== "all") {
+        setMode("all");
+        api.setMode("all");
+      }
+      api.highlightRoute(route);
+    } else if (hadRouteRef.current) {
+      hadRouteRef.current = false;
+      api.clearHighlights();
+    }
+  }, [route, selectedLineId, selectedStationId]);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      const tag = document.activeElement?.tagName;
+      if (e.key === "/" && tag !== "INPUT" && tag !== "TEXTAREA" && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        setSelectedLineId(null);
+        setSelectedStationId(null);
+        setSheetOpen(true);
+        if (tab === "jalur") {
+          requestAnimationFrame(() => lineSearchRef.current?.focus());
+        } else {
+          setTab("stasiun");
+          requestAnimationFrame(() => stationSearchRef.current?.focus());
+        }
+      }
+      if (e.key === "Escape" && !aboutOpen) {
+        if (selectedStationId) {
+          setSelectedStationId(null);
+          mapApiRef.current?.clearHighlights();
+          setHash("");
+        } else if (selectedLineId) {
+          setSelectedLineId(null);
+          mapApiRef.current?.clearHighlights();
+          setHash("");
+        } else if (sheetOpen) {
+          setSheetOpen(false);
+        }
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [aboutOpen, selectedLineId, selectedStationId, sheetOpen, tab]);
+
+  const handleModeChange = (nextMode) => {
+    setMode(nextMode);
+    mapApiRef.current?.setMode(nextMode, { fit: nextMode !== "all" });
+    if (selectedLineId && nextMode !== "all" && lineById[selectedLineId]?.mode !== nextMode) {
+      setSelectedLineId(null);
+      mapApiRef.current?.clearHighlights();
+    }
+    if (
+      selectedStationId &&
+      nextMode !== "all" &&
+      stationById[selectedStationId]?.mode !== nextMode
+    ) {
+      setSelectedStationId(null);
+      mapApiRef.current?.clearHighlights();
+    }
+    if (nextMode !== "all") {
+      showToast(`Menampilkan ${MODE_META[nextMode].label} saja`);
+    }
+  };
+
+  const handleLocate = (forOrigin = false) => {
+    if (!navigator.geolocation) {
+      showToast("Perangkat ini tidak mendukung GPS");
+      return;
+    }
+    if (forOrigin) setLocatingOrigin(true);
+    else setLocating(true);
+    showToast("Mencari lokasi Anda…", 2500);
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLocating(false);
+        setLocatingOrigin(false);
+        const { latitude: lat, longitude: lng, accuracy } = pos.coords;
+        mapApiRef.current?.showUserLocation(lat, lng, accuracy);
+
+        if (forOrigin && data) {
+          const nearest = findNearestStation(data.stations, lat, lng);
+          if (nearest) {
+            setOriginId(nearest.station.id);
+            showToast(`Dari: ${nearest.station.name} (~${nearest.meters} m)`);
+            return;
+          }
+        }
+        showToast("Lokasi ditemukan di peta");
+      },
+      (err) => {
+        setLocating(false);
+        setLocatingOrigin(false);
+        const msg =
+          err.code === 1
+            ? "Izin lokasi ditolak. Aktifkan izin lokasi di browser."
+            : err.code === 2
+            ? "Lokasi tidak dapat ditentukan. Coba lagi."
+            : "Waktu pencarian lokasi habis. Coba lagi.";
+        showToast(msg, 4800);
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+    );
+  };
+
+  const handleFitAll = () => {
+    setMode("all");
+    mapApiRef.current?.setMode("all");
+    mapApiRef.current?.fitAll();
+    showToast("Seluruh jaringan transit ditampilkan");
+  };
+
+  const handleTabChange = (nextTab) => {
+    setTab(nextTab);
+    setSelectedLineId(null);
+    setSelectedStationId(null);
+    setSheetOpen(true);
+    setHash(`tab=${nextTab}`);
+    if (!route) mapApiRef.current?.clearHighlights();
+    scrollAreaRef.current?.scrollTo({ top: 0 });
+  };
+
+  const handleMobileNavClick = (navId) => {
+    if (navId === "peta") {
+      setSheetOpen(false);
+      setTimeout(() => mapApiRef.current?.invalidateSize(), 300);
+      return;
+    }
+    if (sheetOpen && tab === navId && !selectedLineId && !selectedStationId) {
+      setSheetOpen(false);
+      setTimeout(() => mapApiRef.current?.invalidateSize(), 300);
+      return;
+    }
+    handleTabChange(navId);
+  };
+
+  const openMobileQuickSearch = () => {
+    setSelectedLineId(null);
+    setSelectedStationId(null);
+    setTab("stasiun");
+    setSheetOpen(true);
+    setTimeout(() => stationSearchRef.current?.focus(), 220);
+  };
+
+  const selectedLine = selectedLineId ? lineById[selectedLineId] : null;
+  const selectedStation = selectedStationId ? stationById[selectedStationId] : null;
+  const visibleStations = filteredStations.slice(0, stationLimit);
+  const hasActiveRoute = Boolean(originId && destId && route && !route.sameStation);
+
+  const mobileSearchLabel = selectedStation
+    ? selectedStation.name
+    : selectedLine
+    ? getLineDisplayName(selectedLine)
+    : hasActiveRoute
+    ? `${stationById[originId]?.name || ""} → ${stationById[destId]?.name || ""}`
+    : "Cari stasiun atau rute…";
+
+  const mobileSheetHeading = selectedStation
+    ? "Detail Stasiun"
+    : selectedLine
+    ? "Detail Jalur"
+    : tab === "rute"
+    ? "Perencana Rute"
+    : tab === "jalur"
+    ? "Jelajah Jalur"
+    : "Daftar Stasiun";
+
+  return (
+    <div className="relative flex h-dvh w-full flex-col overflow-hidden bg-background text-foreground md:flex-row">
+      <a
+        href="#map"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-lg focus:bg-primary focus:px-3 focus:py-2 focus:text-xs focus:font-semibold focus:text-primary-foreground"
+      >
+        Lewati ke peta
+      </a>
+
+      {/* Scrim backdrop di belakang bottom sheet mobile */}
+      {sheetOpen && (
+        <button
+          type="button"
+          aria-label="Tutup panel untuk melihat peta"
+          onClick={() => setSheetOpen(false)}
+          className="fixed inset-0 z-20 bg-foreground/20 backdrop-blur-[1px] transition-opacity md:hidden"
+        />
+      )}
+
+      {/* ══════════ SIDEBAR (Desktop) / BOTTOM SHEET (Mobile) ══════════ */}
+      <aside
+        aria-label="Panel transit, jalur, dan stasiun"
+        className={`fixed inset-x-0 bottom-0 z-30 flex h-[85dvh] flex-col rounded-t-3xl border-t border-border bg-background shadow-2xl transition-transform duration-300 ease-out motion-reduce:transition-none md:static md:z-20 md:h-full md:w-[380px] md:shrink-0 md:translate-y-0 md:rounded-none md:border-t-0 md:border-r md:shadow-none lg:w-[416px] ${
+          sheetOpen ? "translate-y-0" : "pointer-events-none translate-y-full md:pointer-events-auto"
+        }`}
+      >
+        {/* Handle tarik bottom sheet khusus mobile */}
+        <div className="flex shrink-0 flex-col rounded-t-3xl bg-card md:rounded-none">
+          <button
+            type="button"
+            aria-expanded={sheetOpen}
+            aria-label={sheetOpen ? "Tutup panel ke peta" : "Buka panel"}
+            onClick={() => {
+              setSheetOpen(false);
+              setTimeout(() => mapApiRef.current?.invalidateSize(), 300);
+            }}
+            className="flex w-full shrink-0 cursor-pointer items-center justify-center pt-2.5 pb-1 md:hidden"
+          >
+            <span className="h-1.5 w-11 rounded-full bg-border" aria-hidden="true" />
+          </button>
+
+          {/* Header Mobile di dalam Bottom Sheet */}
+          <div className="flex shrink-0 items-center justify-between gap-2 px-4 pt-1 pb-3 md:hidden">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-2xs">
+                <ModeIcon mode="all" className="size-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-[15px] font-extrabold tracking-tight text-foreground">
+                  {mobileSheetHeading}
+                </p>
+                <p className="truncate text-[11px] font-medium text-muted-foreground">
+                  Transit Jakarta · Menurut jadwal
+                </p>
+              </div>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              <Button
+                type="button"
+                variant="secondary"
+                size="icon"
+                aria-label="Tentang Transit Jakarta"
+                onClick={() => setAboutOpen(true)}
+                className="size-9 cursor-pointer rounded-full"
+              >
+                <Info className="size-4" aria-hidden="true" />
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="icon"
+                aria-label="Lihat peta penuh"
+                onClick={() => setSheetOpen(false)}
+                className="size-9 cursor-pointer rounded-full"
+              >
+                <ChevronDown className="size-4" aria-hidden="true" />
+              </Button>
+            </div>
+          </div>
+
+          {/* Header Desktop */}
+          <header className="hidden shrink-0 items-center justify-between gap-2 px-4 pt-4 pb-3 md:flex">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-xs">
+                <ModeIcon mode="all" className="size-5" />
+              </span>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h1 className="truncate text-[17px] font-extrabold tracking-tight text-foreground">
+                    Transit Jakarta
+                  </h1>
+                  <Badge
+                    variant="secondary"
+                    className="h-5 shrink-0 px-2 text-[10px] font-semibold text-muted-foreground"
+                  >
+                    Jadwal
+                  </Badge>
+                </div>
+                <p className="truncate text-[11px] font-medium text-muted-foreground">
+                  MRT · Commuter · LRT
+                </p>
+              </div>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Tentang Transit Jakarta"
+                title="Tentang"
+                onClick={() => setAboutOpen(true)}
+                className="size-9 cursor-pointer rounded-full bg-muted/70 text-foreground hover:bg-muted dark:hover:bg-muted"
+              >
+                <Info className="size-4" aria-hidden="true" />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Ganti tema terang/gelap"
+                title={theme === "dark" ? "Tema terang" : "Tema gelap"}
+                onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+                className="size-9 cursor-pointer rounded-full bg-muted/70 text-foreground hover:bg-muted dark:hover:bg-muted"
+              >
+                {theme === "dark" ? (
+                  <Sun className="size-4" aria-hidden="true" />
+                ) : (
+                  <Moon className="size-4" aria-hidden="true" />
+                )}
+              </Button>
+            </div>
+          </header>
+        </div>
+
+        {/* Navigasi 3-Tab Segmented Control (tampil penuh di desktop; di mobile dikendalikan bottom nav) */}
+        <Tabs
+          value={tab}
+          onValueChange={handleTabChange}
+          className="flex min-h-0 flex-1 flex-col gap-0"
+        >
+          <div className="hidden shrink-0 border-b border-border/70 bg-card px-4 pb-3 md:block">
+            <TabsList className="grid h-10 w-full grid-cols-3 rounded-full bg-muted p-1">
+              <TabsTrigger
+                value="rute"
+                className="h-full cursor-pointer gap-1.5 rounded-full text-xs font-bold text-muted-foreground transition-all data-active:bg-card data-active:text-foreground data-active:shadow-xs dark:data-active:border-transparent dark:data-active:bg-card"
+              >
+                <RouteIcon className="size-3.5" aria-hidden="true" />
+                Rute
+              </TabsTrigger>
+              <TabsTrigger
+                value="jalur"
+                className="h-full cursor-pointer gap-1.5 rounded-full text-xs font-bold text-muted-foreground transition-all data-active:bg-card data-active:text-foreground data-active:shadow-xs dark:data-active:border-transparent dark:data-active:bg-card"
+              >
+                <ModeIcon mode="all" className="size-3.5" />
+                Jalur
+              </TabsTrigger>
+              <TabsTrigger
+                value="stasiun"
+                className="h-full cursor-pointer gap-1.5 rounded-full text-xs font-bold text-muted-foreground transition-all data-active:bg-card data-active:text-foreground data-active:shadow-xs dark:data-active:border-transparent dark:data-active:bg-card"
+              >
+                <MapPin className="size-3.5" aria-hidden="true" />
+                Stasiun
+              </TabsTrigger>
+            </TabsList>
+          </div>
+
+          <Separator className="md:hidden" />
+
+          {/* Area konten scroll utama */}
+          <div
+            ref={scrollAreaRef}
+            className="ptj-scroll min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 pt-3.5 pb-[calc(5.75rem+env(safe-area-inset-bottom))] md:pb-5"
+          >
+            {selectedStation ? (
+              <StationDetailPanel
+                station={selectedStation}
+                lineById={lineById}
+                onClose={() => {
+                  setSelectedStationId(null);
+                  mapApiRef.current?.clearHighlights();
+                  setHash(`tab=${tab}`);
+                }}
+                onSelectLine={(id) => handleSelectLine(id, { keepOpen: true })}
+                onSetOrigin={handleSetOrigin}
+                onSetDest={handleSetDest}
+              />
+            ) : selectedLine ? (
+              <LineDetailPanel
+                line={selectedLine}
+                stationById={stationById}
+                onClose={() => {
+                  setSelectedLineId(null);
+                  mapApiRef.current?.clearHighlights();
+                  setHash(`tab=${tab}`);
+                }}
+                onFocusLine={(id) => {
+                  mapApiRef.current?.fitLine(id);
+                  if (window.innerWidth < 768) setSheetOpen(false);
+                }}
+                onSelectStation={(id) => handleSelectStation(id)}
+              />
+            ) : (
+              <>
+                {/* ── TAB RUTE ── */}
+                <TabsContent value="rute" className="mt-0 space-y-3.5">
+                  <RoutePlanner
+                    stations={data?.stations || []}
+                    stationById={stationById}
+                    searchIndex={searchIndex}
+                    originId={originId}
+                    destId={destId}
+                    route={route}
+                    routeOptions={routeOptions}
+                    dayDepartures={dayDepartures}
+                    selectedRouteIdx={activeRouteIdx}
+                    departDate={activeDateIso}
+                    todayIso={todayIso}
+                    tomorrowIso={tomorrowIso}
+                    departTime={departTime}
+                    defaultTimeLabel={defaultTimeLabel}
+                    locatingOrigin={locatingOrigin}
+                    onSetOrigin={setOriginId}
+                    onSetDest={setDestId}
+                    onSelectRouteIdx={(idx) =>
+                      setSelectedRouteVia(routeOptions[idx]?.viaLabel || null)
+                    }
+                    onChangeDepartDate={(nextIso) => {
+                      const next = !nextIso || nextIso === todayIso ? "" : nextIso;
+                      setDepartDate(next);
+                      setDepartTime(next ? "any" : "");
+                    }}
+                    onChangeDepartTime={(val) => {
+                      if (!val && activeDateIso !== todayIso) {
+                        setDepartTime("any");
+                      } else {
+                        setDepartTime(val);
+                      }
+                    }}
+                    onPickDeparture={(slot) => {
+                      setSelectedRouteVia(slot.viaLabel || route?.viaLabel || null);
+                      setDepartTime(clockOf(slot.departSec));
+                    }}
+                    onSwap={() => {
+                      setOriginId(destId);
+                      setDestId(originId);
+                    }}
+                    onClear={() => {
+                      setOriginId(null);
+                      setDestId(null);
+                      setDepartDate("");
+                      setDepartTime("");
+                      setSelectedRouteVia(null);
+                      mapApiRef.current?.clearHighlights();
+                    }}
+                    onLocateOrigin={() => handleLocate(true)}
+                    onFocusRoute={() => {
+                      if (route) {
+                        mapApiRef.current?.highlightRoute(route);
+                        if (window.innerWidth < 768) setSheetOpen(false);
+                      }
+                    }}
+                    onSelectStation={(id) => handleSelectStation(id)}
+                    onSelectLine={(id) => handleSelectLine(id, { keepOpen: true })}
+                  />
+                </TabsContent>
+
+                {/* ── TAB JALUR ── */}
+                <TabsContent value="jalur" className="mt-0 space-y-3.5">
+                  <div className="relative flex items-center">
+                    <Search
+                      aria-hidden="true"
+                      className="pointer-events-none absolute left-3.5 size-4 text-muted-foreground"
+                    />
+                    <Input
+                      ref={lineSearchRef}
+                      type="text"
+                      value={lineQuery}
+                      onChange={(e) => setLineQuery(e.target.value)}
+                      placeholder="Cari jalur kereta…"
+                      aria-label="Cari jalur kereta"
+                      className="h-11 rounded-2xl border-border/80 bg-card pr-10 pl-10 text-sm font-medium shadow-2xs focus-visible:border-primary/50 md:h-10"
+                    />
+                    {lineQuery && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label="Hapus pencarian jalur"
+                        onClick={() => setLineQuery("")}
+                        className="absolute right-1.5 size-8 cursor-pointer rounded-full"
+                      >
+                        <X className="size-3.5" aria-hidden="true" />
+                      </Button>
+                    )}
+                  </div>
+
+                  <ModeFilterPills mode={mode} onChange={handleModeChange} />
+
+                  <nav aria-label="Daftar jalur transportasi" className="space-y-3.5">
+                    {!data ? (
+                      <div className="space-y-2.5">
+                        <Skeleton className="h-5 w-28" />
+                        <Skeleton className="h-16 w-full rounded-3xl" />
+                        <Skeleton className="h-16 w-full rounded-3xl" />
+                      </div>
+                    ) : groupedLines.length === 0 ? (
+                      <Card size="sm" className="rounded-3xl border border-border/80 bg-card py-6 text-center shadow-2xs ring-0">
+                        <CardContent className="px-4 text-xs text-muted-foreground">
+                          Tidak ada jalur yang cocok dengan “
+                          <span className="font-bold text-foreground">{lineQuery}</span>”.
+                        </CardContent>
+                      </Card>
+                    ) : (
+                      groupedLines.map(({ mode: m, meta, items }) => (
+                        <Card
+                          key={m}
+                          size="sm"
+                          className="gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card py-0 shadow-2xs ring-0"
+                        >
+                          <CardHeader className="flex flex-row items-center justify-between gap-2 bg-muted/40 px-4 py-3">
+                            <CardTitle className="flex items-center gap-2 text-[13.5px] font-extrabold text-foreground">
+                              <span
+                                className={`flex size-6 shrink-0 items-center justify-center rounded-md text-primary-foreground shadow-2xs ${meta.bgClass}`}
+                                aria-hidden="true"
+                              >
+                                <ModeIcon mode={m} className="size-3.5" />
+                              </span>
+                              {meta.label}
+                            </CardTitle>
+                            <Badge
+                              variant="secondary"
+                              className="h-5 px-2 text-[11px] font-semibold tabular-nums text-muted-foreground"
+                            >
+                              {items.length} jalur
+                            </Badge>
+                          </CardHeader>
+
+                          <Separator />
+
+                          <CardContent className="space-y-0.5 px-2 py-1.5">
+                            {items.map((l) => {
+                              const displayName = getLineDisplayName(l);
+                              const routeLabel = getLineRouteLabel(l);
+                              const vis = getLineVisual(l, l.mode);
+                              return (
+                                <button
+                                  key={l.id}
+                                  type="button"
+                                  onClick={() => handleSelectLine(l.id, { keepOpen: true })}
+                                  className="group flex min-h-14 w-full cursor-pointer items-center gap-3 rounded-2xl px-2.5 py-2.5 text-left transition-colors hover:bg-muted/60 active:bg-muted"
+                                >
+                                  <ModeRingBadge mode={l.mode} line={l} size="sm" />
+                                  <span className="min-w-0 flex-1">
+                                    <span className="flex items-center gap-1.5">
+                                      <span className="truncate text-[13.5px] font-bold text-foreground">
+                                        {displayName}
+                                      </span>
+                                      {vis.colorName && (
+                                        <span className="shrink-0 text-[10.5px] font-semibold text-muted-foreground">
+                                          · {vis.colorName}
+                                        </span>
+                                      )}
+                                    </span>
+                                    <span className="mt-0.5 block truncate text-[11.5px] text-muted-foreground">
+                                      {routeLabel ||
+                                        `${(l.stations || []).length} ${
+                                          meta.kind === "halte" ? "halte" : "stasiun"
+                                        }`}
+                                    </span>
+                                  </span>
+                                  <ChevronRight
+                                    className="size-4 shrink-0 text-muted-foreground/75 transition-transform group-hover:translate-x-0.5"
+                                    aria-hidden="true"
+                                  />
+                                </button>
+                              );
+                            })}
+                          </CardContent>
+                        </Card>
+                      ))
+                    )}
+                  </nav>
+                </TabsContent>
+
+                {/* ── TAB STASIUN & HALTE ── */}
+                <TabsContent value="stasiun" className="mt-0 space-y-3.5">
+                  <div className="relative flex items-center">
+                    <Search
+                      aria-hidden="true"
+                      className="pointer-events-none absolute left-3.5 size-4 text-muted-foreground"
+                    />
+                    <Input
+                      ref={stationSearchRef}
+                      type="text"
+                      value={stationQuery}
+                      onChange={(e) => setStationQuery(e.target.value)}
+                      placeholder="Cari stasiun atau kode (mis. C26)…"
+                      aria-label="Cari stasiun atau kode stasiun"
+                      className="h-11 rounded-2xl border-border/80 bg-card pr-12 pl-10 text-sm font-medium shadow-2xs focus-visible:border-primary/50 md:h-10"
+                    />
+                    <div className="absolute right-1.5 flex items-center">
+                      {stationQuery ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label="Hapus pencarian stasiun"
+                          onClick={() => setStationQuery("")}
+                          className="size-8 cursor-pointer rounded-full"
+                        >
+                          <X className="size-3.5" aria-hidden="true" />
+                        </Button>
+                      ) : (
+                        <kbd className="pointer-events-none mr-1.5 hidden rounded-md border border-border bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground md:inline-block">
+                          /
+                        </kbd>
+                      )}
+                    </div>
+                  </div>
+
+                  <ModeFilterPills mode={mode} onChange={handleModeChange} />
+
+                  {!data ? (
+                    <div className="space-y-2.5">
+                      <Skeleton className="h-16 w-full rounded-3xl" />
+                      <Skeleton className="h-16 w-full rounded-3xl" />
+                      <Skeleton className="h-16 w-full rounded-3xl" />
+                    </div>
+                  ) : visibleStations.length === 0 ? (
+                    <Card size="sm" className="rounded-3xl border border-border/80 bg-card py-6 text-center shadow-2xs ring-0">
+                      <CardContent className="px-4 text-xs text-muted-foreground">
+                        Tidak ada stasiun yang cocok dengan “
+                        <span className="font-bold text-foreground">{stationQuery}</span>”.
+                      </CardContent>
+                    </Card>
+                  ) : (
+                    <Card
+                      size="sm"
+                      className="gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card py-0 shadow-2xs ring-0"
+                    >
+                      <CardHeader className="flex flex-row items-center justify-between gap-2 bg-muted/40 px-4 py-3">
+                        <CardTitle className="text-[13.5px] font-extrabold text-foreground">
+                          {stationQuery ? "Hasil pencarian" : "Daftar stasiun"}
+                        </CardTitle>
+                        <Badge
+                          variant="secondary"
+                          className="h-5 px-2 text-[11px] font-semibold tabular-nums text-muted-foreground"
+                        >
+                          {filteredStations.length} stasiun
+                        </Badge>
+                      </CardHeader>
+
+                      <Separator />
+
+                      <CardContent className="space-y-0.5 px-2 py-1.5">
+                        {visibleStations.map((s) => {
+                          const sm = MODE_META[s.mode] || MODE_META.tj;
+                          const codes = getStationCodes(s);
+                          const primaryCode =
+                            (mode !== "all" && codes.find((c) => c.mode === mode)) || codes[0];
+                          const extraCodes = primaryCode
+                            ? codes.filter((c) => c.lineId !== primaryCode.lineId)
+                            : [];
+                          const krlLineIds = (s.lines || [])
+                            .filter((id) => KRL_LINE_META[id])
+                            .sort((a, b) => KRL_LINE_META[a].order - KRL_LINE_META[b].order);
+                          const lrtLineIds = (s.lines || [])
+                            .filter((id) => LRT_LINE_META[id])
+                            .sort((a, b) => LRT_LINE_META[a].order - LRT_LINE_META[b].order);
+                          const modes = Array.from(new Set([s.mode, ...(s.modes || [])]));
+                          const lineCount = (s.lines || []).length;
+                          const primaryVis =
+                            primaryCode?.visual ||
+                            (krlLineIds.length === 1
+                              ? getLineVisual(krlLineIds[0], "krl")
+                              : { bgClass: sm.bgClass });
+                          const subtitleText =
+                            krlLineIds.length > 0
+                              ? krlLineIds
+                                  .map((id) => KRL_LINE_META[id].name.replace("Commuter Line ", ""))
+                                  .join(" · ")
+                              : lrtLineIds.length > 0
+                              ? `${LRT_LINE_META[lrtLineIds[0]].operator} · ${lrtLineIds
+                                  .map((id) =>
+                                    LRT_LINE_META[id].name
+                                      .replace("LRT Jabodebek ", "")
+                                      .replace("LRT Jakarta ", "")
+                                  )
+                                  .join(", ")}`
+                              : `${modes
+                                  .map((m) => MODE_META[m]?.short || m)
+                                  .join(" · ")}${lineCount > 0 ? ` · ${lineCount} jalur` : ""}`;
+                          return (
+                            <button
+                              key={s.id}
+                              type="button"
+                              onClick={() => handleSelectStation(s.id)}
+                              className="group flex min-h-15 w-full cursor-pointer items-center gap-3 rounded-2xl px-2.5 py-2.5 text-left transition-colors hover:bg-muted/60 active:bg-muted"
+                            >
+                              <StationRingCluster
+                                station={s}
+                                codes={codes}
+                                size="md"
+                                preferredMode={mode}
+                              />
+                              <span className="min-w-0 flex-1">
+                                <span className="flex items-center gap-1.5">
+                                  <span className="truncate text-[13.5px] font-bold text-foreground">
+                                    {s.name}
+                                  </span>
+                                  {extraCodes.length > 0 && (
+                                    <StationExtraCodePills
+                                      codes={extraCodes}
+                                      maxVisible={2}
+                                      className="shrink-0"
+                                    />
+                                  )}
+                                </span>
+                                <span className="mt-0.5 flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
+                                  <span
+                                    className={`size-1.5 shrink-0 rounded-full ${primaryVis.bgClass}`}
+                                    aria-hidden="true"
+                                  />
+                                  <span className="truncate">{subtitleText}</span>
+                                </span>
+                              </span>
+                              <ChevronRight
+                                className="size-4 shrink-0 text-muted-foreground/75 transition-transform group-hover:translate-x-0.5"
+                                aria-hidden="true"
+                              />
+                            </button>
+                          );
+                        })}
+                      </CardContent>
+
+                      {filteredStations.length > visibleStations.length && (
+                        <div className="border-t border-border/70 p-2.5">
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            onClick={() => setStationLimit((n) => n + 40)}
+                            className="h-10 w-full cursor-pointer rounded-2xl text-xs font-bold text-primary"
+                          >
+                            Tampilkan lebih banyak ({filteredStations.length - visibleStations.length}{" "}
+                            tersisa)
+                          </Button>
+                        </div>
+                      )}
+                    </Card>
+                  )}
+                </TabsContent>
+              </>
+            )}
+          </div>
+        </Tabs>
+
+        {/* Footer Desktop */}
+        <footer className="hidden shrink-0 border-t border-border/70 bg-card px-4 py-2.5 text-[11px] leading-relaxed text-muted-foreground md:block">
+          <p className="break-words">
+            Jadwal dihitung dari data rencana · Peta{" "}
+            <a
+              href="https://www.openstreetmap.org/copyright"
+              target="_blank"
+              rel="noopener"
+              className="underline decoration-border underline-offset-2 hover:text-foreground"
+            >
+              © OpenStreetMap
+            </a>{" "}
+            ·{" "}
+            <button
+              type="button"
+              onClick={() => setAboutOpen(true)}
+              className="cursor-pointer font-semibold text-foreground underline decoration-border underline-offset-2 hover:text-primary"
+            >
+              Tentang
+            </button>
+          </p>
+        </footer>
+      </aside>
+
+      {/* ══════════ AREA PETA FULL-BLEED ══════════ */}
+      <main className="relative min-h-0 min-w-0 flex-1">
+        <div
+          id="map"
+          ref={mapContainerRef}
+          role="application"
+          aria-label="Peta transportasi umum Jakarta"
+          className="isolate z-0 size-full"
+        />
+
+        {/* Bar Pencarian & Filter Moda Mengambang Khusus Mobile (saat peta tampil penuh) */}
+        <div
+          aria-hidden={sheetOpen}
+          className={`pointer-events-none absolute inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-20 space-y-2 transition-all duration-200 motion-reduce:transition-none md:hidden ${
+            sheetOpen ? "-translate-y-4 opacity-0" : "translate-y-0 opacity-100"
+          }`}
+        >
+          <div
+            className={`flex items-center gap-2 rounded-2xl border border-border/80 bg-card/95 p-1.5 shadow-lg backdrop-blur-md ${
+              sheetOpen ? "pointer-events-none" : "pointer-events-auto"
+            }`}
+          >
+            <button
+              type="button"
+              tabIndex={sheetOpen ? -1 : 0}
+              onClick={openMobileQuickSearch}
+              className="flex min-h-10 min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-xl px-1 text-left transition-colors active:bg-muted/70"
+            >
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-2xs">
+                <ModeIcon mode="all" className="size-4" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[13.5px] font-bold text-foreground">
+                  {mobileSearchLabel}
+                </span>
+                <span className="block truncate text-[11px] font-medium text-muted-foreground">
+                  Transit Jakarta · MRT, Commuter, LRT
+                </span>
+              </span>
+              <Search className="mr-1 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            </button>
+
+            <Button
+              type="button"
+              variant="secondary"
+              size="icon"
+              tabIndex={sheetOpen ? -1 : 0}
+              aria-label="Ganti tema terang/gelap"
+              onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+              className="size-10 shrink-0 cursor-pointer rounded-xl"
+            >
+              {theme === "dark" ? (
+                <Sun className="size-4" aria-hidden="true" />
+              ) : (
+                <Moon className="size-4" aria-hidden="true" />
+              )}
+            </Button>
+          </div>
+
+          <div className={sheetOpen ? "pointer-events-none" : "pointer-events-auto"}>
+            <ModeFilterPills mode={mode} onChange={handleModeChange} elevated />
+          </div>
+        </div>
+
+        {/* Kontrol Mengambang Peta (kanan bawah di atas dock untuk mobile, kanan atas di desktop) */}
+        <div
+          className="absolute right-3 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] z-20 flex flex-col gap-2 [@media(max-height:520px)]:flex-row [@media(max-height:520px)]:items-end md:top-3 md:bottom-auto md:flex-col"
+          aria-label="Kontrol peta"
+        >
+          {/* Lokasi saya */}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            title="Lokasi saya"
+            aria-label="Titikkan ke lokasi saya"
+            disabled={locating}
+            onClick={() => handleLocate(false)}
+            className="size-11 cursor-pointer rounded-2xl border border-border/80 bg-card/95 text-foreground shadow-md backdrop-blur-md hover:bg-muted dark:hover:bg-muted md:size-10 md:rounded-xl"
+          >
+            <Crosshair className={`size-4 ${locating ? "animate-spin" : ""}`} aria-hidden="true" />
+          </Button>
+
+          {/* Zoom + / - terpadu */}
+          <div className="flex flex-col overflow-hidden rounded-2xl border border-border/80 bg-card/95 shadow-md backdrop-blur-md md:rounded-xl">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              title="Perbesar peta"
+              aria-label="Perbesar peta"
+              onClick={() => mapApiRef.current?.zoomIn()}
+              className="size-11 cursor-pointer rounded-none text-foreground hover:bg-muted dark:hover:bg-muted md:size-10"
+            >
+              <Plus className="size-4" aria-hidden="true" />
+            </Button>
+            <Separator />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              title="Perkecil peta"
+              aria-label="Perkecil peta"
+              onClick={() => mapApiRef.current?.zoomOut()}
+              className="size-11 cursor-pointer rounded-none text-foreground hover:bg-muted dark:hover:bg-muted md:size-10"
+            >
+              <Minus className="size-4" aria-hidden="true" />
+            </Button>
+          </div>
+
+          {/* Tampilkan semua + Popover Legenda & Basemap */}
+          <div className="flex flex-col overflow-hidden rounded-2xl border border-border/80 bg-card/95 shadow-md backdrop-blur-md md:rounded-xl">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              title="Tampilkan seluruh jaringan"
+              aria-label="Tampilkan seluruh jaringan"
+              onClick={handleFitAll}
+              className="size-11 cursor-pointer rounded-none text-foreground hover:bg-muted dark:hover:bg-muted md:size-10"
+            >
+              <Maximize2 className="size-4" aria-hidden="true" />
+            </Button>
+            <Separator />
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  title="Legenda & gaya peta"
+                  aria-label="Buka legenda dan gaya peta"
+                  className="size-11 cursor-pointer rounded-none text-foreground hover:bg-muted dark:hover:bg-muted md:size-10"
+                >
+                  <Layers className="size-4" aria-hidden="true" />
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent
+                align="end"
+                side="left"
+                sideOffset={8}
+                className="ptj-scroll max-h-[76vh] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-3xl border border-border bg-popover p-4 shadow-xl"
+              >
+                <div className="space-y-3.5">
+                  {/* Bagian 1: Simbol Peta & Stasiun Transit */}
+                  <div>
+                    <p className="mb-2.5 text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
+                      Legenda Stasiun &amp; Transfer
+                    </p>
+                    <ul className="space-y-2.5 text-xs">
+                      <li className="flex items-center gap-3">
+                        <span aria-hidden="true" className="flex w-10 shrink-0 items-center justify-center">
+                          <span className="h-1.5 w-8 rounded-full bg-primary" />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block font-bold text-foreground">Lin Kereta Api</span>
+                        </span>
+                      </li>
+
+                      <li className="flex items-center gap-3">
+                        <span aria-hidden="true" className="flex w-10 shrink-0 items-center justify-center">
+                          <span className="size-3 rounded-full border-[3px] border-primary bg-card" />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block font-bold text-foreground">Stasiun Kereta Api</span>
+                        </span>
+                      </li>
+
+                      <li className="flex items-center gap-3">
+                        <span aria-hidden="true" className="flex w-10 shrink-0 items-center justify-center">
+                          <span className="flex size-4 items-center justify-center rounded-full border-2 border-foreground bg-card">
+                            <span className="size-1.5 rounded-full bg-primary" />
+                          </span>
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block font-bold text-foreground">Stasiun Awal / Akhir</span>
+                        </span>
+                      </li>
+
+                      <li className="flex items-start gap-3">
+                        <span
+                          aria-hidden="true"
+                          className="mt-0.5 flex w-10 shrink-0 items-center justify-center"
+                        >
+                          <span className="inline-flex items-center gap-1 rounded-full border-2 border-foreground bg-card px-1.5 py-0.5">
+                            <span className="size-2 rounded-full bg-line-krl-b" />
+                            <span className="size-2 rounded-full bg-line-krl-c" />
+                          </span>
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block font-bold text-foreground">Stasiun Transit</span>
+                          <span className="block text-[10.5px] leading-snug text-muted-foreground">
+                            Tidak perlu keluar bangunan stasiun
+                          </span>
+                        </span>
+                      </li>
+
+                      <li className="flex items-start gap-3">
+                        <span
+                          aria-hidden="true"
+                          className="mt-1 flex w-10 shrink-0 items-center justify-center"
+                        >
+                          <span className="flex items-center">
+                            <span className="z-10 size-2.5 rounded-full border-2 border-line-krl-c bg-card" />
+                            <span className="-mx-0.5 flex h-2 w-4 items-center justify-center bg-foreground px-0.5">
+                              <span className="h-0.5 w-full border-t border-dashed border-card" />
+                            </span>
+                            <span className="z-10 size-2.5 rounded-full border-2 border-chart-1 bg-card" />
+                          </span>
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block font-bold text-foreground">Stasiun Sambungan</span>
+                          <span className="block text-[10.5px] leading-snug text-muted-foreground">
+                            Perlu keluar stasiun (jalan kaki lintas moda)
+                          </span>
+                        </span>
+                      </li>
+                    </ul>
+                  </div>
+
+                  <Separator />
+
+                  {/* Bagian 2: Jalur Kereta Api Aktif (hanya rute yang ada di data, klik untuk sorot) */}
+                  <div>
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <p className="text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
+                        Jalur Kereta Api
+                      </p>
+                      <span className="text-[10px] font-medium text-muted-foreground">
+                        Ketuk untuk sorot
+                      </span>
+                    </div>
+                    <ul className="grid grid-cols-2 gap-1 text-[11.5px] font-medium text-foreground">
+                      {(data?.lines || [])
+                        .slice()
+                        .sort(sortLines)
+                        .map((l) => (
+                          <li key={l.id}>
+                            <button
+                              type="button"
+                              onClick={() => handleSelectLine(l.id, { keepOpen: false })}
+                              className="flex w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-xl px-1.5 py-1 text-left transition-colors hover:bg-muted"
+                            >
+                              <ModeRingBadge mode={l.mode} line={l} size="xs" />
+                              <span className="truncate">
+                                {getLineDisplayName(l)
+                                  .replace("Commuter Line ", "")
+                                  .replace("MRT Jakarta ", "MRT ")
+                                  .replace("LRT Jabodebek ", "LRT ")
+                                  .replace("LRT Jakarta ", "LRTJ ")}
+                              </span>
+                            </button>
+                          </li>
+                        ))}
+                    </ul>
+                  </div>
+
+                  <Separator />
+
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-muted-foreground">Gaya peta</span>
+                    <Select value={basemap} onValueChange={setBasemap}>
+                      <SelectTrigger
+                        size="sm"
+                        aria-label="Pilih gaya basemap"
+                        className="w-32 rounded-xl bg-background text-xs"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent position="popper" className="z-50">
+                        <SelectItem value="light">Terang</SelectItem>
+                        <SelectItem value="dark">Gelap</SelectItem>
+                        <SelectItem value="osm">OpenStreetMap</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  {stats && (
+                    <p className="border-t border-border/60 pt-2 text-[11px] tabular-nums text-muted-foreground">
+                      {stats.totalLines} jalur · {stats.railStations} stasiun
+                      {stats.tjHaltes > 0 ? ` · ${stats.tjHaltes} halte` : ""}
+                    </p>
+                  )}
+                </div>
+              </PopoverContent>
+            </Popover>
+          </div>
+        </div>
+
+        {/* Toast status */}
+        {toast && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="pointer-events-none fixed bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-1/2 z-50 max-w-[calc(100%-2rem)] -translate-x-1/2 break-words rounded-full bg-foreground px-4 py-2 text-center text-xs font-bold text-background shadow-lg md:absolute md:bottom-6"
+          >
+            {toast}
+          </div>
+        )}
+
+        {/* Overlay memuat / galat */}
+        {(!mapReady || mapError) && (
+          <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-3 bg-background/85 px-6 text-center backdrop-blur-xs">
+            {mapError ? (
+              <p className="max-w-sm text-sm font-medium text-destructive">{mapError}</p>
+            ) : (
+              <>
+                <div className="size-9 animate-spin rounded-full border-4 border-muted border-t-primary" />
+                <p className="text-xs font-semibold text-muted-foreground">
+                  Memuat jaringan transit Jakarta…
+                </p>
+              </>
+            )}
+          </div>
+        )}
+      </main>
+
+      {/* ══════════ FLOATING CAPSULE BOTTOM NAVIGATION (KHUSUS MOBILE) ══════════ */}
+      <nav
+        aria-label="Navigasi utama mobile"
+        className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 md:hidden"
+      >
+        <div className="mx-auto grid max-w-md grid-cols-4 gap-1 rounded-full border border-border/80 bg-card/95 p-1.5 shadow-xl backdrop-blur-md">
+          {[
+            { id: "peta", label: "Peta", icon: <MapIcon className="size-4" aria-hidden="true" />, badge: false },
+            { id: "rute", label: "Rute", icon: <RouteIcon className="size-4" aria-hidden="true" />, badge: hasActiveRoute },
+            { id: "jalur", label: "Jalur", icon: <ModeIcon mode="all" className="size-4" />, badge: Boolean(selectedLineId) },
+            { id: "stasiun", label: "Stasiun", icon: <MapPin className="size-4" aria-hidden="true" />, badge: Boolean(selectedStationId) },
+          ].map(({ id, label, icon, badge }) => {
+            const active = id === "peta" ? !sheetOpen : sheetOpen && tab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                aria-current={active ? "page" : undefined}
+                onClick={() => handleMobileNavClick(id)}
+                className={`relative flex min-h-11 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-full px-2 py-1.5 text-[11px] font-bold transition-all duration-200 active:scale-95 ${
+                  active
+                    ? "bg-primary text-primary-foreground shadow-sm"
+                    : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
+                }`}
+              >
+                <span className="relative">
+                  {icon}
+                  {badge && !active && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute -top-0.5 -right-1 size-2 rounded-full bg-primary ring-2 ring-card"
+                    />
+                  )}
+                </span>
+                <span className="leading-none">{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* Dialog Tentang */}
+      <Dialog open={aboutOpen} onOpenChange={setAboutOpen}>
+        <DialogContent className="rounded-3xl sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Tentang Transit Jakarta</DialogTitle>
+            <DialogDescription>
+              Peta interaktif jaringan transportasi rel Jakarta (MRT, Commuter Line, dan LRT)
+              berbasis OpenStreetMap.
+            </DialogDescription>
+          </DialogHeader>
+          <ul className="list-disc space-y-2 pl-5 text-xs leading-relaxed text-muted-foreground">
+            <li>
+              <strong className="text-foreground">Sumber data peta:</strong> kontributor
+              OpenStreetMap (ODbL) via Overpass API.
+            </li>
+            <li>
+              <strong className="text-foreground">Jadwal:</strong> jadwal rencana (bukan realtime) —
+              Commuter Line dari Gapeka 2026, MRT &amp; LRT dari kanal resmi operator.
+            </li>
+            <li>
+              <strong className="text-foreground">Perencana rute:</strong> menghitung jalur terpendek
+              lintas jalur dan transfer jalan kaki hingga 550 m.
+            </li>
+            <li>
+              <strong className="text-foreground">Bukan resmi:</strong> tidak berafiliasi dengan MRT
+              Jakarta, KAI Commuter, maupun LRT.
+            </li>
+          </ul>
+          <DialogFooter>
+            <Button
+              type="button"
+              onClick={() => setAboutOpen(false)}
+              className="h-10 cursor-pointer rounded-xl px-5"
+            >
+              Tutup
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
