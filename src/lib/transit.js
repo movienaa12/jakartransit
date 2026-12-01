@@ -667,6 +667,38 @@ export function getLineVisual(lineOrId, fallbackMode = "tj") {
   };
 }
 
+// Hitung bujur titik rel terdekat dari suatu lin ke stasiun agar urutan titik di kapsul transit
+// sejajar kiri-ke-kanan (barat-ke-timur) dengan posisi rel sebenarnya di peta.
+function nearestTrackLng(line, st) {
+  let bestD = Infinity;
+  let bestLng = st.lng;
+  const cosLat = Math.cos((st.lat * Math.PI) / 180);
+  const px = st.lng * cosLat;
+  const py = st.lat;
+  for (const path of line?.paths || []) {
+    for (let i = 0; i < path.length - 1; i++) {
+      const a = path[i];
+      const b = path[i + 1];
+      const ax = a[1] * cosLat;
+      const ay = a[0];
+      const bx = b[1] * cosLat;
+      const by = b[0];
+      const dx = bx - ax;
+      const dy = by - ay;
+      const l2 = dx * dx + dy * dy;
+      const u = l2 > 0 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l2)) : 0;
+      const qx = ax + u * dx;
+      const qy = ay + u * dy;
+      const d = (px - qx) ** 2 + (py - qy) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        bestLng = a[1] + u * (b[1] - a[1]);
+      }
+    }
+  }
+  return bestLng;
+}
+
 // Klasifikasi peran stasiun di peta (transit dalam stasiun, awal/akhir, sambungan jalan kaki)
 // hanya dari jaringan rel aktif yang sudah ada — tanpa menambah rute/stasiun baru.
 export function getMapTopologyMeta(data) {
@@ -731,11 +763,20 @@ export function getMapTopologyMeta(data) {
       const dedupeKey = id === "krl-LW" || id === "krl-LJ" ? "krl-local-east" : vis.varName;
       if (seenKeys.has(dedupeKey)) continue;
       seenKeys.add(dedupeKey);
-      dots.push({ lineId: id, varName: vis.varName, code: vis.code });
+      dots.push({
+        lineId: id,
+        varName: vis.varName,
+        code: vis.code,
+        rank: LINE_ORDER_RANK[id] || 99,
+      });
     }
     if (!dots.length) {
       const fallbackVar = MODE_META[st.mode]?.varName || "--muted-foreground";
-      dots.push({ lineId: null, varName: fallbackVar, code: "" });
+      dots.push({ lineId: null, varName: fallbackVar, code: "", rank: 99 });
+    } else if (dots.length >= 2) {
+      // Urutkan titik kapsul dari barat ke timur mengikuti posisi fisik rel bila relnya terpisah (> ~3 m)
+      for (const d of dots) d.lng = nearestTrackLng(lineById[d.lineId], st);
+      dots.sort((a, b) => (Math.abs(a.lng - b.lng) > 3e-5 ? a.lng - b.lng : a.rank - b.rank));
     }
 
     const isTransit = st.mode !== "tj" && dots.length >= 2;

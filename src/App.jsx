@@ -1476,27 +1476,6 @@ export default function App() {
                           </span>
                         </span>
                       </li>
-
-                      <li className="flex items-start gap-3">
-                        <span
-                          aria-hidden="true"
-                          className="mt-1 flex w-10 shrink-0 items-center justify-center"
-                        >
-                          <span className="flex items-center">
-                            <span className="z-10 size-2.5 rounded-full border-2 border-line-krl-c bg-card" />
-                            <span className="-mx-0.5 flex h-2 w-4 items-center justify-center bg-foreground px-0.5">
-                              <span className="h-0.5 w-full border-t border-dashed border-card" />
-                            </span>
-                            <span className="z-10 size-2.5 rounded-full border-2 border-chart-1 bg-card" />
-                          </span>
-                        </span>
-                        <span className="min-w-0">
-                          <span className="block font-bold text-foreground">Stasiun Sambungan</span>
-                          <span className="block text-[10.5px] leading-snug text-muted-foreground">
-                            Perlu keluar stasiun (jalan kaki lintas moda)
-                          </span>
-                        </span>
-                      </li>
                     </ul>
                   </div>
 

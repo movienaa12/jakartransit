@@ -598,15 +598,21 @@ test("getRouteDayDepartures lists practical same-day departures for advance plan
 test("getMapTopologyMeta classifies transit hubs, termini, regular stations, and cross-mode walk links", () => {
   const { stationMeta, connectingLinks } = getMapTopologyMeta(data);
 
-  // Stasiun transit dalam stasiun (multi-lin warna berbeda)
+  // Stasiun transit dalam stasiun (multi-lin warna berbeda, urut barat->timur sejajar posisi rel)
   const manggarai = stationMeta[byName("Manggarai").id];
   assert.equal(manggarai.role, "transit");
   assert.equal(manggarai.isTransit, true);
-  assert.equal(manggarai.dots.length, 3); // B, C, A
+  assert.deepEqual(
+    manggarai.dots.map((d) => d.code),
+    ["A", "B", "C"]
+  );
 
   const tanahAbang = stationMeta[byName("Tanah Abang").id];
   assert.equal(tanahAbang.role, "transit");
-  assert.equal(tanahAbang.dots.length, 2); // C, R
+  assert.deepEqual(
+    tanahAbang.dots.map((d) => d.code),
+    ["R", "C"]
+  );
 
   const cikarang = stationMeta[byName("Cikarang").id];
   assert.equal(cikarang.role, "transit");

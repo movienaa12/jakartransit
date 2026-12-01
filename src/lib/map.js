@@ -71,7 +71,6 @@ export function createTransitMap(container, data, callbacks = {}) {
   // Casing di layer terpisah di bawah garis warna agar tidak memotong jalur lain di persimpangan.
   const casingGroup = L.layerGroup().addTo(map);
   const lineGroup = L.layerGroup().addTo(map);
-  const transferGroup = L.layerGroup().addTo(map);
   const stationGroup = L.layerGroup().addTo(map);
   const halteGroup = L.layerGroup();
   const routeGroup = L.layerGroup().addTo(map);
@@ -88,8 +87,7 @@ export function createTransitMap(container, data, callbacks = {}) {
   const lineLayers = Object.create(null);
   const markers = Object.create(null);
   const baseZIndex = Object.create(null);
-  const transferLinkLayers = [];
-  const { stationMeta, connectingLinks } = getMapTopologyMeta(data);
+  const { stationMeta } = getMapTopologyMeta(data);
 
   function setBasemap(kind) {
     if (tileLayer) map.removeLayer(tileLayer);
@@ -304,44 +302,6 @@ export function createTransitMap(container, data, callbacks = {}) {
     lineLayers[line.id] = { paths, casing };
   }
 
-  // Gambar garis sambungan jalan kaki antar-stasiun lintas moda (perlu keluar stasiun)
-  const fgColor = cssToken("--foreground");
-  const cardColor = cssToken("--card");
-  for (const link of connectingLinks) {
-    const pts = [
-      [link.a.lat, link.a.lng],
-      [link.b.lat, link.b.lng],
-    ];
-    const outer = L.polyline(pts, {
-      color: fgColor,
-      weight: 8,
-      opacity: 0.9,
-      lineCap: "round",
-      className: "transfer-link transfer-link--outer",
-    });
-    const inner = L.polyline(pts, {
-      color: cardColor,
-      weight: 3.5,
-      opacity: 1,
-      lineCap: "round",
-      dashArray: "1 6",
-      interactive: false,
-      className: "transfer-link transfer-link--inner",
-    });
-    outer.bindTooltip(
-      `Sambungan jalan kaki · ${link.a.name} ↔ ${link.b.name} (~${link.meters} m · keluar stasiun)`,
-      {
-        sticky: true,
-        direction: "top",
-        className: "halte-label",
-        opacity: 1,
-      }
-    );
-    outer.addTo(transferGroup);
-    inner.addTo(transferGroup);
-    transferLinkLayers.push({ link, outer, inner });
-  }
-
   for (const st of data.stations || []) {
     stationById[st.id] = st;
     const meta = MODE_META[st.mode] || MODE_META.tj;
@@ -427,18 +387,12 @@ export function createTransitMap(container, data, callbacks = {}) {
 
   function refreshColors() {
     const bg = cssToken("--background");
-    const fg = cssToken("--foreground");
-    const card = cssToken("--card");
     for (const line of data.lines || []) {
       const stroke = lineStroke(line);
       const bundle = lineLayers[line.id];
       if (!bundle) continue;
       bundle.casing.forEach((c) => c.setStyle({ color: bg }));
       bundle.paths.forEach((p) => p.setStyle({ color: stroke }));
-    }
-    for (const item of transferLinkLayers) {
-      item.outer.setStyle({ color: fg });
-      item.inner.setStyle({ color: card });
     }
     if (activeRoute) highlightRoute(activeRoute, { fit: false });
   }
@@ -456,17 +410,6 @@ export function createTransitMap(container, data, callbacks = {}) {
       for (const c of bundle.casing) {
         if (on && !casingGroup.hasLayer(c)) c.addTo(casingGroup);
         if (!on && casingGroup.hasLayer(c)) casingGroup.removeLayer(c);
-      }
-    }
-    for (const { link, outer, inner } of transferLinkLayers) {
-      const on = show(link.a.mode) && show(link.b.mode);
-      if (on && !transferGroup.hasLayer(outer)) {
-        outer.addTo(transferGroup);
-        inner.addTo(transferGroup);
-      }
-      if (!on && transferGroup.hasLayer(outer)) {
-        transferGroup.removeLayer(outer);
-        transferGroup.removeLayer(inner);
       }
     }
     for (const s of data.stations || []) {
