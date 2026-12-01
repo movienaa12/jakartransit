@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   ArrowUpDown,
@@ -261,14 +261,15 @@ const BULAN_SHORT = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Se
 
 function formatPlanDate(iso, todayIso, tomorrowIso) {
   if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
-    return { label: "Hari ini", dayType: null };
+    return { label: "Hari ini", shortDate: "", dayType: null };
   }
   const [y, m, d] = iso.split("-").map(Number);
   const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  const shortDate = `${HARI_SHORT[dow]}, ${d} ${BULAN_SHORT[m - 1]}`;
   const dayType = dow === 0 || dow === 6 ? "Akhir pekan" : "Hari kerja";
-  if (iso === todayIso) return { label: "Hari ini", dayType };
-  if (iso === tomorrowIso) return { label: "Besok", dayType };
-  return { label: `${HARI_SHORT[dow]}, ${d} ${BULAN_SHORT[m - 1]}`, dayType };
+  if (iso === todayIso) return { label: "Hari ini", shortDate, dayType };
+  if (iso === tomorrowIso) return { label: "Besok", shortDate, dayType };
+  return { label: shortDate, shortDate, dayType };
 }
 
 export default function RoutePlanner({
@@ -301,12 +302,16 @@ export default function RoutePlanner({
   onSelectLine,
 }) {
   const [swapSpin, setSwapSpin] = useState(false);
+  const dateInputRef = useRef(null);
+  const timeInputRef = useRef(null);
   const originStation = originId ? stationById[originId] : null;
   const destStation = destId ? stationById[destId] : null;
   const isToday = !departDate || departDate === todayIso;
   const isTomorrow = Boolean(tomorrowIso && departDate === tomorrowIso);
   const isCustomDate = !isToday && !isTomorrow;
   const isAnytime = departTime === "any";
+  const isSpecificTime = Boolean(departTime && departTime !== "any");
+  const isLiveNow = isToday && !departTime;
   const isPlanAhead = !isToday || isAnytime;
   const dateMeta = formatPlanDate(departDate || todayIso, todayIso, tomorrowIso);
 
@@ -440,7 +445,7 @@ export default function RoutePlanner({
               type="button"
               variant="ghost"
               size="xs"
-              onClick={onClear}
+              onClick={() => onClear?.()}
               className="h-8 shrink-0 cursor-pointer rounded-full px-2.5 text-xs font-semibold text-muted-foreground hover:text-foreground"
             >
               <RotateCcw className="size-3.5" aria-hidden="true" />
@@ -510,93 +515,173 @@ export default function RoutePlanner({
             </Button>
           </div>
 
-          {/* Pemilih Tanggal & Jam Berangkat (Hari ini, Besok, Tanggal sendiri + Kapan saja / Jam) */}
-          <div className="space-y-2 rounded-2xl border border-border/75 bg-muted/40 p-2.5">
-            <div
-              role="group"
-              aria-label="Pilih tanggal keberangkatan"
-              className="flex items-center gap-1.5"
-            >
-              <button
-                type="button"
-                aria-pressed={isToday}
-                onClick={() => onChangeDepartDate?.(todayIso)}
-                className={`h-8 shrink-0 cursor-pointer rounded-xl px-2.5 text-[11px] font-bold transition-colors ${
-                  isToday
-                    ? "bg-primary text-primary-foreground shadow-2xs"
-                    : "bg-card text-muted-foreground hover:bg-muted hover:text-foreground"
-                }`}
+          {/* Pemilih Waktu Berangkat — tata letak konsisten 3 segmen + 1 input tanpa lompat */}
+          <div className="space-y-2.5 rounded-2xl border border-border/75 bg-muted/35 p-3">
+            {/* Bagian 1: Tanggal */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2 px-0.5">
+                <span className="text-[10.5px] font-bold tracking-wider text-muted-foreground uppercase">
+                  Tanggal
+                </span>
+                {dateMeta.shortDate && (
+                  <span className="text-[11px] font-semibold text-muted-foreground">
+                    {dateMeta.shortDate}
+                    {dateMeta.dayType ? ` · ${dateMeta.dayType}` : ""}
+                  </span>
+                )}
+              </div>
+              <div
+                role="group"
+                aria-label="Pilih tanggal keberangkatan"
+                className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1"
               >
-                Hari ini
-              </button>
-              <button
-                type="button"
-                aria-pressed={isTomorrow}
-                onClick={() => onChangeDepartDate?.(tomorrowIso)}
-                className={`h-8 shrink-0 cursor-pointer rounded-xl px-2.5 text-[11px] font-bold transition-colors ${
-                  isTomorrow
-                    ? "bg-primary text-primary-foreground shadow-2xs"
-                    : "bg-card text-muted-foreground hover:bg-muted hover:text-foreground"
-                }`}
-              >
-                Besok
-              </button>
+                <button
+                  type="button"
+                  aria-pressed={isToday}
+                  onClick={() => onChangeDepartDate?.(todayIso)}
+                  className={`h-8 cursor-pointer rounded-lg text-[11.5px] font-bold transition-all ${
+                    isToday
+                      ? "bg-card text-foreground shadow-2xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  Hari ini
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={isTomorrow}
+                  onClick={() => onChangeDepartDate?.(tomorrowIso)}
+                  className={`h-8 cursor-pointer rounded-lg text-[11.5px] font-bold transition-all ${
+                    isTomorrow
+                      ? "bg-card text-foreground shadow-2xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  Besok
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={isCustomDate}
+                  onClick={() => {
+                    dateInputRef.current?.focus();
+                    try {
+                      dateInputRef.current?.showPicker?.();
+                    } catch {
+                      // Abaikan bila browser menolak showPicker tanpa gestur langsung.
+                    }
+                  }}
+                  className={`h-8 cursor-pointer rounded-lg text-[11.5px] font-bold transition-all ${
+                    isCustomDate
+                      ? "bg-card text-foreground shadow-2xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  Tanggal lain
+                </button>
+              </div>
+
               <Input
+                ref={dateInputRef}
                 id="departDateInput"
                 type="date"
-                aria-label="Pilih tanggal sendiri"
+                aria-label="Tanggal keberangkatan"
                 min={todayIso || undefined}
                 value={departDate || todayIso}
-                onChange={(e) => onChangeDepartDate?.(e.target.value)}
-                className={`h-8 min-w-0 flex-1 rounded-xl px-2 text-[11px] font-bold tabular-nums shadow-none ${
-                  isCustomDate
-                    ? "border-primary bg-primary/10 text-primary"
-                    : "border-border/80 bg-card text-foreground"
-                }`}
+                onChange={(e) => {
+                  if (e.target.value) onChangeDepartDate?.(e.target.value);
+                }}
+                className="h-9 w-full rounded-xl border-border/80 bg-card px-3 text-xs font-bold tabular-nums text-foreground shadow-none"
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 px-0.5">
-              <Clock className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-              <button
-                type="button"
-                aria-pressed={isAnytime}
-                onClick={() => onChangeDepartTime?.(isAnytime ? "" : "any")}
-                className={`h-8 shrink-0 cursor-pointer rounded-xl px-2.5 text-[11px] font-bold transition-colors ${
-                  isAnytime
-                    ? "bg-primary text-primary-foreground shadow-2xs"
-                    : "bg-card text-muted-foreground hover:bg-muted hover:text-foreground"
-                }`}
+            {/* Bagian 2: Jam berangkat */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2 px-0.5">
+                <span className="text-[10.5px] font-bold tracking-wider text-muted-foreground uppercase">
+                  Jam berangkat
+                </span>
+                <span className="text-[11px] font-semibold text-muted-foreground">WIB</span>
+              </div>
+              <div
+                role="group"
+                aria-label="Pilih mode jam berangkat"
+                className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1"
               >
-                Kapan saja
-              </button>
-              <Input
-                id="departTimeInput"
-                type="time"
-                aria-label="Jam berangkat"
-                value={isAnytime ? "" : departTime || defaultTimeLabel}
-                onChange={(e) => onChangeDepartTime?.(e.target.value)}
-                className={`h-8 w-[104px] rounded-xl border-border/80 bg-card px-2 text-xs font-bold tabular-nums shadow-none ${
-                  isAnytime ? "text-muted-foreground" : "text-foreground"
-                }`}
-              />
-              {!isToday || departTime ? (
-                <Button
+                <button
                   type="button"
-                  variant="secondary"
-                  size="xs"
+                  aria-pressed={isLiveNow}
                   onClick={() => {
                     onChangeDepartDate?.(todayIso);
                     onChangeDepartTime?.("");
                   }}
-                  className="ml-auto h-7 shrink-0 cursor-pointer rounded-full px-2.5 text-[11px] font-bold"
+                  className={`h-8 cursor-pointer rounded-lg text-[11.5px] font-bold transition-all ${
+                    isLiveNow
+                      ? "bg-card text-foreground shadow-2xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
                 >
                   Sekarang
-                </Button>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={isAnytime}
+                  onClick={() => onChangeDepartTime?.("any")}
+                  className={`h-8 cursor-pointer rounded-lg text-[11.5px] font-bold transition-all ${
+                    isAnytime
+                      ? "bg-card text-foreground shadow-2xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  Kapan saja
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={isSpecificTime}
+                  onClick={() => {
+                    if (!isSpecificTime) {
+                      onChangeDepartTime?.(isToday ? defaultTimeLabel || "08:00" : "08:00");
+                    }
+                    setTimeout(() => {
+                      timeInputRef.current?.focus();
+                      try {
+                        timeInputRef.current?.showPicker?.();
+                      } catch {
+                        // Abaikan bila browser menolak showPicker.
+                      }
+                    }, 0);
+                  }}
+                  className={`h-8 cursor-pointer rounded-lg text-[11.5px] font-bold transition-all ${
+                    isSpecificTime
+                      ? "bg-card text-foreground shadow-2xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  Pilih jam
+                </button>
+              </div>
+
+              {isAnytime ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChangeDepartTime?.(isToday ? defaultTimeLabel || "08:00" : "08:00");
+                    setTimeout(() => timeInputRef.current?.focus(), 0);
+                  }}
+                  className="flex h-9 w-full cursor-pointer items-center justify-between rounded-xl border border-border/80 bg-card px-3 text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  <span>Semua jadwal tersedia</span>
+                  <Clock className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                </button>
               ) : (
-                <span className="ml-auto shrink-0 text-[11px] font-semibold text-muted-foreground">
-                  Sekarang
-                </span>
+                <Input
+                  ref={timeInputRef}
+                  id="departTimeInput"
+                  type="time"
+                  aria-label="Jam berangkat"
+                  value={isSpecificTime ? departTime : defaultTimeLabel}
+                  onChange={(e) => onChangeDepartTime?.(e.target.value)}
+                  className="h-9 w-full rounded-xl border-border/80 bg-card px-3 text-xs font-bold tabular-nums text-foreground shadow-none"
+                />
               )}
             </div>
           </div>
