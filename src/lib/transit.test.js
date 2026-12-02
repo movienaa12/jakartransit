@@ -780,6 +780,16 @@ test("BSD Link corridors from OSM connect to Stasiun Cisauk via Intermoda walkin
     const vis = getLineVisual(l, "bsd");
     assert.equal(vis.shape, "square");
     assert.match(vis.varName, /^--line-bsd-/);
+    // Pastikan semua lintasan mengikuti jalan OSM tanpa garis potong diagonal panjang
+    for (const seg of l.paths) {
+      for (let i = 1; i < seg.length; i++) {
+        const stepM = haversineMeters(
+          { lat: seg[i - 1][0], lng: seg[i - 1][1] },
+          { lat: seg[i][0], lng: seg[i][1] }
+        );
+        assert.ok(stepM < 300, `${l.id} has off-road jump of ${Math.round(stepM)}m`);
+      }
+    }
   }
 
   // Sambungan jalan kaki Stasiun KRL Cisauk <-> Terminal Intermoda BSD (~416 m)

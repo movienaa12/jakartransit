@@ -1116,7 +1116,7 @@ const LINE_TOPOLOGY_PATCH = {
     skip: [],
   },
   "bsd-BA": {
-    add: [["bsd-8199319767", "bsd-8199319768"]],
+    add: [["bsd-7324388979", "bsd-8199319768"]],
     skip: [],
   },
 };
@@ -1136,17 +1136,20 @@ function getGraph(data) {
     walkAdj[s.id] = [];
   }
 
-  const addRideEdge = (u, v, line) => {
+  const addRideEdge = (u, v, line, directed = false) => {
     if (!stationById[u] || !stationById[v] || u === v) return;
     const meters = haversineMeters(stationById[u], stationById[v]);
     const cost = hopMinutes(line.mode, meters);
     rideAdj[u].push({ to: v, lineId: line.id, cost });
-    rideAdj[v].push({ to: u, lineId: line.id, cost });
+    if (!directed) {
+      rideAdj[v].push({ to: u, lineId: line.id, cost });
+    }
   };
 
   for (const l of data.lines || []) {
     lineById[l.id] = l;
     const patch = LINE_TOPOLOGY_PATCH[l.id];
+    const isDirected = Boolean(patch?.directed);
     const skipSet = new Set((patch?.skip || []).flatMap(([a, b]) => [`${a}|${b}`, `${b}|${a}`]));
     // Hanya stasiun yang sudah beroperasi yang menjadi titik naik/turun & transit di graf rute
     // (kereta melintas langsung melewati stasiun yang belum beroperasi).
@@ -1157,11 +1160,11 @@ function getGraph(data) {
       const u = stops[i];
       const v = stops[i + 1];
       if (skipSet.has(`${u}|${v}`)) continue;
-      addRideEdge(u, v, l);
+      addRideEdge(u, v, l, isDirected);
     }
     for (const [u, v] of patch?.add || []) {
       if (isStationOperational(stationById[u]) && isStationOperational(stationById[v])) {
-        addRideEdge(u, v, l);
+        addRideEdge(u, v, l, isDirected);
       }
     }
   }
@@ -1248,7 +1251,9 @@ function runDijkstra(graph, fromId, toId, blockedNodes = null) {
 
     for (const edge of rideAdj[cur.st] || []) {
       if (blockedNodes && edge.to !== toId && blockedNodes.has(edge.to)) continue;
-      const switchCost = cur.line === edge.lineId ? 0 : BOARDING_PENALTY_MIN;
+      // Pindah koridor sesama BSD Link berheadway lebih panjang daripada kereta; utamakan naik langsung bila ada
+      const bsdSwitch = cur.line && cur.line.startsWith("bsd-") && edge.lineId.startsWith("bsd-");
+      const switchCost = cur.line === edge.lineId ? 0 : bsdSwitch ? 14 : BOARDING_PENALTY_MIN;
       const nextCost = cur.cost + edge.cost + switchCost;
       const nextKey = `${edge.to}|${edge.lineId}`;
       if (nextCost < (dist.get(nextKey) ?? Infinity)) {

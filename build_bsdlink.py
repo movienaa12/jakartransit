@@ -14,6 +14,7 @@ Output yang diperbarui:
 Jalankan:
   python -u build_bsdlink.py
 """
+import heapq
 import json
 import math
 import os
@@ -21,6 +22,7 @@ import re
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 OSM_PATH = os.path.join(ROOT, "data", "bsdlink_osm.json")
+WEST_OSM_PATH = os.path.join(ROOT, "data", "bsdlink_west_osm.json")
 SCHED_OPT_PATH = os.path.join(ROOT, "data", "bsdlink_schedule.json")
 TRANSIT_JSON = os.path.join(ROOT, "data", "transit.json")
 DATA_JS = os.path.join(ROOT, "js", "data.js")
@@ -32,7 +34,10 @@ def hhmm_to_sec(s: str) -> int:
     h, m = (int(x) for x in s.strip().split(":"))
     return h * 3600 + m * 60
 
-# Definisi 5 koridor resmi BSD Link yang tersedia lengkap pada relasi OpenStreetMap.
+# Rute uji coba Intermoda <-> Eastvara (mulai 1 Okt 2026) disembunyikan sampai jadwal resmi terbit.
+INCLUDE_EASTVARA_TRIAL = False
+
+# Definisi 6 koridor resmi BSD Link yang aktif ditampilkan.
 # Setiap koridor menggabungkan relasi arah pergi + pulang dari OSM.
 CORRIDORS = [
     {
@@ -98,10 +103,38 @@ CORRIDORS = [
     },
 ]
 
-# Penyatuan hanya untuk halte bernomor berpasangan dengan nama dasar yang sama
-# (mis. Simplicity 1 & 2, Q-Big 1/2/3). Halte dengan nama berbeda di sisi jalan berlawanan
-# (seperti Edutown vs Central Business District, Astra vs BCA, De Maja vs De Brassia)
-# tetap dipisah sesuai daftar halte resmi BSD Link.
+TRIAL_EASTVARA_CORRIDORS = [
+    {
+        "id": "bsd-E1",
+        "ref": "E1",
+        "displayName": "Intermoda – Eastvara (Loop 1)",
+        "from": "Terminal Intermoda BSD",
+        "to": "Eastvara Mall (via ICE / Vanya Park)",
+        "relIds": [],
+        "customRoute": "eastvara-loop-1",
+        "loop": True,
+        "hours": "06:00 – 19:30 WIB",
+    },
+    {
+        "id": "bsd-E2",
+        "ref": "E2",
+        "displayName": "Intermoda – Eastvara (Loop 2)",
+        "from": "Terminal Intermoda BSD",
+        "to": "Eastvara Mall (via Tabebuya / Tanakayu)",
+        "relIds": [],
+        "customRoute": "eastvara-loop-2",
+        "loop": True,
+        "hours": "06:00 – 19:30 WIB",
+    },
+]
+
+if INCLUDE_EASTVARA_TRIAL:
+    CORRIDORS = CORRIDORS + TRIAL_EASTVARA_CORRIDORS
+
+# Penyatuan hanya untuk halte bernomor berpasangan yang tidak dibedakan arahnya pada peta
+# koridor resmi. Halte sisi berlawanan pada koridor Intermoda <-> Eastvara (Simplicity 1/2,
+# ICE 1/5, The Mozia 1/2, Grand Lucky 1/2) maupun halte bernama berbeda (Edutown vs Central
+# Business District, Astra vs BCA, De Maja vs De Brassia) tetap dipisah sesuai peta resmi BSD Link.
 CANONICAL_NAME = {
     "Terminal Shuttle Bus Trans BSD": "Terminal Intermoda BSD",
     "Griyaloka 1": "Sektor 1.3 (Griyaloka)",
@@ -249,32 +282,38 @@ def project_stops_on_chains(chains, stops, max_dist_m=20.0):
 
 
 def slice_between(chains, p1, p2):
-    flat = [p for ch in chains for p in ch]
-    if len(flat) < 2:
+    best = None
+    for ch in chains:
+        if len(ch) < 2:
+            continue
+        i1 = min(range(len(ch)), key=lambda i: haversine(ch[i], p1))
+        i2 = min(range(len(ch)), key=lambda i: haversine(ch[i], p2))
+        score = haversine(ch[i1], p1) + haversine(ch[i2], p2)
+        if best is None or score < best[0]:
+            best = (score, ch, i1, i2)
+    if not best:
         return []
-    i1 = min(range(len(flat)), key=lambda i: haversine(flat[i], p1))
-    i2 = min(range(len(flat)), key=lambda i: haversine(flat[i], p2))
-    seg = flat[i1 : i2 + 1] if i1 <= i2 else list(reversed(flat[i2 : i1 + 1]))
+    _, ch, i1, i2 = best
+    seg = ch[i1 : i2 + 1] if i1 <= i2 else list(reversed(ch[i2 : i1 + 1]))
     return simplify_path(seg)
 
 
 def build_breeze_aeon_ice(canonical_stops, nodes, ways, rels):
-    """Susun koridor The Breeze – AEON Mall BSD – ICE BSD memakai irisan jalan OSM
-    yang sudah ada ditambah segmen penghubung halte OSM di depan AEON Mall & ICE 2/6."""
+    """Susun koridor The Breeze – AEON Mall BSD – ICE BSD sepenuhnya mengikuti irisan jalan OSM
+    asli di bsdlink_osm.json (tanpa garis diagonal memotong gedung), ditambah cabang masuk
+    tegak lurus ~170 m dari Jl. BSD Raya Utama menuju halte depan AEON Mall BSD."""
     by_name = {s["name"]: s for s in canonical_stops.values()}
     stop_names = [
         "The Breeze",
         "SML Plaza",
         "CBD Timur 1",
+        "Green Cove",
+        "Nava Park",
         "Green Office Park (GOP)",
         "AEON Mall BSD",
         "Edutown",
         "ICE BSD",
-        "ICE 6",
-        "ICE 2",
-        "ICE Business Park",
         "Central Business District",
-        "Green Cove",
     ]
     ordered_ids = [by_name[n]["id"] for n in stop_names if n in by_name]
 
@@ -283,39 +322,360 @@ def build_breeze_aeon_ice(canonical_stops, nodes, ways, rels):
         return [round(s["lat"], 5), round(s["lng"], 5)]
 
     paths = []
-    if 13154332 in rels and 13154333 in rels and 13154340 in rels:
+    if 13154332 in rels and 13154333 in rels and 13154340 in rels and 13154341 in rels:
         ch_as_out = chain_relation_ways(rels[13154332], nodes, ways)
         ch_as_in = chain_relation_ways(rels[13154333], nodes, ways)
         ch_vp_out = chain_relation_ways(rels[13154340], nodes, ways)
+        ch_vp_in = chain_relation_ways(rels[13154341], nodes, ways)
 
-        # 1. The Breeze -> SML Plaza -> CBD Timur 1 -> GOP (irisan OSM) -> belok masuk AEON Mall BSD -> Edutown
-        breeze_to_gop = slice_between(ch_as_out, pt("The Breeze"), pt("Green Office Park (GOP)"))
-        if breeze_to_gop:
-            paths.append(breeze_to_gop + [pt("AEON Mall BSD"), pt("Edutown")])
+        p_aeon = pt("AEON Mall BSD")
+        # Titik belok tepat di Jl. BSD Raya Utama sejajar gerbang barat AEON Mall BSD
+        flat_as_in = [p for ch in ch_as_in for p in ch]
+        aeon_road_entry = min(flat_as_in, key=lambda p: haversine(p, (-6.30327, 106.64180)))
 
-        # 2. Edutown -> ICE BSD (irisan OSM) -> ICE 6 -> ICE 2 -> ICE Business Park -> Central Business District -> AEON Mall BSD
-        edu_to_ice = slice_between(ch_vp_out, pt("Edutown"), pt("ICE BSD"))
-        if edu_to_ice:
-            paths.append(
-                edu_to_ice
-                + [
-                    pt("ICE 6"),
-                    pt("ICE 2"),
-                    pt("ICE Business Park"),
-                    [-6.30502, 106.64144],  # titik simpang Jl. BSD Raya Utama dari OSM
-                    pt("Central Business District"),
-                    pt("AEON Mall BSD"),
-                ]
-            )
+        # 1. Arah timur: ICE BSD -> Central Business District -> Edutown -> GOP -> SML Plaza -> The Breeze -> CBD Timur 1 -> Nava Park -> Green Cove (100% jalan OSM)
+        ice_to_edu = slice_between(ch_vp_in, pt("ICE BSD"), pt("Central Business District"))
+        edu_to_gc = slice_between(ch_as_out, pt("Edutown"), pt("Green Cove"))
+        if edu_to_gc:
+            paths.append(edu_to_gc)
+        if ice_to_edu:
+            paths.append(ice_to_edu)
 
-        # 3. Central Business District -> Green Cove (irisan OSM) -> The Breeze
-        cbd_to_gc = slice_between(ch_as_in, pt("Central Business District"), pt("Green Cove"))
-        if cbd_to_gc:
-            paths.append(cbd_to_gc + [pt("The Breeze")])
+        # 2. Arah barat: Green Cove -> Nava Park -> GOP -> Central Business District -> gerbang AEON (100% jalan OSM) + masuk halte AEON
+        gc_to_aeon_entry = slice_between(ch_as_in, pt("Green Cove"), aeon_road_entry)
+        if gc_to_aeon_entry:
+            paths.append(gc_to_aeon_entry + [p_aeon])
+
+        # 3. Keluar AEON -> Jl. BSD Raya Utama -> Edutown -> ICE BSD (100% jalan OSM)
+        aeon_entry_to_ice = slice_between(ch_vp_out, aeon_road_entry, pt("ICE BSD"))
+        if aeon_entry_to_ice:
+            paths.append([p_aeon] + aeon_entry_to_ice)
     else:
         paths.append([pt(n) for n in stop_names if n in by_name] + [pt("The Breeze")])
 
     return paths, ordered_ids
+
+
+# Halte tambahan pada koridor Intermoda <-> Eastvara (beroperasi mulai 1 Okt 2026)
+# yang diturunkan dari titik POI & jaringan jalan OpenStreetMap (data/bsdlink_west_osm.json, ODbL).
+EASTVARA_NEW_STOPS = [
+    ("bsd-ev-sml-campus", "SML Campus", -6.30327, 106.63986),
+    ("bsd-ev-dormitory", "Dormitory", -6.30182, 106.63850),
+    ("bsd-ev-ocbc", "OCBC", -6.30055, 106.63535),
+    ("bsd-ev-astra-2", "Astra 2", -6.28698, 106.63810),
+    ("bsd-ev-the-loop-1", "The Loop 1", -6.29085, 106.63245),
+    ("bsd-ev-the-loop-2", "The Loop 2", -6.29070, 106.63260),
+    ("bsd-ev-qbig-4", "Q-Big 4", -6.28675, 106.63650),
+    ("bsd-ev-cicayur-1", "Cicayur 1", -6.29128, 106.61482),
+    ("bsd-ev-cicayur-2", "Cicayur 2", -6.29145, 106.61497),
+    ("bsd-ev-tanakayu", "Tanakayu", -6.29026, 106.61599),
+    ("bsd-ev-eastvara", "Eastvara Mall (Utara)", -6.29366, 106.60904),
+    ("bsd-ev-eonna", "Eonna", -6.29680, 106.61111),
+    ("bsd-ev-myza-1", "Myza 1", -6.30213, 106.61631),
+    ("bsd-ev-myza-2", "Myza 2", -6.30200, 106.61638),
+    ("bsd-ev-baitul-mukhtar", "Masjid Baitul Mukhtar", -6.29297, 106.62345),
+    ("bsd-ev-cbd-barat-2", "CBD Barat 2", -6.30457, 106.64167),
+]
+
+
+def _build_west_road_graph(west_osm):
+    """Bangun graf jalan terarah OSM BSD Barat (prioritas boulevard utama BSD City)."""
+    wnodes = {int(k): v for k, v in west_osm["nodes"].items()}
+    blvd_prefixes = (
+        "Jalan BSD",
+        "Jalan Lingkar Botanika",
+        "Jalan Eka Tjipta",
+        "Jalan Sinarmas",
+        "Jalan Foresta",
+        "Jalan Raya Pagedangan",
+    )
+    major_hw = {
+        "trunk", "trunk_link", "primary", "primary_link",
+        "secondary", "secondary_link", "tertiary", "tertiary_link",
+    }
+    allowed_hw = major_hw | {"unclassified", "residential", "service"}
+    priority_connectors = {
+        # Penghubung Jl. BSD Barat Link (Eonna - Myza)
+        1301017887, 1301017888, 1301017889, 1301017891, 1301017893,
+        # Akses lingkar SML Campus & Dormitory (Prasetiya Mulya / Edutown)
+        539383762, 359247815, 359247812, 359247814, 1372085467, 1053274595,
+        # Putar balik ujung barat Eastvara Mall
+        1449296039,
+    }
+
+    adj = {}
+    blvd_nodes = set()
+    for w in west_osm["ways"]:
+        tags = w.get("tags") or {}
+        hw = tags.get("highway")
+        if hw not in allowed_hw or tags.get("access") in ("private", "no"):
+            continue
+        nm = tags.get("name", "")
+        is_blvd = (hw in major_hw) or nm.startswith(blvd_prefixes) or (w["id"] in priority_connectors)
+        if is_blvd:
+            for nid in w["nodes"]:
+                if nid in wnodes:
+                    blvd_nodes.add(nid)
+        pen = 1.0 if is_blvd else (3.0 if hw == "unclassified" else 8.0)
+        ow = tags.get("oneway")
+        nds = w["nodes"]
+        for i in range(len(nds) - 1):
+            u, v = nds[i], nds[i + 1]
+            if u not in wnodes or v not in wnodes:
+                continue
+            c = haversine(wnodes[u], wnodes[v]) * pen
+            if ow == "-1":
+                adj.setdefault(v, []).append((u, c))
+            elif ow == "yes":
+                adj.setdefault(u, []).append((v, c))
+            else:
+                adj.setdefault(u, []).append((v, c))
+                adj.setdefault(v, []).append((u, c))
+
+    active_blvd = [n for n in blvd_nodes if n in adj]
+    return wnodes, adj, active_blvd
+
+
+def _route_osm_waypoints(wnodes, adj, active_blvd, waypoints):
+    """Rangkai polyline jalan OSM terpendek melewati daftar titik target, memilih sisi lajur
+    jalan terpisah secara otomatis agar bebas putar balik tidak perlu."""
+    def candidates(pt, k=8):
+        ranked = sorted(active_blvd, key=lambda nid: haversine(wnodes[nid], pt))
+        out = [nid for nid in ranked[:k] if haversine(wnodes[nid], pt) <= 95.0]
+        return out or ranked[:3]
+
+    def shortest(start_nodes, target_set):
+        pq = []
+        dist = {}
+        prev = {}
+        for s, pen in start_nodes:
+            dist[s] = pen
+            heapq.heappush(pq, (pen, s))
+        best_t = None
+        while pq:
+            d0, u = heapq.heappop(pq)
+            if u in target_set:
+                best_t = u
+                break
+            if d0 > dist.get(u, 1e18):
+                continue
+            for v, w in adj.get(u, []):
+                nd = d0 + w
+                if nd < dist.get(v, 1e18):
+                    dist[v] = nd
+                    prev[v] = u
+                    heapq.heappush(pq, (nd, v))
+        if best_t is None:
+            return None, None
+        pts = []
+        cur = best_t
+        while cur in prev:
+            pts.append([round(wnodes[cur][0], 5), round(wnodes[cur][1], 5)])
+            cur = prev[cur]
+        pts.append([round(wnodes[cur][0], 5), round(wnodes[cur][1], 5)])
+        pts.reverse()
+        return pts, best_t
+
+    full_pts = []
+    cur_starts = [(nid, haversine(wnodes[nid], waypoints[0]) * 0.5) for nid in candidates(waypoints[0])]
+    for i in range(1, len(waypoints)):
+        t_cands = set(candidates(waypoints[i]))
+        seg, reached = shortest(cur_starts, t_cands)
+        if not seg:
+            print(f"WARN: gagal merutekan segmen OSM waypoint #{i - 1} -> #{i}")
+            cur_starts = [(nid, haversine(wnodes[nid], waypoints[i]) * 0.5) for nid in t_cands]
+            continue
+        if full_pts and haversine(full_pts[-1], seg[0]) < 25:
+            full_pts.extend(seg[1:])
+        else:
+            full_pts.extend(seg)
+        cur_starts = [(reached, 0.0)]
+    return simplify_path(full_pts, min_step_m=15.0)
+
+
+def build_eastvara_loop(loop_num, canonical_stops, nodes, ways, rels, west_graph):
+    """Susun koridor BSD Link Intermoda <-> Eastvara (Loop 1 / Loop 2, beroperasi mulai 1 Okt 2026)
+    mengikuti 100% geometri jalan OSM (rel/13154340-13154341 untuk poros selatan Intermoda-SML Campus
+    + jaringan jalan bsdlink_west_osm.json untuk SML Campus, Dormitory, ICE, The Loop, Mozia, Eastvara, Vanya)."""
+    wnodes, adj, active_blvd = west_graph
+    by_name = {s["name"]: s for s in canonical_stops.values()}
+
+    def pt(name):
+        s = by_name[name]
+        return (s["lat"], s["lng"])
+
+    ch_south_out = chain_relation_ways(rels[13154340], nodes, ways) if 13154340 in rels else []
+    ch_south_in = chain_relation_ways(rels[13154341], nodes, ways) if 13154341 in rels else []
+    sml_turn_in = (-6.30397, 106.64164)  # simpang belok kiri ke SML Campus dari Jl. BSD Raya Utama
+
+    if loop_num == 1:
+        stop_names = [
+            "Terminal Intermoda BSD",
+            "Simplicity 2",
+            "SML Campus",
+            "Dormitory",
+            "ICE 6",
+            "ICE 1",
+            "ICE 2",
+            "ICE Business Park",
+            "OCBC",
+            "ICE 5",
+            "Epicon (Froggy)",
+            "Gramedia",
+            "Astra",
+            "Astra 2",
+            "The Loop 1",
+            "The Mozia 1",
+            "Piazza Mozia",
+            "Grand Lucky 1",
+            "Cicayur 2",
+            "Eastvara Mall (Utara)",
+            "Eonna",
+            "Myza 1",
+            "Vanya Park",
+            "Grand Lucky 2",
+            "The Mozia 2",
+            "The Loop 2",
+            "Q-Big 4",
+            "BCA",
+            "FBL 2",
+            "FBL 1",
+            "Central Business District",
+            "CBD Barat 2",
+            "Simplicity 1",
+        ]
+        south_out = slice_between(ch_south_out, pt("Terminal Intermoda BSD"), sml_turn_in)
+        north_wps = [
+            sml_turn_in,
+            pt("SML Campus"),
+            pt("Dormitory"),
+            pt("ICE 1"),
+            pt("ICE 6"),
+            pt("ICE 2"),
+            pt("ICE Business Park"),
+            (-6.30570, 106.63370),  # putar balik ujung selatan ICE Business Park
+            pt("OCBC"),
+            pt("ICE 5"),
+            pt("Epicon (Froggy)"),
+            pt("Gramedia"),
+            pt("Astra"),
+            pt("Astra 2"),
+            pt("The Loop 1"),
+            pt("The Mozia 1"),
+            pt("Piazza Mozia"),
+            pt("Grand Lucky 1"),
+            pt("Cicayur 2"),
+            pt("Eastvara Mall (Utara)"),
+            (-6.29359, 106.60664),  # putar balik ujung barat depan Eastvara Mall
+            (-6.29343, 106.60950),  # kembali ke timur menuju simpang Jl. BSD Barat Link
+            pt("Eonna"),
+            pt("Myza 1"),
+            (-6.30280, 106.62030),  # simpang Jl. BSD Niaga Barat -> Jl. BSD Raya Pusat
+            pt("Vanya Park"),
+            pt("Grand Lucky 2"),
+            pt("The Mozia 2"),
+            pt("The Loop 2"),
+            pt("Q-Big 4"),
+            pt("BCA"),
+            pt("FBL 2"),
+            pt("FBL 1"),
+            pt("Central Business District"),
+            pt("CBD Barat 2"),
+        ]
+        south_in = slice_between(ch_south_in, pt("CBD Barat 2"), pt("Terminal Intermoda BSD"))
+    else:
+        stop_names = [
+            "Terminal Intermoda BSD",
+            "Simplicity 2",
+            "SML Campus",
+            "Edutown",
+            "Epicon (Froggy)",
+            "Gramedia",
+            "Astra",
+            "Astra 2",
+            "The Loop 1",
+            "The Mozia 1",
+            "Piazza Mozia",
+            "Grand Lucky 1",
+            "Tabebuya",
+            "Masjid Baitul Mukhtar",
+            "West Park",
+            "Myza 2",
+            "Eastvara Mall (Utara)",
+            "Cicayur 1",
+            "Tanakayu",
+            "Grand Lucky 2",
+            "The Mozia 2",
+            "The Loop 2",
+            "Q-Big 4",
+            "BCA",
+            "FBL 2",
+            "FBL 1",
+            "ICE 1",
+            "ICE 2",
+            "ICE Business Park",
+            "OCBC",
+            "ICE 5",
+            "Central Business District",
+            "CBD Barat 2",
+            "Simplicity 1",
+        ]
+        south_out = slice_between(ch_south_out, pt("Terminal Intermoda BSD"), sml_turn_in)
+        north_wps = [
+            sml_turn_in,
+            pt("SML Campus"),
+            (-6.30128, 106.64042),  # keluar lingkar SML Campus ke utara Jl. BSD Raya Utama
+            (-6.30100, 106.64156),  # kembali ke Jl. BSD Raya Utama di utara Edutown
+            pt("Epicon (Froggy)"),
+            pt("Gramedia"),
+            pt("Astra"),
+            pt("Astra 2"),
+            pt("The Loop 1"),
+            pt("The Mozia 1"),
+            pt("Piazza Mozia"),
+            pt("Grand Lucky 1"),
+            pt("Tabebuya"),
+            pt("Masjid Baitul Mukhtar"),
+            pt("West Park"),
+            (-6.30293, 106.62025),  # simpang Jl. BSD Raya Pusat -> Jl. BSD Niaga Barat
+            pt("Myza 2"),
+            pt("Eonna"),
+            pt("Eastvara Mall (Utara)"),
+            (-6.29359, 106.60664),  # putar balik ujung barat depan Eastvara Mall
+            pt("Cicayur 1"),
+            pt("Tanakayu"),
+            pt("Grand Lucky 2"),
+            pt("The Mozia 2"),
+            pt("The Loop 2"),
+            pt("Q-Big 4"),
+            pt("BCA"),
+            pt("FBL 2"),
+            pt("FBL 1"),
+            pt("ICE 1"),
+            pt("ICE 2"),
+            pt("ICE Business Park"),
+            (-6.30570, 106.63370),  # putar balik ujung selatan ICE Business Park
+            pt("OCBC"),
+            pt("ICE 5"),
+            pt("Central Business District"),
+            pt("CBD Barat 2"),
+        ]
+        south_in = slice_between(ch_south_in, pt("CBD Barat 2"), pt("Terminal Intermoda BSD"))
+
+    north_loop = _route_osm_waypoints(wnodes, adj, active_blvd, north_wps)
+
+    # Gabungkan menjadi satu lintasan tertutup utuh (Intermoda -> ... -> Intermoda)
+    merged = []
+    for seg in (south_out, north_loop, south_in):
+        if not seg:
+            continue
+        if merged and haversine(merged[-1], seg[0]) < 80:
+            merged.extend(seg[1:])
+        else:
+            merged.extend(seg)
+
+    ordered_ids = [by_name[n]["id"] for n in stop_names if n in by_name]
+    return [merged] if len(merged) >= 2 else [], ordered_ids
 
 
 def main():
@@ -370,6 +730,25 @@ def main():
 
     all_canon_list = list(canonical_stops.values())
 
+    west_graph = None
+    if os.path.exists(WEST_OSM_PATH):
+        with open(WEST_OSM_PATH, encoding="utf-8") as f:
+            west_osm = json.load(f)
+        west_graph = _build_west_road_graph(west_osm)
+        # Daftarkan halte tambahan koridor Intermoda <-> Eastvara (tersnap tepat di boulevard OSM,
+        # tidak dimasukkan ke all_canon_list agar proyeksi koridor relasi OSM lama tidak berubah)
+        for sid, cname, lat, lng in EASTVARA_NEW_STOPS:
+            canonical_stops[sid] = {
+                "id": sid,
+                "name": cname,
+                "lat": round(lat, 6),
+                "lng": round(lng, 6),
+                "mode": "bsd",
+                "modes": ["bsd"],
+                "lines": [],
+                "_pts": [(lat, lng)],
+            }
+
     bsd_lines = []
     used_stop_ids = set()
 
@@ -378,8 +757,12 @@ def main():
         ordered_ids = []
         seen_on_line = set()
 
-        if spec.get("customRoute") == "breeze-aeon-ice":
-            paths, ordered_ids = build_breeze_aeon_ice(canonical_stops, nodes, ways, rels)
+        if spec.get("customRoute") in ("breeze-aeon-ice", "eastvara-loop-1", "eastvara-loop-2"):
+            if spec["customRoute"] == "breeze-aeon-ice":
+                paths, ordered_ids = build_breeze_aeon_ice(canonical_stops, nodes, ways, rels)
+            elif west_graph is not None:
+                loop_num = 1 if spec["customRoute"] == "eastvara-loop-1" else 2
+                paths, ordered_ids = build_eastvara_loop(loop_num, canonical_stops, nodes, ways, rels, west_graph)
             for sid in ordered_ids:
                 canonical_stops[sid]["lines"].append(spec["id"])
                 used_stop_ids.add(sid)
@@ -406,9 +789,9 @@ def main():
                 if len(simp) >= 2:
                     paths.append(simp)
 
-            # Ambang 19.5 m terhadap titik halte OSM asli agar tiap arah jalan terpisah hanya menangkap halte di sisi jalannya
-            # (mis. Edutown di sisi berangkat vs Central Business District di sisi balik) sekaligus menjaga halte seperti Q-Big & Eka Hospital.
-            hits = project_stops_on_chains(chains, all_canon_list, max_dist_m=19.5)
+            # Ambang 20.5 m terhadap titik halte OSM asli agar tiap arah jalan terpisah hanya menangkap halte di sisi jalannya
+            # (mis. Edutown di sisi berangkat vs Central Business District di sisi balik) sekaligus menangkap Simpang Foresta & De Brassia.
+            hits = project_stops_on_chains(chains, all_canon_list, max_dist_m=20.5)
             if rid == 13154330:
                 gpo = next((s for s in all_canon_list if s["name"] == "Greenwich Park Office"), None)
                 if gpo and all(s["id"] != gpo["id"] for _, _, s in hits):
@@ -488,6 +871,11 @@ def main():
     if os.path.exists(SCHED_OPT_PATH):
         with open(SCHED_OPT_PATH, encoding="utf-8") as f:
             opt_sched = json.load(f)
+
+    # Bersihkan entri bsd-* lama di schedules.js sebelum mengisi daftar koridor aktif
+    for k in list(sched.keys()):
+        if k.startswith("bsd-"):
+            del sched[k]
 
     for spec in CORRIDORS:
         lid = spec["id"]
