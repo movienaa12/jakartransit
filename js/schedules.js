@@ -12,6 +12,76 @@ window.TRANSIT_SCHEDULES = {
    "86 perjalanan TransJakarta dengan frequencies ber-window penuh 00:00–23:59:59 dinormalkan mulai pukul 05:00 (jam mulai dominan pada feed & template keberangkatan pertama)."
   ]
  },
+ "bsd-AS": {
+  "src": "OpenStreetMap (ODbL) · tag opening_hours relasi BSD Link",
+  "srcUrl": "https://www.openstreetmap.org/copyright",
+  "groups": [
+   {
+    "day": "Setiap hari",
+    "lines": [
+     "05:00 – 20:25 WIB",
+     "Tarif gratis (shuttle bus kawasan BSD City)"
+    ]
+   }
+  ],
+  "note": "Jam operasional bersumber dari OpenStreetMap (ODbL). Jadwal rinci per keberangkatan akan ditambahkan setelah jadwal resmi tersedia."
+ },
+ "bsd-D1": {
+  "src": "OpenStreetMap (ODbL) · tag opening_hours relasi BSD Link",
+  "srcUrl": "https://www.openstreetmap.org/copyright",
+  "groups": [
+   {
+    "day": "Setiap hari",
+    "lines": [
+     "05:30 – 21:10 WIB",
+     "Tarif gratis (shuttle bus kawasan BSD City)"
+    ]
+   }
+  ],
+  "note": "Jam operasional bersumber dari OpenStreetMap (ODbL). Jadwal rinci per keberangkatan akan ditambahkan setelah jadwal resmi tersedia."
+ },
+ "bsd-D2": {
+  "src": "OpenStreetMap (ODbL) · tag opening_hours relasi BSD Link",
+  "srcUrl": "https://www.openstreetmap.org/copyright",
+  "groups": [
+   {
+    "day": "Setiap hari",
+    "lines": [
+     "05:30 – 21:13 WIB",
+     "Tarif gratis (shuttle bus kawasan BSD City)"
+    ]
+   }
+  ],
+  "note": "Jam operasional bersumber dari OpenStreetMap (ODbL). Jadwal rinci per keberangkatan akan ditambahkan setelah jadwal resmi tersedia."
+ },
+ "bsd-GS": {
+  "src": "OpenStreetMap (ODbL) · tag opening_hours relasi BSD Link",
+  "srcUrl": "https://www.openstreetmap.org/copyright",
+  "groups": [
+   {
+    "day": "Setiap hari",
+    "lines": [
+     "05:00 – 20:29 WIB",
+     "Tarif gratis (shuttle bus kawasan BSD City)"
+    ]
+   }
+  ],
+  "note": "Jam operasional bersumber dari OpenStreetMap (ODbL). Jadwal rinci per keberangkatan akan ditambahkan setelah jadwal resmi tersedia."
+ },
+ "bsd-VP": {
+  "src": "OpenStreetMap (ODbL) · tag opening_hours relasi BSD Link",
+  "srcUrl": "https://www.openstreetmap.org/copyright",
+  "groups": [
+   {
+    "day": "Setiap hari",
+    "lines": [
+     "05:15 – 21:29 WIB",
+     "Tarif gratis (shuttle bus kawasan BSD City)"
+    ]
+   }
+  ],
+  "note": "Jam operasional bersumber dari OpenStreetMap (ODbL). Jadwal rinci per keberangkatan akan ditambahkan setelah jadwal resmi tersedia."
+ },
  "krl-A": {
   "src": "Gapeka 2026 — SK KP-DJKA No. 116 Tahun 2026 (berlaku 1 Des 2026) · via 168railway.com · diunduh 17 Nov 2026",
   "groups": [

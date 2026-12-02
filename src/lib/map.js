@@ -268,9 +268,10 @@ export function createTransitMap(container, data, callbacks = {}) {
 
     for (const path of line.paths || []) {
       if (!path || path.length < 2) continue;
+      const isBus = line.mode === "tj" || line.mode === "bsd";
       const casingLayer = L.polyline(path, {
         color: casingColor,
-        weight: line.mode === "tj" ? 0 : 8,
+        weight: line.mode === "tj" ? 0 : line.mode === "bsd" ? 7 : 8,
         opacity: 0.9,
         smoothFactor: 0.25,
         interactive: false,
@@ -278,7 +279,7 @@ export function createTransitMap(container, data, callbacks = {}) {
       });
       const mainLayer = L.polyline(path, {
         color: stroke,
-        weight: line.mode === "tj" ? 4 : 5,
+        weight: isBus ? 4 : 5,
         opacity: 0.9,
         smoothFactor: 0.25,
         lineCap: "round",
@@ -294,13 +295,13 @@ export function createTransitMap(container, data, callbacks = {}) {
         },
         mouseover: () => {
           if (selectedLineId !== line.id && !activeRoute) {
-            const w = line.mode === "tj" ? 5 : 6;
+            const w = isBus ? 5.5 : 6;
             lineLayers[line.id]?.paths.forEach((p) => p.setStyle({ weight: w, opacity: 1 }));
           }
         },
         mouseout: () => {
           if (selectedLineId !== line.id && !activeRoute) {
-            const w = line.mode === "tj" ? 4 : 5;
+            const w = isBus ? 4 : 5;
             lineLayers[line.id]?.paths.forEach((p) => p.setStyle({ weight: w, opacity: 0.9 }));
           }
         },
@@ -450,6 +451,9 @@ export function createTransitMap(container, data, callbacks = {}) {
       if (!on && target.hasLayer(m)) target.removeLayer(m);
     }
 
+    if (mode === "bsd" && !map.hasLayer(halteGroup)) {
+      halteGroup.addTo(map);
+    }
     if (fit && mode !== "all") {
       const bounds = L.latLngBounds([]);
       for (const l of data.lines || []) {
@@ -486,9 +490,10 @@ export function createTransitMap(container, data, callbacks = {}) {
     container.classList.remove("map-dimmed");
     for (const [id, bundle] of Object.entries(lineLayers)) {
       const mode = lineById[id]?.mode;
+      const isBus = mode === "tj" || mode === "bsd";
       bundle.paths.forEach((p) => {
         p._path?.classList.remove("is-selected");
-        p.setStyle({ weight: mode === "tj" ? 4 : 5, opacity: 0.9 });
+        p.setStyle({ weight: isBus ? 4 : 5, opacity: 0.9 });
       });
     }
     container.querySelectorAll(".station-marker.is-related").forEach((m) => m.classList.remove("is-related"));
@@ -519,14 +524,18 @@ export function createTransitMap(container, data, callbacks = {}) {
     for (const [id, bundle] of Object.entries(lineLayers)) {
       const on = id === lineId;
       const mode = lineById[id]?.mode;
+      const isBus = mode === "tj" || mode === "bsd";
       bundle.paths.forEach((p) => {
         p._path?.classList.toggle("is-selected", on);
         p.setStyle({
-          weight: on ? (mode === "tj" ? 6.5 : 7) : mode === "tj" ? 4 : 5,
+          weight: on ? (isBus ? 6 : 7) : isBus ? 4 : 5,
           opacity: on ? 1 : 0.9,
         });
         if (on) p.bringToFront();
       });
+    }
+    if (MODE_META[lineById[lineId]?.mode]?.kind === "halte" && !map.hasLayer(halteGroup)) {
+      halteGroup.addTo(map);
     }
     const relatedIds = new Set(lineById[lineId]?.stations || []);
     for (const [sid, m] of Object.entries(markers)) {

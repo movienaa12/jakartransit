@@ -1,0 +1,473 @@
+# -*- coding: utf-8 -*-
+"""
+Ekstraktor rute & halte BSD Link dari data OpenStreetMap (data/bsdlink_osm.json, lisensi ODbL).
+
+Sumber:
+  - Geometri jalan, relasi rute, jam operasional & titik halte: data/bsdlink_osm.json (OSM ODbL)
+  - (Opsional) Jadwal rinci per keberangkatan: data/bsdlink_schedule.json (jika tersedia)
+
+Output yang diperbarui:
+  - data/transit.json & js/data.js (menambahkan/memperbarui lin & halte mode "bsd")
+  - js/schedules.js (menambahkan/memperbarui jadwal operasi lin bsd-*)
+  - js/timetables.js (opsional jika data/bsdlink_schedule.json memuat jadwal keberangkatan)
+
+Jalankan:
+  python -u build_bsdlink.py
+"""
+import json
+import math
+import os
+import re
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+OSM_PATH = os.path.join(ROOT, "data", "bsdlink_osm.json")
+SCHED_OPT_PATH = os.path.join(ROOT, "data", "bsdlink_schedule.json")
+TRANSIT_JSON = os.path.join(ROOT, "data", "transit.json")
+DATA_JS = os.path.join(ROOT, "js", "data.js")
+SCHEDULES_JS = os.path.join(ROOT, "js", "schedules.js")
+
+# Definisi 5 koridor resmi BSD Link yang tersedia lengkap pada relasi OpenStreetMap.
+# Setiap koridor menggabungkan relasi arah pergi + pulang dari OSM.
+CORRIDORS = [
+    {
+        "id": "bsd-D1",
+        "ref": "D1",
+        "displayName": "Intermoda – De Park 1",
+        "from": "Terminal Intermoda BSD",
+        "to": "De Park / The Breeze",
+        "relIds": [13154339, 13154338],
+        "loop": True,
+        "hours": "05:30 – 21:10 WIB",
+    },
+    {
+        "id": "bsd-D2",
+        "ref": "D2",
+        "displayName": "De Park 2 – Intermoda",
+        "from": "De Park (De Frangipani)",
+        "to": "Terminal Intermoda BSD",
+        "relIds": [13154336],
+        "loop": False,
+        "hours": "05:30 – 21:13 WIB",
+    },
+    {
+        "id": "bsd-VP",
+        "ref": "VP",
+        "displayName": "Intermoda – Vanya Park",
+        "from": "Terminal Intermoda BSD",
+        "to": "Vanya Park",
+        "relIds": [13154340, 13154341],
+        "loop": False,
+        "hours": "05:15 – 21:29 WIB",
+    },
+    {
+        "id": "bsd-AS",
+        "ref": "AS",
+        "displayName": "The Avani – Sektor 1.3",
+        "from": "The Avani (Chadna)",
+        "to": "Sektor 1.3 (Griyaloka)",
+        "relIds": [13154332, 13154333],
+        "loop": False,
+        "hours": "05:00 – 20:25 WIB",
+    },
+    {
+        "id": "bsd-GS",
+        "ref": "GS",
+        "displayName": "Greenwich Park – Sektor 1.3",
+        "from": "Greenwich Park Office",
+        "to": "Sektor 1.3 (Griyaloka)",
+        "relIds": [13154330, 13154331],
+        "loop": True,
+        "hours": "05:00 – 20:29 WIB",
+    },
+]
+
+# Penyatuan nama halte berpasangan (sisi jalan berlawanan / variasi penamaan di OSM)
+# agar peta & daftar pemberhentian bersih tanpa pin ganda di persimpangan yang sama.
+CANONICAL_NAME = {
+    "Terminal Shuttle Bus Trans BSD": "Terminal Intermoda BSD",
+    "Griyaloka 1": "Sektor 1.3 (Griyaloka)",
+    "Griyaloka 2": "Sektor 1.3 (Griyaloka)",
+    "Simplicity 1": "Simplicity",
+    "Simplicity 2": "Simplicity",
+    "Edutown": "Edutown / CBD",
+    "Central Business District": "Edutown / CBD",
+    "ICE 1": "ICE BSD",
+    "ICE 5": "ICE BSD",
+    "The Mozia 1": "The Mozia",
+    "The Mozia 2": "The Mozia",
+    "Grand Lucky 1": "Grand Lucky",
+    "Grand Lucky 2": "Grand Lucky",
+    "De Heliconia 1": "De Heliconia",
+    "De Heliconia 2": "De Heliconia",
+    "De Park 1": "De Park",
+    "De Park 2": "De Park",
+    "Jadeite 1": "Jadeite",
+    "Jadeite 2": "Jadeite",
+    "Greenwich 1": "Greenwich Park",
+    "Greenwich 2": "Greenwich Park",
+    "Q-Big 1": "Q-Big",
+    "Q-Big 2": "Q-Big",
+    "Q-Big 3": "Q-Big",
+    "Casa de Parco 1": "Casa de Parco",
+    "Casa de Parco 2": "Casa de Parco",
+    "Digital Hub 1": "Digital Hub",
+    "Digital Hub 2": "Digital Hub",
+    "GOP 1": "Green Office Park (GOP)",
+    "GOP 2": "Green Office Park (GOP)",
+    "SWA 1": "SWA",
+    "SWA 2": "SWA",
+    "Santa Ursula": "Santa Ursula",
+    "Santa Ursula 2": "Santa Ursula",
+    "Studento 1": "Studento",
+    "Studento 2": "Studento",
+    "Foresta 1": "Foresta 1",
+    "Foresta 2": "Foresta 2",
+    "Chadna": "The Avani (Chadna)",
+    "Pasar Modern": "Pasar Modern BSD",
+    "Extreme Park": "BSD Extreme Park",
+    "Vanya Park": "Vanya Park",
+    "West Park": "Vanya Park",
+    "Prestigia": "Prestigia / Illustria",
+    "Illustria": "Prestigia / Illustria",
+    "Eternity": "Icon Centro / Eternity",
+    "Icon Centro": "Icon Centro / Eternity",
+    "Unika Atma Jaya": "Unika Atma Jaya",
+    "The Icon Business Park": "Unika Atma Jaya",
+    "Primavera": "Giardina / Primavera",
+    "Giardina": "Giardina / Primavera",
+    "Collinare": "Collinare / Fresco",
+    "Fresco": "Collinare / Fresco",
+    "Foglio": "Foglio / Naturale",
+    "Naturale": "Foglio / Naturale",
+    "Fiore": "Albera / Fiore",
+    "Albera": "Albera / Fiore",
+    "De Maja": "De Maja / De Brassia",
+    "De Brassia": "De Maja / De Brassia",
+    "De Frangipani": "De Frangipani / De Naara",
+    "De Naara": "De Frangipani / De Naara",
+    "Puspitaloka": "Puspitaloka",
+    "Auto Part": "Puspitaloka",
+    "Polsek Serpong": "Polsek Serpong",
+    "Sentra Onderdil": "Polsek Serpong",
+    "Gramedia": "Gramedia / FBL 2",
+    "FBL 2": "Gramedia / FBL 2",
+    "Froggy": "Froggy / FBL 1",
+    "FBL 1": "Froggy / FBL 1",
+    "Astra": "Astra / BCA",
+    "BCA": "Astra / BCA",
+}
+
+EXCLUDE_STOP_NAMES = {
+    "Terminal BSD",
+    "Agen Sinar Jaya BSD Serpong",
+    "Pasar Serpong",
+}
+
+
+def haversine(a, b) -> float:
+    R = 6371000.0
+    la1, lo1, la2, lo2 = map(math.radians, [a[0], a[1], b[0], b[1]])
+    h = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
+    return 2 * R * math.asin(math.sqrt(h))
+
+
+def proj_seg(a, b, p):
+    lat0 = math.radians((a[0] + b[0]) / 2)
+    c = math.cos(lat0)
+    ax, ay = a[1] * c, a[0]
+    bx, by = b[1] * c, b[0]
+    px, py = p[1] * c, p[0]
+    dx, dy = bx - ax, by - ay
+    l2 = dx * dx + dy * dy
+    t = 0.0 if l2 == 0 else max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / l2))
+    cx, cy = ax + t * dx, ay + t * dy
+    return math.hypot(px - cx, py - cy) * 111000.0, t
+
+
+def chain_relation_ways(rel, nodes, ways):
+    w_segs = []
+    for m in rel.get("members", []):
+        if m["type"] == "way" and m["ref"] in ways and m.get("role", "") in ("", "forward", "backward"):
+            nds = ways[m["ref"]].get("nodes", [])
+            pts = [[round(nodes[nid]["lat"], 5), round(nodes[nid]["lon"], 5)] for nid in nds if nid in nodes]
+            if len(pts) >= 2:
+                w_segs.append(pts)
+    chains = []
+    for seg in w_segs:
+        if not chains:
+            chains.append(list(seg))
+            continue
+        cur = chains[-1]
+        d_es = haversine(cur[-1], seg[0])
+        d_ee = haversine(cur[-1], seg[-1])
+        d_ss = haversine(cur[0], seg[0])
+        d_se = haversine(cur[0], seg[-1])
+        if len(cur) == len(w_segs[0]) and min(d_ss, d_se) < min(d_es, d_ee) and min(d_ss, d_se) < 35:
+            cur.reverse()
+            d_es = haversine(cur[-1], seg[0])
+            d_ee = haversine(cur[-1], seg[-1])
+        if d_es <= 35:
+            cur.extend(seg[1:])
+        elif d_ee <= 35:
+            cur.extend(list(reversed(seg))[1:])
+        else:
+            chains.append(list(seg))
+    return chains
+
+
+def simplify_path(pts, min_step_m=15.0):
+    if len(pts) <= 2:
+        return pts
+    out = [pts[0]]
+    for p in pts[1:-1]:
+        if haversine(out[-1], p) >= min_step_m:
+            out.append(p)
+    out.append(pts[-1])
+    return out
+
+
+def project_stops_on_chains(chains, stops, max_dist_m=32.0):
+    flat = []
+    cum = []
+    dist_acc = 0.0
+    for ch in chains:
+        if not ch:
+            continue
+        if flat:
+            dist_acc += 1000.0  # celah pemisah antar potongan chain
+        for idx, p in enumerate(ch):
+            if idx > 0:
+                dist_acc += haversine(ch[idx - 1], p)
+            flat.append(p)
+            cum.append(dist_acc)
+
+    hits = []
+    for s in stops:
+        p = (s["lat"], s["lng"])
+        best_d, best_pos = 9999.0, 0.0
+        for i in range(1, len(flat)):
+            if cum[i] - cum[i - 1] > 400:
+                continue
+            d, t = proj_seg(flat[i - 1], flat[i], p)
+            if d < best_d:
+                best_d = d
+                best_pos = cum[i - 1] + t * (cum[i] - cum[i - 1])
+        if best_d <= max_dist_m:
+            hits.append((best_pos, best_d, s))
+    hits.sort(key=lambda x: x[0])
+    return hits
+
+
+def main():
+    with open(OSM_PATH, encoding="utf-8") as f:
+        osm = json.load(f)
+
+    nodes, ways, rels = {}, {}, {}
+    for e in osm.get("elements", []):
+        if e["type"] == "node":
+            if e["id"] not in nodes or "tags" in e:
+                nodes[e["id"]] = e
+        elif e["type"] == "way":
+            if e["id"] not in ways or "tags" in e:
+                ways[e["id"]] = e
+        elif e["type"] == "relation":
+            rels[e["id"]] = e
+
+    # Kumpulkan halte kandidat & satukan pasangan sisi berlawanan berdasarkan nama kanonik
+    raw_stops = []
+    for n in nodes.values():
+        t = n.get("tags") or {}
+        name = t.get("name")
+        if not name or name in EXCLUDE_STOP_NAMES:
+            continue
+        if t.get("highway") != "bus_stop" and t.get("public_transport") not in ("platform", "stop_position"):
+            continue
+        if t.get("network") in ("KAI Commuter", "Transjakarta"):
+            continue
+        raw_stops.append(n)
+
+    grouped = {}  # canonical_name -> list of OSM node dicts
+    for n in raw_stops:
+        cname = CANONICAL_NAME.get(n["tags"]["name"], n["tags"]["name"])
+        grouped.setdefault(cname, []).append(n)
+
+    canonical_stops = {}
+    for cname, members in grouped.items():
+        # Pilih ID terkecil yang stabil & koordinat rata-rata (atau titik utama jika tunggal)
+        members.sort(key=lambda x: x["id"])
+        lat = round(sum(m["lat"] for m in members) / len(members), 6)
+        lng = round(sum(m["lon"] for m in members) / len(members), 6)
+        sid = f"bsd-{members[0]['id']}"
+        canonical_stops[sid] = {
+            "id": sid,
+            "name": cname,
+            "lat": lat,
+            "lng": lng,
+            "mode": "bsd",
+            "modes": ["bsd"],
+            "lines": [],
+        }
+
+    all_canon_list = list(canonical_stops.values())
+
+    bsd_lines = []
+    used_stop_ids = set()
+
+    for spec in CORRIDORS:
+        paths = []
+        ordered_ids = []
+        seen_on_line = set()
+
+        for rid in spec["relIds"]:
+            rel = rels.get(rid)
+            if not rel:
+                print(f"WARN: rel/{rid} tidak ditemukan")
+                continue
+            chains = chain_relation_ways(rel, nodes, ways)
+            for ch in chains:
+                simp = simplify_path(ch)
+                if len(simp) >= 2:
+                    paths.append(simp)
+
+            # Untuk koridor pergi-pulang / loop:
+            # relasi pertama membangun urutan utama; halte unik dari relasi balik
+            # disisipkan dekat tetangga geografis terdekatnya (untuk koridor non-loop)
+            # atau dilanjutkan sesuai urutan loop.
+            hits = project_stops_on_chains(chains, all_canon_list, max_dist_m=72.0 if rid == 13154330 else 42.0)
+            if not ordered_ids:
+                for _, _, st in hits:
+                    if st["id"] not in seen_on_line:
+                        seen_on_line.add(st["id"])
+                        ordered_ids.append(st["id"])
+            elif spec["loop"]:
+                for _, _, st in hits:
+                    if st["id"] not in seen_on_line:
+                        seen_on_line.add(st["id"])
+                        # Khusus Green Cove pada bsd-GS: sisipkan antara Nava Park & SWA agar urutan rapi
+                        if st["name"] == "Green Cove":
+                            swa_idx = next(
+                                (i for i, x in enumerate(ordered_ids) if canonical_stops[x]["name"] == "SWA"),
+                                len(ordered_ids),
+                            )
+                            ordered_ids.insert(swa_idx, st["id"])
+                        else:
+                            ordered_ids.append(st["id"])
+            else:
+                for _, _, st in hits:
+                    if st["id"] not in seen_on_line:
+                        seen_on_line.add(st["id"])
+                        # Sisipkan sebelum halte terdekat secara geografis agar terminus akhir tetap terjaga
+                        best_i = min(
+                            range(len(ordered_ids)),
+                            key=lambda i: haversine(
+                                (st["lat"], st["lng"]),
+                                (canonical_stops[ordered_ids[i]]["lat"], canonical_stops[ordered_ids[i]]["lng"]),
+                            ),
+                        )
+                        ordered_ids.insert(best_i, st["id"])
+
+        for sid in ordered_ids:
+            canonical_stops[sid]["lines"].append(spec["id"])
+            used_stop_ids.add(sid)
+
+        bsd_lines.append({
+            "id": spec["id"],
+            "mode": "bsd",
+            "ref": spec["ref"],
+            "displayName": spec["displayName"],
+            "from": spec["from"],
+            "to": spec["to"],
+            "paths": paths,
+            "stations": ordered_ids,
+        })
+
+    bsd_stations = sorted(
+        [canonical_stops[sid] for sid in used_stop_ids],
+        key=lambda s: s["name"],
+    )
+
+    # Gabungkan ke data/transit.json & js/data.js (ganti entri mode "bsd" lama bila sudah ada)
+    with open(TRANSIT_JSON, encoding="utf-8") as f:
+        transit = json.load(f)
+
+    transit["lines"] = [l for l in transit["lines"] if l.get("mode") != "bsd"] + bsd_lines
+    transit["stations"] = [s for s in transit["stations"] if s.get("mode") != "bsd"] + bsd_stations
+
+    compact = json.dumps(transit, ensure_ascii=False, separators=(",", ":"))
+    with open(TRANSIT_JSON, "w", encoding="utf-8") as f:
+        f.write(compact)
+    with open(DATA_JS, "w", encoding="utf-8") as f:
+        f.write("window.TRANSIT_DATA=" + compact + ";\n")
+
+    # Perbarui js/schedules.js untuk lin bsd-*
+    with open(SCHEDULES_JS, encoding="utf-8") as f:
+        sraw = f.read()
+    sprefix = sraw[: sraw.index("{")]
+    sched = json.loads(sraw[sraw.index("{") : sraw.rindex("}") + 1])
+
+    opt_sched = {}
+    if os.path.exists(SCHED_OPT_PATH):
+        with open(SCHED_OPT_PATH, encoding="utf-8") as f:
+            opt_sched = json.load(f)
+
+    for spec in CORRIDORS:
+        lid = spec["id"]
+        custom = (opt_sched.get("routes") or {}).get(lid)
+        if custom:
+            dirs = []
+            if custom.get("departures"):
+                deps = sorted(custom["departures"])
+                dirs.append({
+                    "from": spec["from"],
+                    "to": spec["to"],
+                    "first": deps[0],
+                    "last": deps[-1],
+                    "hw": f"±{custom['headwayMin']} mnt" if custom.get("headwayMin") else None,
+                    "n": len(deps),
+                    "times": deps,
+                })
+            entry = {
+                "src": opt_sched.get("src", "Informasi publik jadwal BSD Link"),
+                "srcUrl": opt_sched.get("srcUrl", "https://www.bsdcity.com/access/shuttle-bus-bus-station"),
+                "groups": [
+                    {
+                        "day": custom.get("days", "Setiap hari"),
+                        "dirs": dirs if dirs else None,
+                        "lines": None if dirs else [f"{custom.get('first', '')} – {custom.get('last', '')} WIB"],
+                    }
+                ],
+                "note": "Tarif gratis · Jadwal rencana (bukan realtime).",
+            }
+            if not dirs:
+                del entry["groups"][0]["dirs"]
+            else:
+                del entry["groups"][0]["lines"]
+            sched[lid] = entry
+        else:
+            sched[lid] = {
+                "src": "OpenStreetMap (ODbL) · tag opening_hours relasi BSD Link",
+                "srcUrl": "https://www.openstreetmap.org/copyright",
+                "groups": [
+                    {
+                        "day": "Setiap hari",
+                        "lines": [
+                            spec["hours"],
+                            "Tarif gratis (shuttle bus kawasan BSD City)",
+                        ],
+                    }
+                ],
+                "note": "Jam operasional bersumber dari OpenStreetMap (ODbL). Jadwal rinci per keberangkatan akan ditambahkan setelah jadwal resmi tersedia.",
+            }
+
+    ordered_sched = {"_meta": sched["_meta"], **{k: sched[k] for k in sorted(sched) if k != "_meta"}}
+    with open(SCHEDULES_JS, "w", encoding="utf-8") as f:
+        f.write(sprefix + json.dumps(ordered_sched, ensure_ascii=False, indent=1) + ";\n")
+
+    print(f"OK: {len(bsd_lines)} koridor BSD Link, {len(bsd_stations)} halte unik")
+    for l in bsd_lines:
+        names = [canonical_stops[sid]["name"] for sid in l["stations"]]
+        print(f"  {l['id']} ({l['displayName']}): {len(l['paths'])} path, {len(names)} halte -> {' -> '.join(names[:6])} ... -> {names[-1]}")
+
+
+if __name__ == "__main__":
+    main()

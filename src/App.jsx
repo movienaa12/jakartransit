@@ -50,6 +50,7 @@ import {
 import RoutePlanner from "@/components/RoutePlanner.jsx";
 import { createTransitMap } from "@/lib/map.js";
 import {
+  BSD_LINE_META,
   buildSearchIndex,
   clockOf,
   filterTransitData,
@@ -300,14 +301,15 @@ export default function App() {
         if (!nq) return true;
         const krl = KRL_LINE_META[l.id];
         const lrt = LRT_LINE_META[l.id];
+        const bsd = BSD_LINE_META[l.id];
         const hay = normalize(
           `${getLineDisplayName(l)} ${l.displayName || ""} ${l.ref || ""} ${
-            krl?.code || lrt?.code || ""
-          } ${krl?.colorName || lrt?.colorName || ""} ${lrt?.operator || ""} ${getLineRouteLabel(
-            l
-          )} ${l.from || ""} ${l.to || ""} ${MODE_META[l.mode]?.label || ""} ${
+            krl?.code || lrt?.code || bsd?.code || ""
+          } ${krl?.colorName || lrt?.colorName || bsd?.colorName || ""} ${
+            lrt?.operator || bsd?.operator || ""
+          } ${getLineRouteLabel(l)} ${l.from || ""} ${l.to || ""} ${MODE_META[l.mode]?.label || ""} ${
             l.mode === "krl" ? "krl commuter" : ""
-          }`
+          } ${l.mode === "bsd" ? "bsd link shuttle bus" : ""}`
         );
         return hay.includes(nq);
       })
@@ -350,8 +352,8 @@ export default function App() {
         const sb = nb.startsWith(nq) ? 0 : 1;
         if (sa !== sb) return sa - sb;
       }
-      const railA = a.mode === "tj" ? 0 : 1;
-      const railB = b.mode === "tj" ? 0 : 1;
+      const railA = a.mode === "tj" || a.mode === "bsd" ? 0 : 1;
+      const railB = b.mode === "tj" || b.mode === "bsd" ? 0 : 1;
       if (!nq && mode === "all" && railA !== railB) return railB - railA;
       const linesDiff = (b.lines?.length || 0) - (a.lines?.length || 0);
       if (linesDiff !== 0) return linesDiff;
@@ -368,7 +370,7 @@ export default function App() {
   const stats = useMemo(() => {
     if (!data) return null;
     const totalLines = data.lines.length;
-    const tjHaltes = data.stations.filter((s) => s.mode === "tj").length;
+    const tjHaltes = data.stations.filter((s) => s.mode === "tj" || s.mode === "bsd").length;
     const railStations = data.stations.length - tjHaltes;
     return { totalLines, railStations, tjHaltes };
   }, [data]);
@@ -813,7 +815,7 @@ export default function App() {
                   </Badge>
                 </div>
                 <p className="truncate text-[11px] font-medium text-muted-foreground">
-                  MRT · Commuter · LRT
+                  MRT · Commuter · LRT · BSD Link
                 </p>
               </div>
             </div>
@@ -1184,12 +1186,17 @@ export default function App() {
                           const lrtLineIds = (s.lines || [])
                             .filter((id) => LRT_LINE_META[id])
                             .sort((a, b) => LRT_LINE_META[a].order - LRT_LINE_META[b].order);
+                          const bsdLineIds = (s.lines || [])
+                            .filter((id) => BSD_LINE_META[id])
+                            .sort((a, b) => BSD_LINE_META[a].order - BSD_LINE_META[b].order);
                           const modes = Array.from(new Set([s.mode, ...(s.modes || [])]));
                           const lineCount = (s.lines || []).length;
                           const primaryVis =
                             primaryCode?.visual ||
                             (krlLineIds.length === 1
                               ? getLineVisual(krlLineIds[0], "krl")
+                              : bsdLineIds.length > 0
+                              ? getLineVisual(bsdLineIds[0], "bsd")
                               : { bgClass: sm.bgClass });
                           const subtitleText =
                             krlLineIds.length > 0
@@ -1203,6 +1210,10 @@ export default function App() {
                                       .replace("LRT Jabodebek ", "")
                                       .replace("LRT Jakarta ", "")
                                   )
+                                  .join(", ")}`
+                              : bsdLineIds.length > 0
+                              ? `BSD Link · ${bsdLineIds
+                                  .map((id) => BSD_LINE_META[id].code)
                                   .join(", ")}`
                               : `${modes
                                   .map((m) => MODE_META[m]?.short || m)
@@ -1347,7 +1358,7 @@ export default function App() {
                   {mobileSearchLabel}
                 </span>
                 <span className="block truncate text-[11px] font-medium text-muted-foreground">
-                  Transit Jakarta · MRT, Commuter, LRT
+                  Transit Jakarta · MRT, Commuter, LRT, BSD Link
                 </span>
               </span>
               <Search className="mr-1 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -1518,16 +1529,27 @@ export default function App() {
                           </span>
                         </span>
                       </li>
+
+                      <li className="flex items-center gap-3">
+                        <span aria-hidden="true" className="flex w-10 shrink-0 items-center justify-center">
+                          <span className="flex size-4.5 items-center justify-center rounded-[5px] bg-chart-4 text-primary-foreground">
+                            <ModeIcon mode="bsd" className="size-3" />
+                          </span>
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block font-bold text-foreground">Halte BSD Link</span>
+                        </span>
+                      </li>
                     </ul>
                   </div>
 
                   <Separator />
 
-                  {/* Bagian 2: Jalur Kereta Api Aktif (hanya rute yang ada di data, klik untuk sorot) */}
+                  {/* Bagian 2: Jalur Transit Aktif (hanya rute yang ada di data, klik untuk sorot) */}
                   <div>
                     <div className="mb-2 flex items-center justify-between gap-2">
                       <p className="text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
-                        Jalur Kereta Api
+                        Jalur Transit
                       </p>
                       <span className="text-[10px] font-medium text-muted-foreground">
                         Ketuk untuk sorot
@@ -1550,7 +1572,8 @@ export default function App() {
                                   .replace("Commuter Line ", "")
                                   .replace("MRT Jakarta ", "MRT ")
                                   .replace("LRT Jabodebek ", "LRT ")
-                                  .replace("LRT Jakarta ", "LRTJ ")}
+                                  .replace("LRT Jakarta ", "LRTJ ")
+                                  .replace("BSD Link ", "")}
                               </span>
                             </button>
                           </li>

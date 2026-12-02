@@ -82,12 +82,13 @@ test("search index filters stations vs lines and finds nearest station", () => {
   assert.ok(nearest && nearest.meters < 500);
 });
 
-test("filterTransitData hides TransJakarta, renames KRL to Commuter, separates LRT Jabodebek & Jakarta, and scrubs cross-mode refs", () => {
-  assert.deepEqual(MODE_ORDER, ["mrt", "krl", "lrt-jabodebek", "lrt-jakarta"]);
+test("filterTransitData hides TransJakarta, renames KRL to Commuter, separates LRT Jabodebek & Jakarta, includes BSD Link, and scrubs cross-mode refs", () => {
+  assert.deepEqual(MODE_ORDER, ["mrt", "krl", "lrt-jabodebek", "lrt-jakarta", "bsd"]);
   assert.equal(MODE_META.krl.short, "Commuter");
   assert.equal(MODE_META.krl.label, "Commuter Line");
   assert.equal(MODE_META["lrt-jabodebek"].label, "LRT Jabodebek");
   assert.equal(MODE_META["lrt-jakarta"].label, "LRT Jakarta");
+  assert.equal(MODE_META.bsd.label, "BSD Link");
   assert.equal(data.lines.some((l) => l.mode === "tj"), false);
   assert.equal(data.stations.some((s) => s.mode === "tj"), false);
   for (const s of data.stations) {
@@ -312,7 +313,7 @@ test("official station numbering resolves multi-line hubs, branches, MRT/LRT, an
     false
   );
   assert.equal(
-    data.stations.filter((s) => getStationCodes(s).length === 0).length,
+    data.stations.filter((s) => s.mode !== "bsd" && getStationCodes(s).length === 0).length,
     0
   );
 
@@ -763,5 +764,60 @@ test("LRT Jakarta (lrt-S) includes all 11 stations with Manggarai & Rawamangun a
     assert.equal(prokBoard.items.length, 0);
   } finally {
     globalThis.window = prevWindow;
+  }
+});
+
+test("BSD Link corridors from OSM connect to Stasiun Cisauk via Intermoda walking transfer", () => {
+  const bsdLines = data.lines.filter((l) => l.mode === "bsd");
+  assert.deepEqual(
+    bsdLines.map((l) => l.id).sort(),
+    ["bsd-AS", "bsd-D1", "bsd-D2", "bsd-GS", "bsd-VP"]
+  );
+
+  for (const l of bsdLines) {
+    assert.ok(l.paths.length > 0, `${l.id} should have OSM road paths`);
+    assert.ok(l.stations.length >= 10, `${l.id} should have stops`);
+    const vis = getLineVisual(l, "bsd");
+    assert.equal(vis.shape, "square");
+    assert.match(vis.varName, /^--line-bsd-/);
+  }
+
+  // Sambungan jalan kaki Stasiun KRL Cisauk <-> Terminal Intermoda BSD (~416 m)
+  const { connectingLinks } = getMapTopologyMeta(data);
+  assert.ok(
+    connectingLinks.some(
+      (link) =>
+        (link.a.name === "Cisauk" && link.b.name === "Terminal Intermoda BSD") ||
+        (link.b.name === "Cisauk" && link.a.name === "Terminal Intermoda BSD")
+    )
+  );
+
+  // Perencana rute lintas moda: Tanah Abang (KRL) -> Q-Big (BSD Link) transit jalan kaki di Cisauk <-> Intermoda
+  const thb = byName("Tanah Abang");
+  const qbig = data.stations.find((s) => s.mode === "bsd" && s.name === "Q-Big");
+  assert.ok(thb && qbig);
+  const route = findRoute(data, thb.id, qbig.id);
+  assert.ok(route);
+  assert.equal(route.transfers, 1);
+  assert.ok(route.legs.some((l) => l.type === "ride" && l.line.id === "krl-R"));
+  assert.ok(
+    route.legs.some(
+      (l) => l.type === "walk" && l.from.name === "Cisauk" && l.to.name === "Terminal Intermoda BSD"
+    )
+  );
+  assert.ok(route.legs.some((l) => l.type === "ride" && l.line.mode === "bsd"));
+
+  // Loop bsd-D1: Digital Hub -> Terminal Intermoda BSD langsung lewat loop (tanpa memutar jauh)
+  const digitalHub = data.stations.find((s) => s.mode === "bsd" && s.name === "Digital Hub");
+  const intermoda = data.stations.find((s) => s.mode === "bsd" && s.name === "Terminal Intermoda BSD");
+  const loopRoute = findRoute(data, digitalHub.id, intermoda.id);
+  assert.ok(loopRoute && loopRoute.transfers === 0);
+  assert.ok(loopRoute.totalStops <= 5, `expected short loop return, got ${loopRoute.totalStops} stops`);
+
+  // Jadwal operasi dari OSM tersedia di js/schedules.js
+  const schedTxt = fs.readFileSync(new URL("../../js/schedules.js", import.meta.url), "utf8");
+  const sched = JSON.parse(schedTxt.slice(schedTxt.indexOf("{"), schedTxt.lastIndexOf("}") + 1));
+  for (const id of ["bsd-D1", "bsd-D2", "bsd-VP", "bsd-AS", "bsd-GS"]) {
+    assert.ok(sched[id]?.groups?.length > 0, `expected schedule entry for ${id}`);
   }
 });

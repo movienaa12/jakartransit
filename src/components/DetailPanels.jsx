@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import {
+  BSD_LINE_META,
   getLineDisplayName,
   getLineRouteLabel,
   getLineSchedule,
@@ -208,15 +209,27 @@ export function StationRingCluster({ station, codes: codesProp, size = "md", pre
   const krlLineIds = (station?.lines || [])
     .filter((id) => KRL_LINE_META[id])
     .sort((a, b) => KRL_LINE_META[a].order - KRL_LINE_META[b].order);
+  const bsdLineIds = (station?.lines || [])
+    .filter((id) => BSD_LINE_META[id])
+    .sort((a, b) => BSD_LINE_META[a].order - BSD_LINE_META[b].order);
 
-  const firstLineId = krlLineIds[0] || station?.lines?.[0];
+  const firstLineId = krlLineIds[0] || bsdLineIds[0] || station?.lines?.[0];
+  const extraBsdCount = krlLineIds.length === 0 ? Math.max(0, bsdLineIds.length - 1) : 0;
+
   return (
-    <ModeRingBadge
-      mode={krlLineIds.length > 0 ? "krl" : station?.mode}
-      lineId={firstLineId}
-      size={size === "md" ? "sm" : size}
-      muted={isMuted}
-    />
+    <span className="relative inline-flex shrink-0" aria-hidden="true">
+      <ModeRingBadge
+        mode={krlLineIds.length > 0 ? "krl" : bsdLineIds.length > 0 ? "bsd" : station?.mode}
+        lineId={firstLineId}
+        size={size === "md" ? "sm" : size}
+        muted={isMuted}
+      />
+      {extraBsdCount > 0 && (
+        <span className="absolute -right-1 -bottom-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-foreground px-1 text-[9px] font-extrabold tabular-nums text-background ring-2 ring-card">
+          +{extraBsdCount}
+        </span>
+      )}
+    </span>
   );
 }
 
@@ -756,6 +769,31 @@ export function StationDetailPanel({
             </div>
           )}
 
+          {/* Daftar koridor untuk halte tanpa nomor stasiun (mis. BSD Link) */}
+          {stationCodes.length === 0 && lines.length > 0 && (
+            <div className="space-y-1.5 rounded-2xl bg-muted/45 p-2.5">
+              <p className="px-1 text-[10.5px] font-bold tracking-wide text-muted-foreground uppercase">
+                Koridor yang melintas
+              </p>
+              <div className="space-y-1">
+                {lines.map((l) => (
+                  <button
+                    key={l.id}
+                    type="button"
+                    onClick={() => onSelectLine(l.id)}
+                    className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl bg-card px-2.5 py-2 text-left transition-colors hover:bg-muted/70"
+                  >
+                    <ModeRingBadge mode={l.mode} line={l} size="xs" />
+                    <span className="min-w-0 flex-1 truncate text-xs font-bold text-foreground">
+                      {getLineDisplayName(l)}
+                    </span>
+                    <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Aksi cepat Dari / Tujuan (hanya untuk stasiun yang sudah beroperasi) */}
           {isOperational && (
             <div className="grid grid-cols-2 gap-2.5">
@@ -798,7 +836,9 @@ export function StationDetailPanel({
           <CardContent className="px-4">
             <p className="text-sm font-bold text-foreground">Papan jadwal belum tersedia</p>
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              Data per-keberangkatan tersedia untuk Commuter Line, MRT, dan LRT.
+              {station.mode === "bsd"
+                ? "Jadwal per keberangkatan BSD Link belum tersedia. Pilih koridor di atas untuk melihat jam operasional."
+                : "Data per-keberangkatan tersedia untuk Commuter Line, MRT, dan LRT."}
             </p>
           </CardContent>
         </Card>

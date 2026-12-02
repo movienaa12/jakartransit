@@ -1,8 +1,8 @@
 // Utilitas data transit, pencarian, papan jadwal (Gapeka 2026 / GTFS TJ / KCI / MRT-LRT),
 // dan perencana rute Dari -> Tujuan (Dijkstra lintas moda + jalan kaki transfer).
 
-// Fokus rail-based (MRT, Commuter, LRT Jabodebek, LRT Jakarta); TransJakarta ("tj") disembunyikan untuk dikembangkan nanti.
-export const MODE_ORDER = ["mrt", "krl", "lrt-jabodebek", "lrt-jakarta"];
+// Fokus rail-based + shuttle BSD Link; TransJakarta ("tj") disembunyikan untuk dikembangkan nanti.
+export const MODE_ORDER = ["mrt", "krl", "lrt-jabodebek", "lrt-jakarta", "bsd"];
 
 // Ikon transportasi umum mengacu pada Material Icons Google Maps (viewBox 0 0 24 24)
 export const MODE_ICON_PATH = {
@@ -14,8 +14,9 @@ export const MODE_ICON_PATH = {
   krl: "M4 15.5C4 17.43 5.57 19 7.5 19L6 20.5v.5h12v-.5L16.5 19c1.93 0 3.5-1.57 3.5-3.5V5c0-3.5-3.58-4-8-4s-8 .5-8 4v10.5zm8 1.5c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm6-7H6V5h12v5z",
   // tram (LRT Jabodebek & LRT Jakarta)
   lrt: "M19 16.94V8.5c0-2.79-2.61-3.4-6.01-3.49l.76-1.51H17V2H7v1.5h4.75l-.76 1.52C7.86 5.11 5 5.73 5 8.5v8.44c0 1.45 1.19 2.66 2.59 2.97L6 21.5v.5h2.23l2-2H14l2 2h2v-.5L16.5 20h-.08c1.69 0 2.58-1.37 2.58-3.06zm-7 1.56c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm5-4.5H7V9h10v5z",
-  // directions_bus (TransJakarta)
+  // directions_bus (TransJakarta & BSD Link)
   tj: "M4 16c0 .88.39 1.67 1 2.22V20c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h8v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1.78c.61-.55 1-1.34 1-2.22V6c0-3.5-3.58-4-8-4s-8 .5-8 4v10zm3.5 1c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm9 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm1.5-6H6V6h12v5z",
+  bsd: "M4 16c0 .88.39 1.67 1 2.22V20c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h8v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1.78c.61-.55 1-1.34 1-2.22V6c0-3.5-3.58-4-8-4s-8 .5-8 4v10zm3.5 1c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm9 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm1.5-6H6V6h12v5z",
 };
 
 export function getModeIconPath(mode) {
@@ -69,6 +70,15 @@ export const MODE_META = {
     textClass: "text-chart-3",
     borderClass: "border-chart-3",
   },
+  bsd: {
+    label: "BSD Link",
+    short: "BSD Link",
+    kind: "halte",
+    varName: "--chart-4",
+    bgClass: "bg-chart-4",
+    textClass: "text-chart-4",
+    borderClass: "border-chart-4",
+  },
   tj: {
     label: "TransJakarta",
     short: "TJ",
@@ -77,6 +87,79 @@ export const MODE_META = {
     bgClass: "bg-chart-4",
     textClass: "text-chart-4",
     borderClass: "border-chart-4",
+  },
+};
+
+export const BSD_LINE_META = {
+  "bsd-D1": {
+    code: "D1",
+    mode: "bsd",
+    operator: "BSD Link",
+    name: "BSD Link Intermoda – De Park 1",
+    routeLabel: "Terminal Intermoda BSD – Q-Big – De Park – The Breeze – Digital Hub",
+    colorName: "Merah",
+    shape: "square",
+    varName: "--line-bsd-d1",
+    bgClass: "bg-line-bsd-d1",
+    textClass: "text-line-bsd-d1",
+    borderClass: "border-line-bsd-d1",
+    order: 1,
+  },
+  "bsd-D2": {
+    code: "D2",
+    mode: "bsd",
+    operator: "BSD Link",
+    name: "BSD Link De Park 2 – Intermoda",
+    routeLabel: "De Park – Greenwich – Q-Big – ICE BSD – Terminal Intermoda BSD",
+    colorName: "Pink",
+    shape: "square",
+    varName: "--line-bsd-d2",
+    bgClass: "bg-line-bsd-d2",
+    textClass: "text-line-bsd-d2",
+    borderClass: "border-line-bsd-d2",
+    order: 2,
+  },
+  "bsd-VP": {
+    code: "VP",
+    mode: "bsd",
+    operator: "BSD Link",
+    name: "BSD Link Intermoda – Vanya Park",
+    routeLabel: "Terminal Intermoda BSD – ICE BSD – The Mozia – Vanya Park",
+    colorName: "Oranye",
+    shape: "square",
+    varName: "--line-bsd-vp",
+    bgClass: "bg-line-bsd-vp",
+    textClass: "text-line-bsd-vp",
+    borderClass: "border-line-bsd-vp",
+    order: 3,
+  },
+  "bsd-AS": {
+    code: "AS",
+    mode: "bsd",
+    operator: "BSD Link",
+    name: "BSD Link The Avani – Sektor 1.3",
+    routeLabel: "The Avani – Intermoda – The Breeze – Eka Hospital – Sektor 1.3",
+    colorName: "Hijau",
+    shape: "square",
+    varName: "--line-bsd-as",
+    bgClass: "bg-line-bsd-as",
+    textClass: "text-line-bsd-as",
+    borderClass: "border-line-bsd-as",
+    order: 4,
+  },
+  "bsd-GS": {
+    code: "GS",
+    mode: "bsd",
+    operator: "BSD Link",
+    name: "BSD Link Greenwich Park – Sektor 1.3",
+    routeLabel: "Greenwich Park – De Park – Foresta – The Breeze – Sektor 1.3",
+    colorName: "Hijau Muda",
+    shape: "square",
+    varName: "--line-bsd-gs",
+    bgClass: "bg-line-bsd-gs",
+    textClass: "text-line-bsd-gs",
+    borderClass: "border-line-bsd-gs",
+    order: 5,
   },
 };
 
@@ -539,11 +622,17 @@ const LINE_ORDER_RANK = {
   "lrt-BK": 11,
   "lrt-CB": 12,
   "lrt-S": 13,
+  "bsd-D1": 20,
+  "bsd-D2": 21,
+  "bsd-VP": 22,
+  "bsd-AS": 23,
+  "bsd-GS": 24,
 };
 
 function inferModeFromLineId(lineId, fallbackMode = "krl") {
   if (!lineId) return fallbackMode;
   if (LRT_LINE_META[lineId]) return LRT_LINE_META[lineId].mode;
+  if (BSD_LINE_META[lineId] || lineId.startsWith("bsd-")) return "bsd";
   if (lineId.startsWith("mrt-")) return "mrt";
   if (lineId.startsWith("lrt-")) return "lrt-jabodebek";
   if (lineId.startsWith("krl-") || resolveKrlMeta(lineId)) return "krl";
@@ -604,7 +693,13 @@ export function getStationCodes(station) {
 
 export function getLineDisplayName(line) {
   if (!line) return "";
-  return resolveKrlMeta(line.id)?.name || LRT_LINE_META[line.id]?.name || line.displayName || line.id;
+  return (
+    resolveKrlMeta(line.id)?.name ||
+    LRT_LINE_META[line.id]?.name ||
+    BSD_LINE_META[line.id]?.name ||
+    line.displayName ||
+    line.id
+  );
 }
 
 export function getLineRouteLabel(line) {
@@ -613,6 +708,8 @@ export function getLineRouteLabel(line) {
   if (krl?.routeLabel) return krl.routeLabel;
   const lrt = LRT_LINE_META[line.id];
   if (lrt?.routeLabel) return lrt.routeLabel;
+  const bsd = BSD_LINE_META[line.id];
+  if (bsd?.routeLabel) return bsd.routeLabel;
   if (line.from && line.to) return `${line.from} → ${line.to}`;
   return "";
 }
@@ -646,6 +743,20 @@ export function getLineVisual(lineOrId, fallbackMode = "tj") {
       bgClass: lrt.bgClass,
       textClass: lrt.textClass,
       borderClass: lrt.borderClass,
+    };
+  }
+  const bsd = id ? BSD_LINE_META[id] : null;
+  if (bsd) {
+    return {
+      code: bsd.code,
+      name: bsd.name,
+      routeLabel: bsd.routeLabel,
+      colorName: bsd.colorName,
+      shape: bsd.shape || "square",
+      varName: bsd.varName,
+      bgClass: bsd.bgClass,
+      textClass: bsd.textClass,
+      borderClass: bsd.borderClass,
     };
   }
   const mode = (isObj ? lineOrId.mode : fallbackMode) || "tj";
@@ -718,7 +829,7 @@ export function getMapTopologyMeta(data) {
   // 1. Stasiun awal / akhir (terminus) setiap lin rel aktif
   const terminusIds = new Set();
   for (const l of lines) {
-    if (l.mode === "tj" || !l.stations?.length) continue;
+    if (l.mode === "tj" || l.mode === "bsd" || !l.stations?.length) continue;
     const first = l.stations[0];
     const last = l.stations[l.stations.length - 1];
     if (first) terminusIds.add(first);
@@ -784,7 +895,7 @@ export function getMapTopologyMeta(data) {
       dots.sort((a, b) => (Math.abs(a.lng - b.lng) > 3e-5 ? a.lng - b.lng : a.rank - b.rank));
     }
 
-    const isTransit = isOperational && st.mode !== "tj" && dots.length >= 2;
+    const isTransit = isOperational && st.mode !== "tj" && st.mode !== "bsd" && dots.length >= 2;
     const isTerminus = isOperational && terminusIds.has(st.id);
     const connectNames = isOperational ? [...(connectMap.get(st.id) || [])] : [];
     const isConnecting = connectNames.length > 0;
@@ -826,6 +937,11 @@ export function sortLines(a, b) {
   if (la && lb) return la.order - lb.order;
   if (la) return -1;
   if (lb) return 1;
+  const ba = BSD_LINE_META[a.id];
+  const bb = BSD_LINE_META[b.id];
+  if (ba && bb) return ba.order - bb.order;
+  if (ba) return -1;
+  if (bb) return 1;
   const ra = a.ref || "";
   const rb = b.ref || "";
   const na = parseInt(ra, 10);
@@ -885,6 +1001,7 @@ export function buildSearchIndex(data) {
   for (const l of data.lines || []) {
     const krl = KRL_LINE_META[l.id];
     const lrt = LRT_LINE_META[l.id];
+    const bsd = BSD_LINE_META[l.id];
     const displayName = getLineDisplayName(l);
     const routeLabel = getLineRouteLabel(l);
     items.push({
@@ -894,11 +1011,13 @@ export function buildSearchIndex(data) {
       sub: routeLabel || MODE_META[l.mode]?.label || l.mode,
       mode: l.mode,
       haystack: normalize(
-        `${displayName} ${l.displayName || ""} ${l.ref || ""} ${krl?.code || lrt?.code || ""} ${
-          krl?.colorName || lrt?.colorName || ""
-        } ${lrt?.operator || ""} ${routeLabel} ${l.from || ""} ${l.to || ""} ${
-          MODE_META[l.mode]?.label || ""
-        } ${l.mode === "krl" ? "krl commuter" : ""} ${
+        `${displayName} ${l.displayName || ""} ${l.ref || ""} ${
+          krl?.code || lrt?.code || bsd?.code || ""
+        } ${krl?.colorName || lrt?.colorName || bsd?.colorName || ""} ${
+          lrt?.operator || bsd?.operator || ""
+        } ${routeLabel} ${l.from || ""} ${l.to || ""} ${MODE_META[l.mode]?.label || ""} ${
+          l.mode === "krl" ? "krl commuter" : ""
+        } ${l.mode === "bsd" ? "bsd link shuttle bus" : ""} ${
           l.mode === "tj" ? "koridor busway transjakarta" : ""
         }`
       ),
@@ -963,6 +1082,7 @@ const graphCache = new WeakMap();
 // Topologi non-linear yang tidak terwakili oleh array `stations` linear:
 // - krl-C: loop lingkar tertutup antara Matraman (7764926504) <-> Jatinegara (4797813240).
 // - krl-B: cabang Nambo bercabang dari Citayam (318841469), bukan lanjutan Bogor (7880147174).
+// - bsd-D1 & bsd-GS: koridor loop BSD Link yang kembali ke terminal awalnya.
 const LINE_TOPOLOGY_PATCH = {
   "krl-C": {
     add: [["7764926504", "4797813240"]],
@@ -971,6 +1091,14 @@ const LINE_TOPOLOGY_PATCH = {
   "krl-B": {
     add: [["318841469", "1228345128"]],
     skip: [["7880147174", "1228345128"]],
+  },
+  "bsd-D1": {
+    add: [["bsd-9043791388", "bsd-6745436919"]],
+    skip: [],
+  },
+  "bsd-GS": {
+    add: [["bsd-7873055796", "bsd-7873055804"]],
+    skip: [],
   },
 };
 
