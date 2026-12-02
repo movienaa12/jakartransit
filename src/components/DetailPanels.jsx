@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import {
+  AlertTriangle,
   ArrowLeft,
   ChevronDown,
   ChevronRight,
@@ -30,6 +31,45 @@ import {
 
 function formatDotClock(timeStr) {
   return String(timeStr || "").replace(":", ".");
+}
+
+export function BsdLinkNotice({ compact = false, className = "" }) {
+  if (compact) {
+    return (
+      <div
+        role="note"
+        className={`flex items-start gap-2 rounded-2xl border border-border/80 bg-muted/55 px-3 py-2 text-[11px] leading-relaxed text-muted-foreground ${className}`}
+      >
+        <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-foreground/75" aria-hidden="true" />
+        <p className="min-w-0">
+          <span className="font-bold text-foreground">Data BSD Link masih estimasi:</span> rute dan
+          jadwal belum sepenuhnya akurat. Cek pembaruan di aplikasi OneSmile atau papan jadwal
+          Terminal Intermoda BSD.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <Card
+      size="sm"
+      role="note"
+      className={`gap-0 rounded-3xl border border-border/80 bg-muted/45 py-3 shadow-none ring-0 ${className}`}
+    >
+      <CardContent className="flex items-start gap-2.5 px-4 text-xs leading-relaxed text-muted-foreground">
+        <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-card text-foreground shadow-2xs">
+          <AlertTriangle className="size-3.5" aria-hidden="true" />
+        </span>
+        <div className="min-w-0 space-y-0.5">
+          <p className="font-bold text-foreground">Rute &amp; jadwal BSD Link belum sepenuhnya akurat</p>
+          <p className="text-[11.5px] leading-relaxed text-muted-foreground">
+            Rute dan jam keberangkatan BSD Link masih berupa estimasi dan dapat berubah sewaktu-waktu.
+            Pastikan kembali di aplikasi OneSmile atau papan informasi Terminal Intermoda BSD.
+          </p>
+        </div>
+      </CardContent>
+    </Card>
+  );
 }
 
 export function ModeIcon({ mode, className = "size-4" }) {
@@ -308,6 +348,8 @@ export function LineDetailPanel({
           </Button>
         </CardContent>
       </Card>
+
+      {line.mode === "bsd" && <BsdLinkNotice />}
 
       {/* Kartu Jadwal Operasi */}
       {sched && (
@@ -819,6 +861,8 @@ export function StationDetailPanel({
           )}
         </CardContent>
       </Card>
+
+      {station.mode === "bsd" && <BsdLinkNotice />}
 
       {/* Papan Keberangkatan Bergaya Tiket */}
       {!isOperational ? (

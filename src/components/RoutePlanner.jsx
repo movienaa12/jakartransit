@@ -15,7 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { ModeIcon, ModeRingBadge } from "@/components/DetailPanels.jsx";
+import { BsdLinkNotice, ModeIcon, ModeRingBadge } from "@/components/DetailPanels.jsx";
 import TransitSearchBox from "@/components/TransitSearchBox.jsx";
 import { getLineDisplayName, getLineVisual, getStationLineCode } from "@/lib/transit.js";
 
@@ -846,6 +846,10 @@ export default function RoutePlanner({
 
               {/* Pada mode rencana (besok/tanggal sendiri/kapan saja), tampilkan daftar jadwal di atas tiket */}
               {isPlanAhead && dayDeparturesCard}
+
+              {route.legs?.some((l) => l.type === "ride" && l.line?.mode === "bsd") && (
+                <BsdLinkNotice compact />
+              )}
 
               {/* Kartu Tiket / Boarding Pass Rute Terpilih */}
               <Card

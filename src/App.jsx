@@ -40,6 +40,7 @@ import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
+  BsdLinkNotice,
   LineDetailPanel,
   ModeIcon,
   ModeRingBadge,
@@ -1056,6 +1057,12 @@ export default function App() {
 
                           <Separator />
 
+                          {m === "bsd" && (
+                            <div className="px-3 pt-2.5 pb-1">
+                              <BsdLinkNotice compact />
+                            </div>
+                          )}
+
                           <CardContent className="space-y-0.5 px-2 py-1.5">
                             {items.map((l) => {
                               const displayName = getLineDisplayName(l);
@@ -1138,6 +1145,8 @@ export default function App() {
                   </div>
 
                   <ModeFilterPills mode={mode} onChange={handleModeChange} />
+
+                  {mode === "bsd" && <BsdLinkNotice compact />}
 
                   {!data ? (
                     <div className="space-y-2.5">

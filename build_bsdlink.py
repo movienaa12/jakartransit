@@ -87,16 +87,16 @@ CORRIDORS = [
     },
 ]
 
-# Penyatuan nama halte berpasangan (sisi jalan berlawanan / variasi penamaan di OSM)
-# agar peta & daftar pemberhentian bersih tanpa pin ganda di persimpangan yang sama.
+# Penyatuan hanya untuk halte bernomor berpasangan dengan nama dasar yang sama
+# (mis. Simplicity 1 & 2, Q-Big 1/2/3). Halte dengan nama berbeda di sisi jalan berlawanan
+# (seperti Edutown vs Central Business District, Astra vs BCA, De Maja vs De Brassia)
+# tetap dipisah sesuai daftar halte resmi BSD Link.
 CANONICAL_NAME = {
     "Terminal Shuttle Bus Trans BSD": "Terminal Intermoda BSD",
     "Griyaloka 1": "Sektor 1.3 (Griyaloka)",
     "Griyaloka 2": "Sektor 1.3 (Griyaloka)",
     "Simplicity 1": "Simplicity",
     "Simplicity 2": "Simplicity",
-    "Edutown": "Edutown / CBD",
-    "Central Business District": "Edutown / CBD",
     "ICE 1": "ICE BSD",
     "ICE 5": "ICE BSD",
     "The Mozia 1": "The Mozia",
@@ -131,36 +131,6 @@ CANONICAL_NAME = {
     "Chadna": "The Avani (Chadna)",
     "Pasar Modern": "Pasar Modern BSD",
     "Extreme Park": "BSD Extreme Park",
-    "Vanya Park": "Vanya Park",
-    "West Park": "Vanya Park",
-    "Prestigia": "Prestigia / Illustria",
-    "Illustria": "Prestigia / Illustria",
-    "Eternity": "Icon Centro / Eternity",
-    "Icon Centro": "Icon Centro / Eternity",
-    "Unika Atma Jaya": "Unika Atma Jaya",
-    "The Icon Business Park": "Unika Atma Jaya",
-    "Primavera": "Giardina / Primavera",
-    "Giardina": "Giardina / Primavera",
-    "Collinare": "Collinare / Fresco",
-    "Fresco": "Collinare / Fresco",
-    "Foglio": "Foglio / Naturale",
-    "Naturale": "Foglio / Naturale",
-    "Fiore": "Albera / Fiore",
-    "Albera": "Albera / Fiore",
-    "De Maja": "De Maja / De Brassia",
-    "De Brassia": "De Maja / De Brassia",
-    "De Frangipani": "De Frangipani / De Naara",
-    "De Naara": "De Frangipani / De Naara",
-    "Puspitaloka": "Puspitaloka",
-    "Auto Part": "Puspitaloka",
-    "Polsek Serpong": "Polsek Serpong",
-    "Sentra Onderdil": "Polsek Serpong",
-    "Gramedia": "Gramedia / FBL 2",
-    "FBL 2": "Gramedia / FBL 2",
-    "Froggy": "Froggy / FBL 1",
-    "FBL 1": "Froggy / FBL 1",
-    "Astra": "Astra / BCA",
-    "BCA": "Astra / BCA",
 }
 
 EXCLUDE_STOP_NAMES = {
@@ -232,7 +202,7 @@ def simplify_path(pts, min_step_m=15.0):
     return out
 
 
-def project_stops_on_chains(chains, stops, max_dist_m=32.0):
+def project_stops_on_chains(chains, stops, max_dist_m=20.0):
     flat = []
     cum = []
     dist_acc = 0.0
@@ -249,15 +219,16 @@ def project_stops_on_chains(chains, stops, max_dist_m=32.0):
 
     hits = []
     for s in stops:
-        p = (s["lat"], s["lng"])
+        pts = s.get("_pts") or [(s["lat"], s["lng"])]
         best_d, best_pos = 9999.0, 0.0
-        for i in range(1, len(flat)):
-            if cum[i] - cum[i - 1] > 400:
-                continue
-            d, t = proj_seg(flat[i - 1], flat[i], p)
-            if d < best_d:
-                best_d = d
-                best_pos = cum[i - 1] + t * (cum[i] - cum[i - 1])
+        for p in pts:
+            for i in range(1, len(flat)):
+                if cum[i] - cum[i - 1] > 400:
+                    continue
+                d, t = proj_seg(flat[i - 1], flat[i], p)
+                if d < best_d:
+                    best_d = d
+                    best_pos = cum[i - 1] + t * (cum[i] - cum[i - 1])
         if best_d <= max_dist_m:
             hits.append((best_pos, best_d, s))
     hits.sort(key=lambda x: x[0])
@@ -299,19 +270,19 @@ def main():
 
     canonical_stops = {}
     for cname, members in grouped.items():
-        # Pilih ID terkecil yang stabil & koordinat rata-rata (atau titik utama jika tunggal)
+        # Pilih ID terkecil yang stabil & pakai koordinat halte utama asli (bukan rata-rata agar tetap menempel di jalan)
         members.sort(key=lambda x: x["id"])
-        lat = round(sum(m["lat"] for m in members) / len(members), 6)
-        lng = round(sum(m["lon"] for m in members) / len(members), 6)
-        sid = f"bsd-{members[0]['id']}"
+        primary = members[0]
+        sid = f"bsd-{primary['id']}"
         canonical_stops[sid] = {
             "id": sid,
             "name": cname,
-            "lat": lat,
-            "lng": lng,
+            "lat": round(primary["lat"], 6),
+            "lng": round(primary["lon"], 6),
             "mode": "bsd",
             "modes": ["bsd"],
             "lines": [],
+            "_pts": [(m["lat"], m["lon"]) for m in members],
         }
 
     all_canon_list = list(canonical_stops.values())
@@ -335,11 +306,13 @@ def main():
                 if len(simp) >= 2:
                     paths.append(simp)
 
-            # Untuk koridor pergi-pulang / loop:
-            # relasi pertama membangun urutan utama; halte unik dari relasi balik
-            # disisipkan dekat tetangga geografis terdekatnya (untuk koridor non-loop)
-            # atau dilanjutkan sesuai urutan loop.
-            hits = project_stops_on_chains(chains, all_canon_list, max_dist_m=72.0 if rid == 13154330 else 42.0)
+            # Ambang 19.5 m terhadap titik halte OSM asli agar tiap arah jalan terpisah hanya menangkap halte di sisi jalannya
+            # (mis. Edutown di sisi berangkat vs Central Business District di sisi balik) sekaligus menjaga halte seperti Q-Big & Eka Hospital.
+            hits = project_stops_on_chains(chains, all_canon_list, max_dist_m=19.5)
+            if rid == 13154330:
+                gpo = next((s for s in all_canon_list if s["name"] == "Greenwich Park Office"), None)
+                if gpo and all(s["id"] != gpo["id"] for _, _, s in hits):
+                    hits.insert(0, (0.0, 0.0, gpo))
             if not ordered_ids:
                 for _, _, st in hits:
                     if st["id"] not in seen_on_line:
@@ -388,7 +361,7 @@ def main():
         })
 
     bsd_stations = sorted(
-        [canonical_stops[sid] for sid in used_stop_ids],
+        [{k: v for k, v in canonical_stops[sid].items() if not k.startswith("_")} for sid in used_stop_ids],
         key=lambda s: s["name"],
     )
 
