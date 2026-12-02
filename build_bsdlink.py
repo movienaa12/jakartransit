@@ -315,10 +315,10 @@ def slice_between(chains, p1, p2):
     return simplify_path(seg)
 
 
-def build_breeze_aeon_ice(canonical_stops, nodes, ways, rels):
-    """Susun koridor The Breeze – AEON Mall BSD – ICE BSD sepenuhnya mengikuti irisan jalan OSM
-    asli di bsdlink_osm.json (tanpa garis diagonal memotong gedung), ditambah cabang masuk
-    tegak lurus ~170 m dari Jl. BSD Raya Utama menuju halte depan AEON Mall BSD."""
+def build_breeze_aeon_ice(canonical_stops, nodes, ways, rels, west_graph=None):
+    """Susun koridor R7 The Breeze – AEON Mall BSD – ICE BSD sepenuhnya mengikuti jalan OSM
+    asli di bsdlink_osm.json + bsdlink_west_osm.json (termasuk lajur barat Jl. depan AEON Mall BSD,
+    tanpa garis potong lurus melintasi area parkir)."""
     by_name = {s["name"]: s for s in canonical_stops.values()}
     stop_names = [
         "The Breeze",
@@ -345,12 +345,7 @@ def build_breeze_aeon_ice(canonical_stops, nodes, ways, rels):
         ch_vp_out = chain_relation_ways(rels[13154340], nodes, ways)
         ch_vp_in = chain_relation_ways(rels[13154341], nodes, ways)
 
-        p_aeon = pt("AEON Mall BSD")
-        # Titik belok tepat di Jl. BSD Raya Utama sejajar gerbang barat AEON Mall BSD
-        flat_as_in = [p for ch in ch_as_in for p in ch]
-        aeon_road_entry = min(flat_as_in, key=lambda p: haversine(p, (-6.30327, 106.64180)))
-
-        # 1. Arah timur: ICE BSD -> Central Business District -> Edutown -> GOP -> SML Plaza -> The Breeze -> CBD Timur 1 -> Nava Park -> Green Cove (100% jalan OSM)
+        # 1. Arah timur: ICE BSD -> Central Business District -> Edutown -> GOP -> SML Plaza -> The Breeze -> Navapark 1 -> Green Cove (100% jalan OSM)
         ice_to_edu = slice_between(ch_vp_in, pt("ICE BSD"), pt("Central Business District"))
         edu_to_gc = slice_between(ch_as_out, pt("Edutown"), pt("Green Cove"))
         if edu_to_gc:
@@ -358,25 +353,42 @@ def build_breeze_aeon_ice(canonical_stops, nodes, ways, rels):
         if ice_to_edu:
             paths.append(ice_to_edu)
 
-        # 2. Arah barat: Green Cove -> Nava Park -> GOP -> Central Business District -> gerbang AEON (100% jalan OSM) + masuk halte AEON
-        gc_to_aeon_entry = slice_between(ch_as_in, pt("Green Cove"), aeon_road_entry)
-        if gc_to_aeon_entry:
-            paths.append(gc_to_aeon_entry + [p_aeon])
+        # 2. Arah barat: Green Cove -> The Breeze -> CBD Timur 1 (100% jalan OSM)
+        gc_to_cbd_timur = slice_between(ch_as_in, pt("Green Cove"), pt("CBD Timur 1"))
+        if gc_to_cbd_timur:
+            paths.append(gc_to_cbd_timur)
 
-        # 3. Keluar AEON -> Jl. BSD Raya Utama -> Edutown -> ICE BSD (100% jalan OSM)
-        aeon_entry_to_ice = slice_between(ch_vp_out, aeon_road_entry, pt("ICE BSD"))
-        if aeon_entry_to_ice:
-            paths.append([p_aeon] + aeon_entry_to_ice)
+        # 3. CBD Timur 1 -> Jl. depan AEON Mall BSD -> Jl. BSD Raya Utama -> Edutown -> ICE BSD (100% jalan OSM)
+        if west_graph is not None:
+            wnodes, adj, active_blvd = west_graph
+            aeon_road = _route_osm_waypoints(
+                wnodes,
+                adj,
+                active_blvd,
+                [
+                    pt("CBD Timur 1"),
+                    (-6.30305, 106.64580),  # masuk ruas barat depan AEON Mall
+                    (-6.30327, 106.64344),  # halte AEON Mall BSD
+                    (-6.30353, 106.64206),  # simpang Jl. BSD Raya Utama
+                    pt("Edutown"),
+                ],
+            )
+            if len(aeon_road) >= 2:
+                paths.append(aeon_road)
+        edu_to_ice = slice_between(ch_vp_out, pt("Edutown"), pt("ICE BSD"))
+        if edu_to_ice:
+            paths.append(edu_to_ice)
     else:
         paths.append([pt(n) for n in stop_names if n in by_name] + [pt("The Breeze")])
 
     return paths, ordered_ids
 
 
-def build_intermoda_the_breeze(canonical_stops, nodes, ways, rels):
+def build_intermoda_the_breeze(canonical_stops, nodes, ways, rels, west_graph=None):
     """Susun koridor R8 Intermoda – The Breeze – Intermoda (Kuning) sepenuhnya mengikuti
-    irisan jalan OSM asli di bsdlink_osm.json (Intermoda -> Edutown -> ICE -> Q-Big -> BCA ->
-    FBL -> GOP -> The Breeze -> Casa De Parco -> Digital Hub -> AEON Mall BSD -> Intermoda)."""
+    jalan OSM asli di bsdlink_osm.json + bsdlink_west_osm.json (Intermoda -> Edutown -> ICE ->
+    Q-Big -> BCA -> FBL -> GOP -> The Breeze -> Casa De Parco -> Digital Hub -> CBD Timur 1 ->
+    Jl. depan AEON Mall BSD -> Jl. BSD Raya Utama -> Intermoda)."""
     by_name = {s["name"]: s for s in canonical_stops.values()}
     stop_names = [
         "Terminal Intermoda BSD",
@@ -417,19 +429,34 @@ def build_intermoda_the_breeze(canonical_stops, nodes, ways, rels):
         ch_as_in = chain_relation_ways(rels[13154333], nodes, ways)
         ch_vp_out = chain_relation_ways(rels[13154340], nodes, ways)
 
-        p_aeon = pt("AEON Mall BSD")
-        flat_as_in = [p for ch in ch_as_in for p in ch]
-        aeon_road_entry = min(flat_as_in, key=lambda p: haversine(p, (-6.30327, 106.64180)))
-
         raw_segs = [
             slice_between(ch_d1_out, pt("Terminal Intermoda BSD"), pt("Lulu")),
             slice_between(ch_vp_out, pt("Edutown"), pt("ICE BSD")),
             slice_between(ch_d2, pt("Q-Big"), pt("Central Business District")),
             slice_between(ch_as_out, pt("Edutown"), pt("The Breeze")),
             slice_between(ch_d1_in, pt("The Breeze"), pt("Digital Hub")),
-            slice_between(ch_as_in, pt("The Breeze"), aeon_road_entry) + [p_aeon],
-            [p_aeon] + slice_between(ch_d2, aeon_road_entry, pt("Terminal Intermoda BSD")),
+            slice_between(ch_as_in, pt("The Breeze"), pt("CBD Timur 1")),
         ]
+        if west_graph is not None:
+            wnodes, adj, active_blvd = west_graph
+            aeon_to_south = _route_osm_waypoints(
+                wnodes,
+                adj,
+                active_blvd,
+                [
+                    pt("CBD Timur 1"),
+                    (-6.30305, 106.64580),  # masuk ruas barat depan AEON Mall
+                    (-6.30327, 106.64344),  # halte AEON Mall BSD
+                    (-6.30353, 106.64206),  # simpang Jl. BSD Raya Utama
+                    (-6.30457, 106.64167),  # lanjut selatan Jl. BSD Raya Utama
+                ],
+            )
+            if len(aeon_to_south) >= 2:
+                raw_segs.append(aeon_to_south)
+            raw_segs.append(slice_between(ch_d2, (-6.30457, 106.64167), pt("Terminal Intermoda BSD")))
+        else:
+            raw_segs.append(slice_between(ch_d2, pt("Central Business District"), pt("Terminal Intermoda BSD")))
+
         paths = [seg for seg in raw_segs if len(seg) >= 2]
     else:
         paths.append([pt(n) for n in stop_names if n in by_name] + [pt("Terminal Intermoda BSD")])
@@ -482,6 +509,9 @@ def _build_west_road_graph(west_osm):
         539383762, 359247815, 359247812, 359247814, 1372085467, 1053274595,
         # Putar balik ujung barat Eastvara Mall
         1449296039,
+        # Ruas jalan arteri depan AEON Mall BSD (CBD Timur -> AEON -> Jl. BSD Raya Utama)
+        359247813, 1499144006, 1125782456, 978400257, 1090689025, 1101055549,
+        1125782446, 1125782447, 1125782454,
     }
 
     adj = {}
@@ -794,15 +824,16 @@ def main():
 
     canonical_stops = {}
     for cname, members in grouped.items():
-        # Pilih ID terkecil yang stabil & pakai koordinat halte utama asli (bukan rata-rata agar tetap menempel di jalan)
+        # Pilih ID terkecil yang stabil; khusus AEON Mall BSD pakai titik shelter depan mal (lajur arah barat)
         members.sort(key=lambda x: x["id"])
         primary = members[0]
+        coord_node = next((m for m in members if m["tags"].get("name") == "AEON"), primary) if cname == "AEON Mall BSD" else primary
         sid = f"bsd-{primary['id']}"
         canonical_stops[sid] = {
             "id": sid,
             "name": cname,
-            "lat": round(primary["lat"], 6),
-            "lng": round(primary["lon"], 6),
+            "lat": round(coord_node["lat"], 6),
+            "lng": round(coord_node["lon"], 6),
             "mode": "bsd",
             "modes": ["bsd"],
             "lines": [],
@@ -840,9 +871,9 @@ def main():
 
         if spec.get("customRoute") in ("breeze-aeon-ice", "intermoda-the-breeze", "eastvara-loop-1", "eastvara-loop-2"):
             if spec["customRoute"] == "breeze-aeon-ice":
-                paths, ordered_ids = build_breeze_aeon_ice(canonical_stops, nodes, ways, rels)
+                paths, ordered_ids = build_breeze_aeon_ice(canonical_stops, nodes, ways, rels, west_graph)
             elif spec["customRoute"] == "intermoda-the-breeze":
-                paths, ordered_ids = build_intermoda_the_breeze(canonical_stops, nodes, ways, rels)
+                paths, ordered_ids = build_intermoda_the_breeze(canonical_stops, nodes, ways, rels, west_graph)
             elif west_graph is not None:
                 loop_num = 1 if spec["customRoute"] == "eastvara-loop-1" else 2
                 paths, ordered_ids = build_eastvara_loop(loop_num, canonical_stops, nodes, ways, rels, west_graph)
