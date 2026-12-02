@@ -13,6 +13,7 @@ export default function TransitSearchBox({
   placeholder,
   searchIndex,
   filterType = "all",
+  operationalOnly = false,
   limit = 8,
   valueLabel,
   onSelect,
@@ -42,8 +43,8 @@ export default function TransitSearchBox({
 
   const results = useMemo(() => {
     if (!query.trim()) return [];
-    return runSearch(searchIndex, query, { type: filterType, limit });
-  }, [searchIndex, query, filterType, limit]);
+    return runSearch(searchIndex, query, { type: filterType, limit, operationalOnly });
+  }, [searchIndex, query, filterType, limit, operationalOnly]);
 
   const pick = (item) => {
     if (!item) return;
@@ -163,6 +164,7 @@ export default function TransitSearchBox({
           ) : (
             results.map((item, idx) => {
               const meta = MODE_META[item.mode] || MODE_META.tj;
+              const isInactive = item.type === "station" && item.operational === false;
               return (
                 <li key={`${item.type}-${item.id}`} role="option" aria-selected={idx === activeIdx}>
                   <button
@@ -177,17 +179,24 @@ export default function TransitSearchBox({
                     }}
                   >
                     {item.type === "station" && item.codes?.length > 0 ? (
-                      <StationRingCluster codes={item.codes} size="sm" />
+                      <StationRingCluster codes={item.codes} size="sm" muted={isInactive} />
                     ) : (
                       <ModeRingBadge
                         mode={item.mode}
                         lineId={item.type === "line" ? item.id : item.primaryLineId}
                         size="xs"
+                        muted={isInactive}
                       />
                     )}
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1.5">
-                        <span className="truncate font-bold text-foreground">{item.name}</span>
+                        <span
+                          className={`truncate font-bold ${
+                            isInactive ? "text-muted-foreground" : "text-foreground"
+                          }`}
+                        >
+                          {item.name}
+                        </span>
                         {item.type === "station" && item.codes?.length > 1 && (
                           <StationExtraCodePills
                             codes={item.codes.slice(1)}
@@ -204,7 +213,7 @@ export default function TransitSearchBox({
                       variant="secondary"
                       className="h-5 shrink-0 px-2 text-[10px] font-bold text-muted-foreground"
                     >
-                      {meta.short}
+                      {isInactive ? "Belum aktif" : meta.short}
                     </Badge>
                   </button>
                 </li>

@@ -8,6 +8,7 @@ import {
   getMapTopologyMeta,
   getModeIconPath,
   getStationCodes,
+  isStationOperational,
   MODE_META,
 } from "./transit.js";
 
@@ -112,21 +113,30 @@ export function createTransitMap(container, data, callbacks = {}) {
 
   function buildPopup(st) {
     const meta = MODE_META[st.mode] || MODE_META.tj;
+    const isOperational = isStationOperational(st);
     const topo = stationMeta[st.id];
     const lines = (st.lines || []).map((id) => lineById[id]).filter(Boolean);
     const kindLabel =
       meta.kind === "halte"
         ? "Halte"
+        : !isOperational
+        ? "Stasiun"
         : topo?.isTransit
         ? "Stasiun transit"
         : topo?.isTerminus
         ? "Stasiun awal/akhir"
         : "Stasiun";
-    const sub = lines.length
+    const sub = !isOperational
+      ? `${kindLabel} · Belum beroperasi`
+      : lines.length
       ? `${kindLabel} · ${lines.length} jalur${topo?.isTransit ? " (dalam stasiun)" : ""}`
       : kindLabel;
-    const connectNote = topo?.connectNames?.length
-      ? `Sambungan jalan kaki: ${topo.connectNames.join(", ")}`
+    const connectNote =
+      isOperational && topo?.connectNames?.length
+        ? `Sambungan jalan kaki: ${topo.connectNames.join(", ")}`
+        : "";
+    const inactiveNote = !isOperational
+      ? "Belum melayani naik-turun penumpang (kereta melintas tanpa berhenti)"
       : "";
     const codes = getStationCodes(st);
 
@@ -169,15 +179,17 @@ export function createTransitMap(container, data, callbacks = {}) {
     const ringsHtml = [
       ...visibleRings.map((r) => {
         const shapeCls = r.isSquare ? " ptj-popup-ring--square" : "";
+        const inactiveCls = !isOperational ? " ptj-popup-ring--inactive" : "";
+        const borderVar = isOperational ? r.varName : "--muted-foreground";
         const inner =
           r.prefix && r.number
             ? `<span class="ptj-popup-ring-prefix">${escapeHtml(r.prefix)}</span><span class="ptj-popup-ring-num">${escapeHtml(r.number)}</span>`
             : `<span class="ptj-popup-ring-code">${escapeHtml(String(r.code).slice(0, 3))}</span>`;
-        return `<button type="button" class="ptj-popup-ring${shapeCls}" data-line="${escapeHtml(
+        return `<button type="button" class="ptj-popup-ring${shapeCls}${inactiveCls}" data-line="${escapeHtml(
           r.lineId
         )}" title="${escapeHtml(r.title)}" aria-label="${escapeHtml(
           r.title
-        )}" style="border-color:var(${r.varName})">${inner}</button>`;
+        )}" style="border-color:var(${borderVar})">${inner}</button>`;
       }),
       ...(extraCount > 0
         ? [
@@ -193,15 +205,22 @@ export function createTransitMap(container, data, callbacks = {}) {
             <div class="ptj-popup-name">${escapeHtml(st.name)}</div>
             <div class="ptj-popup-sub">${escapeHtml(sub)}</div>
             ${connectNote ? `<div class="ptj-popup-connect">${escapeHtml(connectNote)}</div>` : ""}
+            ${inactiveNote ? `<div class="ptj-popup-inactive-note">${escapeHtml(inactiveNote)}</div>` : ""}
           </div>
           ${ringsHtml ? `<div class="ptj-popup-rings">${ringsHtml}</div>` : ""}
         </div>
-        <div class="ptj-popup-route-btns">
+        ${
+          isOperational
+            ? `<div class="ptj-popup-route-btns">
           <button type="button" class="ptj-popup-btn" data-origin="${escapeHtml(st.id)}">Dari sini</button>
           <button type="button" class="ptj-popup-btn" data-dest="${escapeHtml(st.id)}">Ke sini</button>
-        </div>
+        </div>`
+            : ""
+        }
         <div class="ptj-popup-actions">
-          <button type="button" class="ptj-popup-btn ptj-popup-btn--primary" data-sched="${escapeHtml(st.id)}">Jadwal</button>
+          <button type="button" class="ptj-popup-btn ptj-popup-btn--primary" data-sched="${escapeHtml(st.id)}">${
+            isOperational ? "Jadwal" : "Detail"
+          }</button>
           <a class="ptj-popup-btn" href="https://www.google.com/maps?q=${st.lat},${st.lng}" target="_blank" rel="noopener">Maps</a>
           <button type="button" class="ptj-popup-btn" data-copy="${st.lat},${st.lng}">Salin</button>
         </div>
@@ -306,13 +325,15 @@ export function createTransitMap(container, data, callbacks = {}) {
     stationById[st.id] = st;
     const meta = MODE_META[st.mode] || MODE_META.tj;
     const isHalte = meta.kind === "halte";
+    const isOperational = isStationOperational(st);
     const topo = stationMeta[st.id] || {
-      role: "regular",
+      role: isOperational ? "regular" : "inactive",
+      isOperational,
       isTransit: false,
       isTerminus: false,
       isConnecting: false,
       dots: [{ varName: meta.varName || "--muted-foreground" }],
-      primaryVar: meta.varName || "--muted-foreground",
+      primaryVar: isOperational ? meta.varName || "--muted-foreground" : "--muted-foreground",
     };
 
     let markerHtml;
@@ -323,6 +344,11 @@ export function createTransitMap(container, data, callbacks = {}) {
       const iconPath = getModeIconPath(st.mode);
       iconSize = [18, 18];
       markerHtml = `<div class="ptj-map-icon ptj-map-icon--halte" style="--ptj-marker-color:var(${topo.primaryVar});background:var(${topo.primaryVar})"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="${iconPath}"/></svg></div>`;
+    } else if (!isOperational) {
+      // Stasiun belum beroperasi: lingkaran abu-abu dengan garis putus-putus
+      iconSize = [14, 14];
+      zOff = -10;
+      markerHtml = `<div class="ptj-stn ptj-stn--inactive"></div>`;
     } else if (topo.isTransit) {
       // Stasiun transit dalam stasiun: kapsul putih berbingkai gelap berisi titik warna tiap lin
       const dots = topo.dots.slice(0, 3);
@@ -360,12 +386,14 @@ export function createTransitMap(container, data, callbacks = {}) {
     });
 
     marker.bindPopup(() => buildPopup(st), { maxWidth: 310, minWidth: 248, closeButton: true });
-    marker.bindTooltip(st.name, {
+    marker.bindTooltip(isOperational ? st.name : `${st.name} (belum beroperasi)`, {
       permanent: !isHalte,
       direction: isHalte ? "top" : "right",
       offset: isHalte ? [0, -10] : [Math.round(iconSize[0] / 2) + 4, 0],
       className: isHalte
         ? "halte-label"
+        : !isOperational
+        ? "station-label station-label--inactive"
         : topo.isTransit
         ? "station-label station-label--transit"
         : "station-label",

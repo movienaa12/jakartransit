@@ -16,6 +16,7 @@ import {
   getStationCodes,
   getStationLineCode,
   haversineMeters,
+  isStationOperational,
   MODE_META,
   MODE_ORDER,
   runSearch,
@@ -653,4 +654,114 @@ test("getMapTopologyMeta classifies transit hubs, termini, regular stations, and
     )
   );
   assert.equal(stationMeta[byName("Sudirman").id].isConnecting, true);
+});
+
+test("LRT Jakarta (lrt-S) includes all 11 stations with Manggarai & Rawamangun active and Matraman & Proklamasi inactive", () => {
+  const stById = Object.fromEntries(data.stations.map((s) => [s.id, s]));
+  const lrtS = lineById["lrt-S"];
+  assert.ok(lrtS);
+  assert.equal(lrtS.stations.length, 11);
+
+  const stops = lrtS.stations.map((id) => stById[id]);
+  assert.deepEqual(
+    stops.map((s) => s.name),
+    [
+      "Manggarai",
+      "Proklamasi",
+      "Matraman",
+      "Pramuka",
+      "Rawamangun",
+      "Velodrome",
+      "Equestrian",
+      "Pulomas",
+      "Boulevard Selatan",
+      "Boulevard Utara Summarecon Mall",
+      "Kelapa Gading",
+    ]
+  );
+  assert.deepEqual(
+    stops.map((s) => getStationLineCode(s, "lrt-S")?.code),
+    ["S11", "S10", "S09", "S08", "S07", "S06", "S05", "S04", "S03", "S02", "S01"]
+  );
+
+  // Manggarai & Rawamangun aktif; Proklamasi & Matraman belum beroperasi
+  const lrtMri = stops[0];
+  const lrtProk = stops[1];
+  const lrtMtr = stops[2];
+  const lrtPrm = stops[3];
+  const lrtRwm = stops[4];
+  const lrtKg = stops[10];
+
+  assert.equal(isStationOperational(lrtMri), true);
+  assert.equal(isStationOperational(lrtRwm), true);
+  assert.equal(isStationOperational(lrtPrm), true);
+  assert.equal(isStationOperational(lrtProk), false);
+  assert.equal(isStationOperational(lrtMtr), false);
+
+  // Topologi peta menandai stasiun belum beroperasi sebagai inactive, terminus tetap aktif di Manggarai & Kelapa Gading
+  const { stationMeta } = getMapTopologyMeta(data);
+  assert.equal(stationMeta[lrtMri.id].role, "terminus");
+  assert.equal(stationMeta[lrtKg.id].role, "terminus");
+  assert.equal(stationMeta[lrtRwm.id].role, "regular");
+  assert.equal(stationMeta[lrtProk.id].role, "inactive");
+  assert.equal(stationMeta[lrtMtr.id].role, "inactive");
+
+  // Pencarian rute operasional melewati stasiun belum beroperasi dari Kelapa Gading hingga Manggarai
+  const kgToMri = findRoute(data, lrtKg.id, lrtMri.id);
+  assert.ok(kgToMri);
+  assert.equal(kgToMri.transfers, 0);
+  assert.equal(kgToMri.legs.length, 1);
+  assert.deepEqual(
+    kgToMri.legs[0].stops.map((s) => s.name),
+    [
+      "Kelapa Gading",
+      "Boulevard Utara Summarecon Mall",
+      "Boulevard Selatan",
+      "Pulomas",
+      "Equestrian",
+      "Velodrome",
+      "Rawamangun",
+      "Pramuka",
+      "Manggarai",
+    ]
+  );
+  assert.ok(extractLegPath(lrtS, kgToMri.legs[0].stops).length > 50);
+
+  // Stasiun belum beroperasi tidak bisa dipilih sebagai asal/tujuan rute maupun pencarian operationalOnly
+  assert.equal(findRoute(data, lrtKg.id, lrtProk.id), null);
+  assert.equal(findRoute(data, lrtMtr.id, lrtMri.id), null);
+  const idx = buildSearchIndex(data);
+  assert.ok(runSearch(idx, "proklamasi", { type: "station" }).some((x) => x.id === lrtProk.id));
+  assert.equal(
+    runSearch(idx, "proklamasi", { type: "station", operationalOnly: true }).some(
+      (x) => x.id === lrtProk.id
+    ),
+    false
+  );
+
+  // Jadwal resmi LRT Jakarta aktif di Manggarai & Rawamangun, nonaktif di Proklamasi & Matraman
+  const ttTxt = fs.readFileSync(new URL("../../js/timetables.js", import.meta.url), "utf8");
+  const tt = JSON.parse(ttTxt.slice(ttTxt.indexOf("{"), ttTxt.lastIndexOf("}") + 1));
+  const prevWindow = globalThis.window;
+  globalThis.window = { TRANSIT_TIMETABLES: tt };
+  try {
+    const mriBoard = getStationBoard(lrtMri, lineById, { sec: 5 * 3600 + 30 * 60, dow: 2, d: 2, m: 12, y: 2026 });
+    assert.equal(mriBoard.items.length, 1);
+    assert.equal(mriBoard.items[0].dest, "Kelapa Gading");
+    assert.equal(mriBoard.items[0].rows[0].time, "05:31");
+
+    const rwmBoard = getStationBoard(lrtRwm, lineById, { sec: 5 * 3600 + 40 * 60, dow: 2, d: 2, m: 12, y: 2026 });
+    assert.equal(rwmBoard.items.length, 2);
+    assert.equal(rwmBoard.items[0].dest, "Kelapa Gading");
+    assert.equal(rwmBoard.items[0].rows[0].time, "05:41");
+    assert.equal(rwmBoard.items[1].dest, "Manggarai");
+    assert.equal(rwmBoard.items[1].rows[0].time, "05:47");
+
+    const prokBoard = getStationBoard(lrtProk, lineById, { sec: 6 * 3600, dow: 2, d: 2, m: 12, y: 2026 });
+    assert.equal(prokBoard.hasData, false);
+    assert.equal(prokBoard.operational, false);
+    assert.equal(prokBoard.items.length, 0);
+  } finally {
+    globalThis.window = prevWindow;
+  }
 });

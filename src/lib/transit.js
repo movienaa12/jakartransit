@@ -114,7 +114,7 @@ export const LRT_LINE_META = {
     mode: "lrt-jakarta",
     operator: "LRT Jakarta",
     name: "LRT Jakarta Lin Selatan",
-    routeLabel: "Pegangsaan Dua (Kelapa Gading) – Velodrome",
+    routeLabel: "Pegangsaan Dua (Kelapa Gading) – Manggarai",
     colorName: "Oranye",
     shape: "circle",
     varName: "--line-lrt-s",
@@ -124,6 +124,10 @@ export const LRT_LINE_META = {
     order: 3,
   },
 };
+
+export function isStationOperational(station) {
+  return station?.operational !== false;
+}
 
 // Lin MRT yang sudah beroperasi (hanya Lin Utara–Selatan; Lin Timur–Barat belum beroperasi).
 const ACTIVE_MRT_LINES = new Set(["mrt-M"]);
@@ -730,7 +734,7 @@ export function getMapTopologyMeta(data) {
   }
 
   // 2. Sambungan lintas moda (perlu keluar bangunan stasiun / jalan kaki <= 450 m)
-  const railStations = stations.filter((s) => s.mode !== "tj");
+  const railStations = stations.filter((s) => s.mode !== "tj" && isStationOperational(s));
   const connectMap = new Map(); // stationId -> Set(partnerName)
   for (let i = 0; i < railStations.length; i++) {
     for (let j = i + 1; j < railStations.length; j++) {
@@ -748,8 +752,9 @@ export function getMapTopologyMeta(data) {
   }
   connectingLinks.sort((x, y) => x.meters - y.meters);
 
-  // 3. Klasifikasi tiap stasiun (transit multi-warna dalam stasiun vs terminus vs reguler)
+  // 3. Klasifikasi tiap stasiun (transit multi-warna dalam stasiun vs terminus vs reguler vs belum beroperasi)
   for (const st of stations) {
+    const isOperational = isStationOperational(st);
     const sortedLineIds = (st.lines || [])
       .filter((id) => lineById[id])
       .slice()
@@ -779,19 +784,20 @@ export function getMapTopologyMeta(data) {
       dots.sort((a, b) => (Math.abs(a.lng - b.lng) > 3e-5 ? a.lng - b.lng : a.rank - b.rank));
     }
 
-    const isTransit = st.mode !== "tj" && dots.length >= 2;
-    const isTerminus = terminusIds.has(st.id);
-    const connectNames = [...(connectMap.get(st.id) || [])];
+    const isTransit = isOperational && st.mode !== "tj" && dots.length >= 2;
+    const isTerminus = isOperational && terminusIds.has(st.id);
+    const connectNames = isOperational ? [...(connectMap.get(st.id) || [])] : [];
     const isConnecting = connectNames.length > 0;
-    const role = isTransit ? "transit" : isTerminus ? "terminus" : "regular";
+    const role = !isOperational ? "inactive" : isTransit ? "transit" : isTerminus ? "terminus" : "regular";
 
     stationMeta[st.id] = {
       role,
+      isOperational,
       isTransit,
       isTerminus,
       isConnecting,
       dots,
-      primaryVar: dots[0].varName,
+      primaryVar: isOperational ? dots[0].varName : "--muted-foreground",
       connectNames,
     };
   }
@@ -857,14 +863,16 @@ export function buildSearchIndex(data) {
     const primaryLineId =
       codes[0]?.lineId || (s.lines || []).find((id) => KRL_LINE_META[id]) || s.lines?.[0] || null;
     const codeTokens = codes.map((c) => `${c.code} ${c.prefix} ${c.number}`).join(" ");
+    const operational = isStationOperational(s);
     items.push({
       type: "station",
       id: s.id,
       name: s.name,
       sub: `${MODE_META[s.mode]?.kind === "halte" ? "Halte" : "Stasiun"} · ${modes
         .map((m) => MODE_META[m]?.short || m)
-        .join(", ")}`,
+        .join(", ")}${operational ? "" : " · Belum beroperasi"}`,
       mode: s.mode,
+      operational,
       primaryLineId,
       codes,
       haystack: normalize(
@@ -899,13 +907,14 @@ export function buildSearchIndex(data) {
   return items;
 }
 
-export function runSearch(index, q, { type = "all", limit = 8 } = {}) {
+export function runSearch(index, q, { type = "all", limit = 8, operationalOnly = false } = {}) {
   const nq = normalize(q);
   if (!nq) return [];
   const compactQ = nq.replace(/\s+/g, "");
   const results = [];
   for (const item of index) {
     if (type !== "all" && item.type !== type) continue;
+    if (operationalOnly && item.type === "station" && item.operational === false) continue;
     const exactCode =
       item.type === "station" &&
       (item.codes || []).some((c) => c.code.toLowerCase() === compactQ);
@@ -919,10 +928,11 @@ export function runSearch(index, q, { type = "all", limit = 8 } = {}) {
   return results.slice(0, limit).map((r) => r.item);
 }
 
-export function findNearestStation(stations, lat, lng) {
+export function findNearestStation(stations, lat, lng, { operationalOnly = true } = {}) {
   let best = null;
   let bestDist = Infinity;
   for (const s of stations || []) {
+    if (operationalOnly && !isStationOperational(s)) continue;
     const d = haversineMeters({ lat, lng }, s);
     if (d < bestDist) {
       bestDist = d;
@@ -991,7 +1001,11 @@ function getGraph(data) {
     lineById[l.id] = l;
     const patch = LINE_TOPOLOGY_PATCH[l.id];
     const skipSet = new Set((patch?.skip || []).flatMap(([a, b]) => [`${a}|${b}`, `${b}|${a}`]));
-    const stops = (l.stations || []).filter((id) => stationById[id]);
+    // Hanya stasiun yang sudah beroperasi yang menjadi titik naik/turun & transit di graf rute
+    // (kereta melintas langsung melewati stasiun yang belum beroperasi).
+    const stops = (l.stations || []).filter(
+      (id) => stationById[id] && isStationOperational(stationById[id])
+    );
     for (let i = 0; i < stops.length - 1; i++) {
       const u = stops[i];
       const v = stops[i + 1];
@@ -999,11 +1013,13 @@ function getGraph(data) {
       addRideEdge(u, v, l);
     }
     for (const [u, v] of patch?.add || []) {
-      addRideEdge(u, v, l);
+      if (isStationOperational(stationById[u]) && isStationOperational(stationById[v])) {
+        addRideEdge(u, v, l);
+      }
     }
   }
 
-  const stations = data.stations || [];
+  const stations = (data.stations || []).filter((s) => isStationOperational(s));
   for (let i = 0; i < stations.length; i++) {
     const a = stations[i];
     for (let j = i + 1; j < stations.length; j++) {
@@ -1184,7 +1200,14 @@ function runDijkstra(graph, fromId, toId, blockedNodes = null) {
 export function findRoute(data, fromId, toId) {
   if (!data || !fromId || !toId) return null;
   const graph = getGraph(data);
-  if (!graph.stationById[fromId] || !graph.stationById[toId]) return null;
+  if (
+    !graph.stationById[fromId] ||
+    !graph.stationById[toId] ||
+    !isStationOperational(graph.stationById[fromId]) ||
+    !isStationOperational(graph.stationById[toId])
+  ) {
+    return null;
+  }
   if (fromId === toId) {
     return {
       sameStation: true,
@@ -1640,7 +1663,14 @@ function routeSignature(r) {
 export function findRouteOptions(data, fromId, toId, departInfo = null) {
   if (!data || !fromId || !toId) return [];
   const graph = getGraph(data);
-  if (!graph.stationById[fromId] || !graph.stationById[toId]) return [];
+  if (
+    !graph.stationById[fromId] ||
+    !graph.stationById[toId] ||
+    !isStationOperational(graph.stationById[fromId]) ||
+    !isStationOperational(graph.stationById[toId])
+  ) {
+    return [];
+  }
   if (fromId === toId) {
     return [findRoute(data, fromId, toId)];
   }
@@ -1966,6 +1996,18 @@ function krlStopIndex(K) {
 
 export function getStationBoard(st, lineById, now = nowWIB()) {
   const dateLabel = `${HARI[now.dow]}, ${now.d} ${BULAN[now.m - 1]} ${now.y}`;
+  if (!isStationOperational(st)) {
+    return {
+      dateLabel,
+      hasData: false,
+      operational: false,
+      items: [],
+      extraCount: 0,
+      srcText: "",
+      hasGapeka: false,
+      notes: [],
+    };
+  }
   const groups = new Map();
   const srcs = new Set();
   const notes = new Set();

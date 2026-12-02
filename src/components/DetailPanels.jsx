@@ -22,6 +22,7 @@ import {
   getStationBoard,
   getStationCodes,
   getStationLineCode,
+  isStationOperational,
   KRL_LINE_META,
   MODE_META,
 } from "@/lib/transit.js";
@@ -56,11 +57,15 @@ export function ModeRingBadge({
   stationPrefix,
   stationNumber,
   size = "md",
+  muted = false,
   className = "",
 }) {
   const vis = getLineVisual(line || lineId, mode);
   const isNumbered = Boolean(stationPrefix && stationNumber);
   const isSquare = vis.shape === "square";
+  const toneCls = muted
+    ? "border-dashed border-muted-foreground/55 bg-muted/65 text-muted-foreground"
+    : `bg-card text-foreground ${vis.borderClass}`;
 
   const shapeCls = isSquare
     ? size === "xs"
@@ -101,7 +106,7 @@ export function ModeRingBadge({
     return (
       <span
         aria-hidden="true"
-        className={`flex shrink-0 flex-col items-center justify-center bg-card text-foreground shadow-2xs select-none ${shapeCls} ${ringSizeCls} ${vis.borderClass} ${className}`}
+        className={`flex shrink-0 flex-col items-center justify-center shadow-2xs select-none ${shapeCls} ${ringSizeCls} ${toneCls} ${className}`}
       >
         <span className={`font-extrabold leading-none tracking-tight ${prefixCls}`}>
           {stationPrefix}
@@ -127,7 +132,7 @@ export function ModeRingBadge({
   return (
     <span
       aria-hidden="true"
-      className={`flex shrink-0 items-center justify-center bg-card font-extrabold tracking-tight text-foreground shadow-2xs select-none ${shapeCls} ${sizeCls} ${vis.borderClass} ${className}`}
+      className={`flex shrink-0 items-center justify-center font-extrabold tracking-tight shadow-2xs select-none ${shapeCls} ${sizeCls} ${toneCls} ${className}`}
     >
       {label}
     </span>
@@ -171,8 +176,9 @@ export function StationExtraCodePills({ codes, maxVisible = 2, className = "" })
  * Menampilkan 1 cincin kode utama yang mudah dibaca, plus lencana sudut "+N" bila stasiun
  * melayani lebih dari 1 jalur bernomor (tanpa menumpuk beberapa cincin kecil).
  */
-export function StationRingCluster({ station, codes: codesProp, size = "md", preferredMode }) {
+export function StationRingCluster({ station, codes: codesProp, size = "md", preferredMode, muted }) {
   const codes = codesProp ?? getStationCodes(station);
+  const isMuted = muted ?? (station ? !isStationOperational(station) : false);
 
   if (codes.length > 0) {
     const primary =
@@ -188,6 +194,7 @@ export function StationRingCluster({ station, codes: codesProp, size = "md", pre
           stationPrefix={primary.prefix}
           stationNumber={primary.number}
           size={size}
+          muted={isMuted}
         />
         {extraCount > 0 && (
           <span className="absolute -right-1 -bottom-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-foreground px-1 text-[9px] font-extrabold tabular-nums text-background ring-2 ring-card">
@@ -208,6 +215,7 @@ export function StationRingCluster({ station, codes: codesProp, size = "md", pre
       mode={krlLineIds.length > 0 ? "krl" : station?.mode}
       lineId={firstLineId}
       size={size === "md" ? "sm" : size}
+      muted={isMuted}
     />
   );
 }
@@ -490,6 +498,12 @@ export function LineDetailPanel({
               {stations.map((s, idx) => {
                 const isFirst = idx === 0;
                 const isLast = idx === stations.length - 1;
+                const isOperational = isStationOperational(s);
+                const prevOperational = idx > 0 ? isStationOperational(stations[idx - 1]) : true;
+                const nextOperational =
+                  idx < stations.length - 1 ? isStationOperational(stations[idx + 1]) : true;
+                const topSegMuted = !isOperational || !prevOperational;
+                const bottomSegMuted = !isOperational || !nextOperational;
                 const lineCode = getStationLineCode(s, line.id);
                 const otherCodes = getStationCodes(s).filter((c) => c.lineId !== line.id);
 
@@ -504,13 +518,19 @@ export function LineDetailPanel({
                         {!isFirst && (
                           <span
                             aria-hidden="true"
-                            className={`absolute top-0 bottom-1/2 w-[3px] rounded-full opacity-65 ${vis.bgClass}`}
+                            className={`absolute top-0 bottom-1/2 w-[3px] rounded-full ${
+                              topSegMuted ? "bg-muted-foreground/35" : `opacity-65 ${vis.bgClass}`
+                            }`}
                           />
                         )}
                         {!isLast && (
                           <span
                             aria-hidden="true"
-                            className={`absolute top-1/2 bottom-0 w-[3px] rounded-full opacity-65 ${vis.bgClass}`}
+                            className={`absolute top-1/2 bottom-0 w-[3px] rounded-full ${
+                              bottomSegMuted
+                                ? "bg-muted-foreground/35"
+                                : `opacity-65 ${vis.bgClass}`
+                            }`}
                           />
                         )}
                         {lineCode ? (
@@ -520,24 +540,31 @@ export function LineDetailPanel({
                             stationPrefix={lineCode.prefix}
                             stationNumber={lineCode.number}
                             size="sm"
+                            muted={!isOperational}
                             className="relative z-10 transition-transform group-hover:scale-105"
                           />
                         ) : (
                           <span
                             aria-hidden="true"
-                            className={`relative z-10 flex items-center justify-center rounded-full border-2 bg-card font-bold tabular-nums transition-transform group-hover:scale-110 ${
-                              isFirst || isLast
-                                ? `size-5 text-[9.5px] text-foreground ${vis.borderClass}`
-                                : `size-3 ${vis.borderClass}`
+                            className={`relative z-10 flex items-center justify-center rounded-full border-2 font-bold tabular-nums transition-transform group-hover:scale-110 ${
+                              !isOperational
+                                ? "size-3 border-dashed border-muted-foreground/55 bg-muted"
+                                : isFirst || isLast
+                                ? `size-5 bg-card text-[9.5px] text-foreground ${vis.borderClass}`
+                                : `size-3 bg-card ${vis.borderClass}`
                             }`}
                           >
-                            {isFirst || isLast ? idx + 1 : null}
+                            {isOperational && (isFirst || isLast) ? idx + 1 : null}
                           </span>
                         )}
                       </span>
 
                       <span className="min-w-0 flex-1">
-                        <span className="block break-words text-[13.5px] font-bold text-foreground">
+                        <span
+                          className={`block break-words text-[13.5px] font-bold ${
+                            isOperational ? "text-foreground" : "text-muted-foreground"
+                          }`}
+                        >
                           {s.name}
                         </span>
                         {otherCodes.length > 0 && (
@@ -550,7 +577,14 @@ export function LineDetailPanel({
                         )}
                       </span>
 
-                      {isFirst || isLast ? (
+                      {!isOperational ? (
+                        <Badge
+                          variant="secondary"
+                          className="h-5 shrink-0 px-2 text-[10px] font-semibold text-muted-foreground"
+                        >
+                          Belum beroperasi
+                        </Badge>
+                      ) : isFirst || isLast ? (
                         <Badge
                           variant={isFirst ? "default" : "secondary"}
                           className="h-5 shrink-0 px-2 text-[10px] font-bold"
@@ -593,6 +627,7 @@ export function StationDetailPanel({
   }, [station.id]);
 
   const meta = MODE_META[station.mode] || MODE_META.tj;
+  const isOperational = isStationOperational(station);
   const lines = (station.lines || []).map((id) => lineById[id]).filter(Boolean);
   const stationCodes = getStationCodes(station);
   const modes = Array.from(new Set([station.mode, ...(station.modes || [])]));
@@ -629,11 +664,24 @@ export function StationDetailPanel({
                       variant="secondary"
                       className="h-5 gap-1 px-2 text-[10.5px] font-semibold text-foreground"
                     >
-                      <span className={`size-2 rounded-full ${mm.bgClass}`} aria-hidden="true" />
+                      <span
+                        className={`size-2 rounded-full ${
+                          isOperational ? mm.bgClass : "bg-muted-foreground/60"
+                        }`}
+                        aria-hidden="true"
+                      />
                       {mm.short}
                     </Badge>
                   );
                 })}
+                {!isOperational && (
+                  <Badge
+                    variant="secondary"
+                    className="h-5 px-2 text-[10.5px] font-semibold text-muted-foreground"
+                  >
+                    Belum beroperasi
+                  </Badge>
+                )}
                 <span className="text-[11px] font-medium text-muted-foreground">
                   {meta.kind === "halte" ? "Halte" : "Stasiun"}
                   {lines.length ? ` · ${lines.length} jalur` : ""}
@@ -673,6 +721,7 @@ export function StationDetailPanel({
                       stationPrefix={c.prefix}
                       stationNumber={c.number}
                       size="lg"
+                      muted={!isOperational}
                     />
                   </button>
                 );
@@ -700,38 +749,51 @@ export function StationDetailPanel({
                   </p>
                   <p className="text-[11px] font-medium text-muted-foreground tabular-nums">
                     Kode stasiun {stationCodes[0].code}
+                    {!isOperational ? " · Belum beroperasi" : ""}
                   </p>
                 </div>
               )}
             </div>
           )}
 
-          {/* Aksi cepat Dari / Tujuan dengan target sentuh >= 44px */}
-          <div className="grid grid-cols-2 gap-2.5">
-            <Button
-              type="button"
-              variant="default"
-              className="h-11 min-w-0 cursor-pointer rounded-2xl text-xs font-bold shadow-xs md:h-10"
-              onClick={() => onSetOrigin(station.id)}
-            >
-              <MapPin className="size-4 shrink-0" aria-hidden="true" />
-              <span className="truncate">Dari sini</span>
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              className="h-11 min-w-0 cursor-pointer rounded-2xl border-border bg-card text-xs font-bold text-foreground hover:bg-muted md:h-10"
-              onClick={() => onSetDest(station.id)}
-            >
-              <Flag className="size-4 shrink-0 text-destructive" aria-hidden="true" />
-              <span className="truncate">Ke sini</span>
-            </Button>
-          </div>
+          {/* Aksi cepat Dari / Tujuan (hanya untuk stasiun yang sudah beroperasi) */}
+          {isOperational && (
+            <div className="grid grid-cols-2 gap-2.5">
+              <Button
+                type="button"
+                variant="default"
+                className="h-11 min-w-0 cursor-pointer rounded-2xl text-xs font-bold shadow-xs md:h-10"
+                onClick={() => onSetOrigin(station.id)}
+              >
+                <MapPin className="size-4 shrink-0" aria-hidden="true" />
+                <span className="truncate">Dari sini</span>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11 min-w-0 cursor-pointer rounded-2xl border-border bg-card text-xs font-bold text-foreground hover:bg-muted md:h-10"
+                onClick={() => onSetDest(station.id)}
+              >
+                <Flag className="size-4 shrink-0 text-destructive" aria-hidden="true" />
+                <span className="truncate">Ke sini</span>
+              </Button>
+            </div>
+          )}
         </CardContent>
       </Card>
 
       {/* Papan Keberangkatan Bergaya Tiket */}
-      {!board.hasData ? (
+      {!isOperational ? (
+        <Card size="sm" className="rounded-3xl border border-border/80 bg-card py-6 text-center shadow-xs ring-0">
+          <CardContent className="space-y-1.5 px-4">
+            <p className="text-sm font-bold text-foreground">Stasiun belum beroperasi</p>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              Stasiun ini belum melayani naik-turun penumpang. Rangkaian kereta saat ini melintas
+              tanpa berhenti sambil menunggu penyelesaian fasilitas akses stasiun.
+            </p>
+          </CardContent>
+        </Card>
+      ) : !board.hasData ? (
         <Card size="sm" className="rounded-3xl border border-border/80 bg-card py-6 text-center shadow-xs ring-0">
           <CardContent className="px-4">
             <p className="text-sm font-bold text-foreground">Papan jadwal belum tersedia</p>

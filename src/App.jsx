@@ -60,6 +60,7 @@ import {
   getLineVisual,
   getRouteDayDepartures,
   getStationCodes,
+  isStationOperational,
   KRL_LINE_META,
   LRT_LINE_META,
   MODE_META,
@@ -434,25 +435,39 @@ export default function App() {
     [stationById, mode]
   );
 
-  const handleSetOrigin = useCallback((id) => {
-    setOriginId(id);
-    if (id) {
-      setSelectedLineId(null);
-      setSelectedStationId(null);
-      setTab("rute");
-      setSheetOpen(true);
-    }
-  }, []);
+  const handleSetOrigin = useCallback(
+    (id) => {
+      if (id && !isStationOperational(stationById[id])) {
+        showToast("Stasiun ini belum beroperasi");
+        return;
+      }
+      setOriginId(id);
+      if (id) {
+        setSelectedLineId(null);
+        setSelectedStationId(null);
+        setTab("rute");
+        setSheetOpen(true);
+      }
+    },
+    [stationById, showToast]
+  );
 
-  const handleSetDest = useCallback((id) => {
-    setDestId(id);
-    if (id) {
-      setSelectedLineId(null);
-      setSelectedStationId(null);
-      setTab("rute");
-      setSheetOpen(true);
-    }
-  }, []);
+  const handleSetDest = useCallback(
+    (id) => {
+      if (id && !isStationOperational(stationById[id])) {
+        showToast("Stasiun ini belum beroperasi");
+        return;
+      }
+      setDestId(id);
+      if (id) {
+        setSelectedLineId(null);
+        setSelectedStationId(null);
+        setTab("rute");
+        setSheetOpen(true);
+      }
+    },
+    [stationById, showToast]
+  );
 
   const mapCallbacksRef = useRef({});
   mapCallbacksRef.current = {
@@ -1192,6 +1207,7 @@ export default function App() {
                               : `${modes
                                   .map((m) => MODE_META[m]?.short || m)
                                   .join(" · ")}${lineCount > 0 ? ` · ${lineCount} jalur` : ""}`;
+                          const isOperational = isStationOperational(s);
                           return (
                             <button
                               key={s.id}
@@ -1204,12 +1220,25 @@ export default function App() {
                                 codes={codes}
                                 size="md"
                                 preferredMode={mode}
+                                muted={!isOperational}
                               />
                               <span className="min-w-0 flex-1">
                                 <span className="flex items-center gap-1.5">
-                                  <span className="truncate text-[13.5px] font-bold text-foreground">
+                                  <span
+                                    className={`truncate text-[13.5px] font-bold ${
+                                      isOperational ? "text-foreground" : "text-muted-foreground"
+                                    }`}
+                                  >
                                     {s.name}
                                   </span>
+                                  {!isOperational && (
+                                    <Badge
+                                      variant="secondary"
+                                      className="h-4.5 shrink-0 px-1.5 text-[10px] font-semibold text-muted-foreground"
+                                    >
+                                      Belum beroperasi
+                                    </Badge>
+                                  )}
                                   {extraCodes.length > 0 && (
                                     <StationExtraCodePills
                                       codes={extraCodes}
@@ -1220,7 +1249,9 @@ export default function App() {
                                 </span>
                                 <span className="mt-0.5 flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
                                   <span
-                                    className={`size-1.5 shrink-0 rounded-full ${primaryVis.bgClass}`}
+                                    className={`size-1.5 shrink-0 rounded-full ${
+                                      isOperational ? primaryVis.bgClass : "bg-muted-foreground/50"
+                                    }`}
                                     aria-hidden="true"
                                   />
                                   <span className="truncate">{subtitleText}</span>
@@ -1473,6 +1504,17 @@ export default function App() {
                           <span className="block font-bold text-foreground">Stasiun Transit</span>
                           <span className="block text-[10.5px] leading-snug text-muted-foreground">
                             Tidak perlu keluar bangunan stasiun
+                          </span>
+                        </span>
+                      </li>
+
+                      <li className="flex items-center gap-3">
+                        <span aria-hidden="true" className="flex w-10 shrink-0 items-center justify-center">
+                          <span className="size-3 rounded-full border-2 border-dashed border-muted-foreground/70 bg-muted" />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block font-bold text-muted-foreground">
+                            Stasiun Belum Beroperasi
                           </span>
                         </span>
                       </li>

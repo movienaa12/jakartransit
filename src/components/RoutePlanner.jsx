@@ -474,6 +474,7 @@ export default function RoutePlanner({
                   visibleLabel="Dari"
                   placeholder="Pilih stasiun asal…"
                   filterType="station"
+                  operationalOnly
                   limit={7}
                   valueLabel={originStation?.name || ""}
                   searchIndex={searchIndex}
@@ -488,6 +489,7 @@ export default function RoutePlanner({
                   visibleLabel="Tujuan"
                   placeholder="Mau pergi ke mana?"
                   filterType="station"
+                  operationalOnly
                   limit={7}
                   valueLabel={destStation?.name || ""}
                   searchIndex={searchIndex}
