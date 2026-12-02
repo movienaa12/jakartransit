@@ -206,6 +206,15 @@
   background: var(--muted);
 }
 
+/* Gaya peta dasar OpenStreetMap: bersih untuk peta transit pada mode terang & gelap tanpa API key */
+.basemap-tiles--light {
+  filter: grayscale(72%) brightness(1.05) contrast(0.92);
+}
+
+.basemap-tiles--dark {
+  filter: invert(100%) hue-rotate(180deg) grayscale(55%) brightness(0.86) contrast(0.94);
+}
+
 .leaflet-bar {
   border: 1px solid var(--border) !important;
   border-radius: var(--radius-lg) !important;

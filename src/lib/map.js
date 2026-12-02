@@ -12,26 +12,28 @@ import {
   MODE_META,
 } from "./transit.js";
 
+const OSM_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+const OSM_ATTRIBUTION =
+  '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors';
+
 const BASEMAPS = {
   light: {
-    url: "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",
-    subdomains: "abcd",
-    maxNativeZoom: 20,
-    attribution:
-      '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors &middot; &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>',
+    url: OSM_TILE_URL,
+    maxNativeZoom: 19,
+    className: "basemap-tiles basemap-tiles--light",
+    attribution: OSM_ATTRIBUTION,
   },
   dark: {
-    url: "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
-    subdomains: "abcd",
-    maxNativeZoom: 20,
-    attribution:
-      '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors &middot; &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>',
+    url: OSM_TILE_URL,
+    maxNativeZoom: 19,
+    className: "basemap-tiles basemap-tiles--dark",
+    attribution: OSM_ATTRIBUTION,
   },
   osm: {
-    url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    url: OSM_TILE_URL,
     maxNativeZoom: 19,
-    attribution:
-      '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
+    className: "basemap-tiles basemap-tiles--osm",
+    attribution: OSM_ATTRIBUTION,
   },
 };
 
@@ -101,7 +103,7 @@ export function createTransitMap(container, data, callbacks = {}) {
       maxZoom: 19,
       maxNativeZoom: cfg.maxNativeZoom ?? 19,
       attribution: cfg.attribution,
-      className: "basemap-tiles",
+      className: cfg.className || "basemap-tiles",
     }).addTo(map);
     tileLayer.bringToBack();
   }
