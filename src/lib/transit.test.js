@@ -995,6 +995,19 @@ test("getDepartureTripStops returns stop-by-stop times and route to terminus for
     assert.ok(lrtTrip && lrtTrip.stops.length === 8);
     assert.equal(lrtTrip.stops[0].station.name, "Cawang");
     assert.equal(lrtTrip.stops.at(-1).station.name, "Dukuh Atas Bank Syariah Indonesia");
+
+    // 3. Semua jadwal tersedia (allItems) tetap ada penuh walau tidak ada kereta dalam 45 menit ke depan (mis. 23:55)
+    const cikarang = byName("Cikarang");
+    const lateBoard = getStationBoard(cikarang, lineById, { sec: 23 * 3600 + 55 * 60, dow: 2, d: 2, m: 12, y: 2026 });
+    assert.ok(lateBoard.allItems.length >= 4);
+    const pwkAll = lateBoard.allItems.find((g) => g.dest === "Purwakarta");
+    assert.ok(pwkAll && pwkAll.allRows.length === 5);
+    const walaharTrip = getDepartureTripStops(cikarang, pwkAll.allRows[1], pwkAll, {
+      stationById: stById,
+      lineById,
+    });
+    assert.ok(walaharTrip && walaharTrip.stops[0].station.name === "Cikarang");
+    assert.equal(walaharTrip.stops.at(-1).station.name, "Purwakarta");
   } finally {
     globalThis.window = prevWindow;
   }

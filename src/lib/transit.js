@@ -2189,7 +2189,7 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
     const k = lineId + "\u0001" + dest;
     let x = groups.get(k);
     if (!x) {
-      x = { lineId, dest, next: [], last: 0 };
+      x = { lineId, dest, next: [], all: [], last: 0 };
       groups.set(k, x);
     }
     return x;
@@ -2197,6 +2197,10 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
   const addLast = (lineId, dest, dep) => {
     const x = grp(lineId, dest);
     if (dep > x.last) x.last = dep;
+  };
+  const addAll = (lineId, dest, dep, tid = null, dirIdx = null) => {
+    const sortSec = dep < 4 * 3600 ? dep + 86400 : dep;
+    grp(lineId, dest).all.push({ depSec: sortSec, tid, dirIdx });
   };
   const addNext = (lineId, dest, dep, tid, dirIdx = null) => {
     const eff = effTime(dep, now.sec);
@@ -2227,6 +2231,7 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
         const batalAkhirPekan = ket.indexOf("Sabtu/Minggu") >= 0;
         if (!(batalAkhirPekan && wknd(now.dow))) {
           addLast(lineId, g.d, dep);
+          addAll(lineId, g.d, dep, r[1]);
           addNext(lineId, g.d, dep, r[1]);
         }
         if (dep < 4 * 3600) {
@@ -2302,6 +2307,7 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
         if (deps.length > 0) {
           addLast(lid, dir.to, deps[deps.length - 1] + off);
           for (const t0 of deps) {
+            addAll(lid, dir.to, t0 + off, null, d);
             addNext(lid, dir.to, t0 + off, null, d);
           }
           if (lid === "lrt-BK" || lid === "lrt-CB") srcs.add("lrt-jabodebek");
@@ -2315,11 +2321,10 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
       const win = dir.win?.all || (weekend ? dir.win?.weekend : dir.win?.weekday);
       for (const [s, e, hw] of win || []) {
         addLast(lid, dir.to, s + Math.floor((e - s) / hw) * hw + off);
-        const n0 = Math.max(0, Math.ceil((now.sec - 30 - off - s) / hw));
-        for (let t0 = s + n0 * hw, k = 0; t0 <= e && k < 400; t0 += hw, k++) {
+        for (let t0 = s, k = 0; t0 <= e && k < 400; t0 += hw, k++) {
           const dep = t0 + off;
+          addAll(lid, dir.to, dep, null, d);
           addNext(lid, dir.to, dep, null, d);
-          if (dep < 86400 && dep > now.sec + HORIZON) break;
         }
         if (lid.startsWith("bsd-")) srcs.add("bsd");
         else anySynth = true;
@@ -2332,51 +2337,75 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
     g.next.sort((x, y) => x.eff - y.eff);
     const seen = new Set();
     g.next = g.next.filter((r) => (seen.has(r.eff) ? false : (seen.add(r.eff), true)));
+
+    g.all.sort((x, y) => x.depSec - y.depSec);
+    const seenAll = new Set();
+    g.all = g.all.filter((r) => {
+      const k = `${r.depSec}|${r.tid || ""}`;
+      if (seenAll.has(k)) return false;
+      seenAll.add(k);
+      return true;
+    });
   }
 
-  const list = [...groups.values()]
-    .filter((g) => g.next.length)
-    .sort((a, b) => a.next[0].eff - b.next[0].eff);
+  const nowOpSec = now.sec < 4 * 3600 ? now.sec + 86400 : now.sec;
+  const formatRow = (depSec, tid, dirIdx) => {
+    const mins = Math.round((depSec - now.sec) / 60);
+    const rl =
+      tid && window.TRANSIT_RELASI
+        ? window.TRANSIT_RELASI[tid] || window.TRANSIT_RELASI[String(tid).toUpperCase()]
+        : null;
+    const via = !rl
+      ? ""
+      : rl[3] & 1
+      ? "via Pasar Senen"
+      : rl[3] & 2
+      ? "via Manggarai"
+      : rl[0] === "Kpb" || rl[0] === "Jakk"
+      ? "via Kp. Bandan"
+      : "";
+    return {
+      time: clockOf(depSec),
+      depSec,
+      dirIdx: dirIdx ?? null,
+      mins,
+      isNow: mins >= 0 && mins < 1,
+      passed: depSec < nowOpSec - 30,
+      tid: tid ? String(tid) : "",
+      via,
+      racket: Boolean(rl && rl[1]),
+      ket: rl && rl[2] ? rl[2] : "",
+    };
+  };
 
-  const items = list.slice(0, 12).map((g) => {
+  const toBoardItem = (g, includeAll = false) => {
     const line = lineById[g.lineId];
-    const rows = g.next.slice(0, 3).map((r) => {
-      const mins = Math.round((r.eff - now.sec) / 60);
-      const rl =
-        r.tid && window.TRANSIT_RELASI
-          ? window.TRANSIT_RELASI[r.tid] || window.TRANSIT_RELASI[String(r.tid).toUpperCase()]
-          : null;
-      const via = !rl
-        ? ""
-        : rl[3] & 1
-        ? "via Pasar Senen"
-        : rl[3] & 2
-        ? "via Manggarai"
-        : rl[0] === "Kpb" || rl[0] === "Jakk"
-        ? "via Kp. Bandan"
-        : "";
-      return {
-        time: clockOf(r.eff),
-        depSec: r.eff,
-        dirIdx: r.dirIdx ?? null,
-        mins,
-        isNow: mins < 1,
-        tid: r.tid ? String(r.tid) : "",
-        via,
-        racket: Boolean(rl && rl[1]),
-        ket: rl && rl[2] ? rl[2] : "",
-      };
-    });
+    const rows = g.next.slice(0, 3).map((r) => formatRow(r.eff, r.tid, r.dirIdx));
+    const allRows = includeAll ? g.all.map((r) => formatRow(r.depSec, r.tid, r.dirIdx)) : [];
     return {
       key: `${g.lineId}-${g.dest}`,
       lineId: g.lineId,
       lineName: line ? getLineDisplayName(line) : resolveKrlMeta(g.lineId)?.name || g.lineId,
       mode: line ? line.mode : "krl",
       dest: g.dest,
+      firstTime: g.all.length ? clockOf(g.all[0].depSec % 86400) : "",
       lastTime: clockOf(g.last % 86400),
+      totalCount: g.all.length,
       rows,
+      allRows,
     };
-  });
+  };
+
+  const list = [...groups.values()]
+    .filter((g) => g.next.length)
+    .sort((a, b) => a.next[0].eff - b.next[0].eff);
+
+  const items = list.slice(0, 12).map((g) => toBoardItem(g, false));
+
+  const allItems = [...groups.values()]
+    .filter((g) => g.all.length)
+    .sort((a, b) => b.all.length - a.all.length || a.dest.localeCompare(b.dest))
+    .map((g) => toBoardItem(g, true));
 
   const srcBits = [];
   if (srcs.has("gapeka"))
@@ -2395,6 +2424,7 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
     dateLabel,
     hasData: groups.size > 0,
     items,
+    allItems,
     extraCount: Math.max(0, list.length - 12),
     srcText: srcBits.join(" · "),
     hasGapeka: srcs.has("gapeka"),
