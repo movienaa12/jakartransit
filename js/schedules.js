@@ -13,74 +13,174 @@ window.TRANSIT_SCHEDULES = {
   ]
  },
  "bsd-AS": {
-  "src": "OpenStreetMap (ODbL) · tag opening_hours relasi BSD Link",
-  "srcUrl": "https://www.openstreetmap.org/copyright",
+  "src": "Informasi publik jadwal BSD Link (bsdcity.com · arsip jadwal BSD Link & laporan publik Tangerang) · 2026-12-02",
+  "srcUrl": "https://www.bsdcity.com/access/shuttle-bus-bus-station/",
   "groups": [
    {
     "day": "Setiap hari",
-    "lines": [
-     "05:00 – 20:25 WIB",
-     "Tarif gratis (shuttle bus kawasan BSD City)"
+    "dirs": [
+     {
+      "from": "Terminal Intermoda BSD",
+      "to": "Sektor 1.3 (Griyaloka)",
+      "first": "06:00",
+      "last": "19:25",
+      "hw": "±90 mnt",
+      "peak": "±30 mnt",
+      "n": 14,
+      "times": [
+       "06:00",
+       "06:30",
+       "08:10",
+       "08:50",
+       "10:25",
+       "10:55",
+       "12:35",
+       "13:05",
+       "14:45",
+       "15:15",
+       "16:50",
+       "17:20",
+       "18:45",
+       "19:25"
+      ]
+     }
     ]
    }
   ],
-  "note": "Jam operasional bersumber dari OpenStreetMap (ODbL). Jadwal rinci per keberangkatan akan ditambahkan setelah jadwal resmi tersedia."
+  "note": "Tarif gratis · Jadwal rencana keberangkatan dari Terminal Intermoda BSD menuju Sektor 1.3 (jalur The Avani – Intermoda – The Breeze – Eka Hospital – Sektor 1.3)."
  },
  "bsd-D1": {
-  "src": "OpenStreetMap (ODbL) · tag opening_hours relasi BSD Link",
-  "srcUrl": "https://www.openstreetmap.org/copyright",
+  "src": "Informasi publik jadwal BSD Link (bsdcity.com · arsip jadwal BSD Link & laporan publik Tangerang) · 2026-12-02",
+  "srcUrl": "https://www.bsdcity.com/access/shuttle-bus-bus-station/",
   "groups": [
    {
     "day": "Setiap hari",
-    "lines": [
-     "05:30 – 21:10 WIB",
-     "Tarif gratis (shuttle bus kawasan BSD City)"
+    "dirs": [
+     {
+      "from": "Terminal Intermoda BSD",
+      "to": "De Park / The Breeze (Loop)",
+      "first": "06:00",
+      "last": "19:45",
+      "hw": "±60 mnt",
+      "peak": "±30 mnt",
+      "n": 17,
+      "times": [
+       "06:00",
+       "06:30",
+       "07:00",
+       "07:30",
+       "08:00",
+       "08:30",
+       "09:30",
+       "10:30",
+       "11:30",
+       "12:30",
+       "13:30",
+       "14:30",
+       "15:30",
+       "16:30",
+       "17:30",
+       "18:40",
+       "19:45"
+      ]
+     }
     ]
    }
   ],
-  "note": "Jam operasional bersumber dari OpenStreetMap (ODbL). Jadwal rinci per keberangkatan akan ditambahkan setelah jadwal resmi tersedia."
+  "note": "Tarif gratis · Jadwal rencana keberangkatan dari Terminal Intermoda BSD (pagi tiap ±30 mnt, siang–sore tiap ±60 mnt; dapat berubah mengikuti kondisi lalu lintas)."
  },
  "bsd-D2": {
-  "src": "OpenStreetMap (ODbL) · tag opening_hours relasi BSD Link",
-  "srcUrl": "https://www.openstreetmap.org/copyright",
+  "src": "Informasi publik jadwal BSD Link (bsdcity.com · arsip jadwal BSD Link & laporan publik Tangerang) · 2026-12-02",
+  "srcUrl": "https://www.bsdcity.com/access/shuttle-bus-bus-station/",
   "groups": [
    {
     "day": "Setiap hari",
-    "lines": [
-     "05:30 – 21:13 WIB",
-     "Tarif gratis (shuttle bus kawasan BSD City)"
+    "dirs": [
+     {
+      "from": "Terminal Intermoda BSD",
+      "to": "De Park 2 (via Q-Big / ICE BSD)",
+      "first": "06:00",
+      "last": "20:00",
+      "hw": "±65 mnt",
+      "peak": "±35 mnt",
+      "n": 16,
+      "times": [
+       "06:00",
+       "06:25",
+       "07:00",
+       "07:35",
+       "08:05",
+       "08:40",
+       "09:45",
+       "10:55",
+       "12:00",
+       "13:05",
+       "14:15",
+       "15:20",
+       "16:30",
+       "17:40",
+       "18:55",
+       "20:00"
+      ]
+     }
     ]
    }
   ],
-  "note": "Jam operasional bersumber dari OpenStreetMap (ODbL). Jadwal rinci per keberangkatan akan ditambahkan setelah jadwal resmi tersedia."
+  "note": "Tarif gratis · Jadwal rencana keberangkatan dari Terminal Intermoda BSD (khusus pagi 05:30–10:00 WIB juga melintasi area Green Office Park)."
  },
  "bsd-GS": {
-  "src": "OpenStreetMap (ODbL) · tag opening_hours relasi BSD Link",
-  "srcUrl": "https://www.openstreetmap.org/copyright",
+  "src": "Informasi publik jadwal BSD Link (bsdcity.com · arsip jadwal BSD Link & laporan publik Tangerang) · 2026-12-02",
+  "srcUrl": "https://www.bsdcity.com/access/shuttle-bus-bus-station/",
   "groups": [
    {
     "day": "Setiap hari",
     "lines": [
-     "05:00 – 20:29 WIB",
-     "Tarif gratis (shuttle bus kawasan BSD City)"
+     "06:50 – 19:30 WIB",
+     "Estimasi headway ±45 mnt"
     ]
    }
   ],
-  "note": "Jam operasional bersumber dari OpenStreetMap (ODbL). Jadwal rinci per keberangkatan akan ditambahkan setelah jadwal resmi tersedia."
+  "note": "Tarif gratis · Jam operasional estimasi (06:50–19:30 WIB; tag OSM 05:00–20:29 WIB). Jadwal keberangkatan rinci menyesuaikan rotasi armada."
  },
  "bsd-VP": {
-  "src": "OpenStreetMap (ODbL) · tag opening_hours relasi BSD Link",
-  "srcUrl": "https://www.openstreetmap.org/copyright",
+  "src": "Informasi publik jadwal BSD Link (bsdcity.com · arsip jadwal BSD Link & laporan publik Tangerang) · 2026-12-02",
+  "srcUrl": "https://www.bsdcity.com/access/shuttle-bus-bus-station/",
   "groups": [
    {
     "day": "Setiap hari",
-    "lines": [
-     "05:15 – 21:29 WIB",
-     "Tarif gratis (shuttle bus kawasan BSD City)"
+    "dirs": [
+     {
+      "from": "Terminal Intermoda BSD",
+      "to": "Vanya Park",
+      "first": "06:00",
+      "last": "19:25",
+      "hw": "±50 mnt",
+      "peak": null,
+      "n": 17,
+      "times": [
+       "06:00",
+       "06:50",
+       "07:40",
+       "08:30",
+       "09:15",
+       "10:05",
+       "10:55",
+       "11:45",
+       "12:35",
+       "13:25",
+       "14:15",
+       "15:05",
+       "15:55",
+       "16:45",
+       "17:35",
+       "18:30",
+       "19:25"
+      ]
+     }
     ]
    }
   ],
-  "note": "Jam operasional bersumber dari OpenStreetMap (ODbL). Jadwal rinci per keberangkatan akan ditambahkan setelah jadwal resmi tersedia."
+  "note": "Tarif gratis · Jadwal rencana keberangkatan dari Terminal Intermoda BSD (interval ±50 mnt; estimasi waktu tempuh menuju Vanya Park ±20–22 mnt)."
  },
  "krl-A": {
   "src": "Gapeka 2026 — SK KP-DJKA No. 116 Tahun 2026 (berlaku 1 Des 2026) · via 168railway.com · diunduh 17 Nov 2026",

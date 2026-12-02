@@ -25,6 +25,12 @@ SCHED_OPT_PATH = os.path.join(ROOT, "data", "bsdlink_schedule.json")
 TRANSIT_JSON = os.path.join(ROOT, "data", "transit.json")
 DATA_JS = os.path.join(ROOT, "js", "data.js")
 SCHEDULES_JS = os.path.join(ROOT, "js", "schedules.js")
+TIMETABLES_JS = os.path.join(ROOT, "js", "timetables.js")
+
+
+def hhmm_to_sec(s: str) -> int:
+    h, m = (int(x) for x in s.strip().split(":"))
+    return h * 3600 + m * 60
 
 # Definisi 5 koridor resmi BSD Link yang tersedia lengkap pada relasi OpenStreetMap.
 # Setiap koridor menggabungkan relasi arah pergi + pulang dari OSM.
@@ -418,30 +424,31 @@ def main():
             if custom.get("departures"):
                 deps = sorted(custom["departures"])
                 dirs.append({
-                    "from": spec["from"],
-                    "to": spec["to"],
+                    "from": custom.get("from", spec["from"]),
+                    "to": custom.get("to", spec["to"]),
                     "first": deps[0],
                     "last": deps[-1],
                     "hw": f"±{custom['headwayMin']} mnt" if custom.get("headwayMin") else None,
+                    "peak": f"±{custom['peakMin']} mnt" if custom.get("peakMin") else None,
                     "n": len(deps),
                     "times": deps,
                 })
             entry = {
-                "src": opt_sched.get("src", "Informasi publik jadwal BSD Link"),
-                "srcUrl": opt_sched.get("srcUrl", "https://www.bsdcity.com/access/shuttle-bus-bus-station"),
+                "src": f"{opt_sched.get('src', 'Informasi publik jadwal BSD Link')} · {opt_sched.get('fetched', '')}".strip(" ·"),
+                "srcUrl": opt_sched.get("srcUrl", "https://www.bsdcity.com/access/shuttle-bus-bus-station/"),
                 "groups": [
                     {
                         "day": custom.get("days", "Setiap hari"),
-                        "dirs": dirs if dirs else None,
-                        "lines": None if dirs else [f"{custom.get('first', '')} – {custom.get('last', '')} WIB"],
+                        **({"dirs": dirs} if dirs else {
+                            "lines": [
+                                f"{custom.get('first', '')} – {custom.get('last', '')} WIB",
+                                f"Estimasi headway ±{custom['headwayMin']} mnt" if custom.get("headwayMin") else "Tarif gratis",
+                            ]
+                        }),
                     }
                 ],
-                "note": "Tarif gratis · Jadwal rencana (bukan realtime).",
+                "note": custom.get("note", "Tarif gratis · Jadwal rencana (bukan realtime)."),
             }
-            if not dirs:
-                del entry["groups"][0]["dirs"]
-            else:
-                del entry["groups"][0]["lines"]
             sched[lid] = entry
         else:
             sched[lid] = {
@@ -462,6 +469,93 @@ def main():
     ordered_sched = {"_meta": sched["_meta"], **{k: sched[k] for k in sorted(sched) if k != "_meta"}}
     with open(SCHEDULES_JS, "w", encoding="utf-8") as f:
         f.write(sprefix + json.dumps(ordered_sched, ensure_ascii=False, indent=1) + ";\n")
+
+    # Perbarui js/timetables.js (synth.lines & synth.index untuk bsd-*)
+    if os.path.exists(TIMETABLES_JS) and opt_sched.get("routes"):
+        with open(TIMETABLES_JS, encoding="utf-8") as f:
+            traw = f.read()
+        tprefix = traw[: traw.index("{")]
+        tt = json.loads(traw[traw.index("{") : traw.rindex("}") + 1])
+        synth = tt.setdefault("synth", {"lines": {}, "index": {}})
+
+        # Bersihkan entri bsd-* lama sebelum membangun ulang
+        for lid in list(synth["lines"].keys()):
+            if lid.startswith("bsd-"):
+                del synth["lines"][lid]
+        for sid in list(synth["index"].keys()):
+            if sid.startswith("bsd-"):
+                del synth["index"][sid]
+            else:
+                synth["index"][sid] = [x for x in synth["index"][sid] if not str(x[0]).startswith("bsd-")]
+
+        bus_mps = 22.0 / 3.6  # kecepatan rata-rata shuttle kawasan BSD (~22 km/jam)
+        dwell_s = 30
+
+        def build_offsets(stop_objs):
+            offs = [0]
+            for i in range(1, len(stop_objs)):
+                d = haversine((stop_objs[i - 1]["lat"], stop_objs[i - 1]["lng"]), (stop_objs[i]["lat"], stop_objs[i]["lng"]))
+                offs.append(offs[-1] + max(60, int(round(d / bus_mps + dwell_s))))
+            return offs
+
+        bsd_line_map = {l["id"]: l for l in bsd_lines}
+        for spec in CORRIDORS:
+            lid = spec["id"]
+            custom = (opt_sched.get("routes") or {}).get(lid)
+            line_obj = bsd_line_map.get(lid)
+            if not custom or not line_obj:
+                continue
+            stop_objs = [canonical_stops[sid] for sid in line_obj["stations"] if sid in canonical_stops]
+            if len(stop_objs) < 2:
+                continue
+
+            # Untuk bsd-D2, urutan halte di OSM berakhir di Terminal Intermoda BSD; balik untuk arah berangkat dari Intermoda
+            if lid == "bsd-D2" and stop_objs[-1]["name"] == "Terminal Intermoda BSD":
+                fwd_stops = list(reversed(stop_objs))
+            else:
+                fwd_stops = list(stop_objs)
+
+            fwd_offs = build_offsets(fwd_stops)
+            # Untuk bsd-AS, jadwal departure berasal dari Terminal Intermoda BSD (stop #3) — geser anchor ke Intermoda
+            if lid == "bsd-AS":
+                inter_idx = next((i for i, s in enumerate(fwd_stops) if s["name"] == "Terminal Intermoda BSD"), 0)
+                anchor = fwd_offs[inter_idx]
+                fwd_offs = [max(0, o - anchor) for o in fwd_offs]
+
+            dirs = []
+            if custom.get("departures"):
+                deps_sec = sorted(hhmm_to_sec(t) for t in custom["departures"])
+                dirs.append({"to": custom.get("to", spec["to"]), "deps": {"all": deps_sec}})
+                for i, st in enumerate(fwd_stops):
+                    if not custom.get("loop") and i == len(fwd_stops) - 1:
+                        continue
+                    synth["index"].setdefault(st["id"], []).append([lid, 0, fwd_offs[i]])
+
+                # Arah balik untuk koridor non-loop (mis. Vanya Park -> Intermoda, Sektor 1.3 -> Avani/Intermoda)
+                if not custom.get("loop"):
+                    rev_stops = list(reversed(fwd_stops))
+                    rev_offs = build_offsets(rev_stops)
+                    ret_shift = int(custom.get("returnOffsetMin", 25)) * 60
+                    ret_deps = [t + ret_shift for t in deps_sec]
+                    dirs.append({"to": custom.get("from", spec["from"]), "deps": {"all": ret_deps}})
+                    for i, st in enumerate(rev_stops):
+                        if i == len(rev_stops) - 1:
+                            continue
+                        synth["index"].setdefault(st["id"], []).append([lid, 1, rev_offs[i]])
+            elif custom.get("first") and custom.get("last"):
+                s0 = hhmm_to_sec(custom["first"])
+                e0 = hhmm_to_sec(custom["last"])
+                hw = int(custom.get("headwayMin", 45)) * 60
+                dirs.append({"to": custom.get("to", spec["to"]), "win": {"all": [[s0, e0, hw]]}})
+                for i, st in enumerate(fwd_stops):
+                    synth["index"].setdefault(st["id"], []).append([lid, 0, fwd_offs[i]])
+
+            if dirs:
+                synth["lines"][lid] = {"dirs": dirs}
+
+        with open(TIMETABLES_JS, "w", encoding="utf-8") as f:
+            f.write(tprefix + json.dumps(tt, ensure_ascii=False, separators=(",", ":")) + ";\n")
+        print(f"OK timetables: {sum(1 for k in synth['lines'] if k.startswith('bsd-'))} koridor BSD Link di {TIMETABLES_JS}")
 
     print(f"OK: {len(bsd_lines)} koridor BSD Link, {len(bsd_stations)} halte unik")
     for l in bsd_lines:

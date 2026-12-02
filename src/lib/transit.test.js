@@ -814,10 +814,35 @@ test("BSD Link corridors from OSM connect to Stasiun Cisauk via Intermoda walkin
   assert.ok(loopRoute && loopRoute.transfers === 0);
   assert.ok(loopRoute.totalStops <= 5, `expected short loop return, got ${loopRoute.totalStops} stops`);
 
-  // Jadwal operasi dari OSM tersedia di js/schedules.js
+  // Jadwal operasi & keberangkatan BSD Link tersedia di js/schedules.js dan js/timetables.js
   const schedTxt = fs.readFileSync(new URL("../../js/schedules.js", import.meta.url), "utf8");
   const sched = JSON.parse(schedTxt.slice(schedTxt.indexOf("{"), schedTxt.lastIndexOf("}") + 1));
   for (const id of ["bsd-D1", "bsd-D2", "bsd-VP", "bsd-AS", "bsd-GS"]) {
     assert.ok(sched[id]?.groups?.length > 0, `expected schedule entry for ${id}`);
+  }
+  assert.equal(sched["bsd-D1"].groups[0].dirs[0].times.length, 17);
+  assert.equal(sched["bsd-D2"].groups[0].dirs[0].times.length, 16);
+  assert.equal(sched["bsd-VP"].groups[0].dirs[0].times.length, 17);
+  assert.equal(sched["bsd-AS"].groups[0].dirs[0].times.length, 14);
+
+  const ttTxt = fs.readFileSync(new URL("../../js/timetables.js", import.meta.url), "utf8");
+  const tt = JSON.parse(ttTxt.slice(ttTxt.indexOf("{"), ttTxt.lastIndexOf("}") + 1));
+  const prevWindow = globalThis.window;
+  globalThis.window = { TRANSIT_TIMETABLES: tt };
+  try {
+    const interBoard = getStationBoard(intermoda, lineById, {
+      sec: 5 * 3600 + 55 * 60,
+      dow: 2,
+      d: 2,
+      m: 12,
+      y: 2026,
+    });
+    assert.ok(interBoard.hasData);
+    assert.ok(interBoard.items.length >= 4);
+    assert.ok(interBoard.items.some((it) => it.lineId === "bsd-D1" && it.rows[0].time === "06:00"));
+    assert.ok(interBoard.items.some((it) => it.lineId === "bsd-VP" && it.rows[0].time === "06:00"));
+    assert.match(interBoard.srcText, /BSD Link/);
+  } finally {
+    globalThis.window = prevWindow;
   }
 });

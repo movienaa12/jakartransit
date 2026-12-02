@@ -2261,6 +2261,7 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
           }
           if (lid === "lrt-BK" || lid === "lrt-CB") srcs.add("lrt-jabodebek");
           else if (lid === "lrt-S") srcs.add("lrt-jakarta");
+          else if (lid.startsWith("bsd-")) srcs.add("bsd");
           else anySynth = true;
         }
         continue;
@@ -2275,7 +2276,8 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
           addNext(lid, dir.to, dep);
           if (dep < 86400 && dep > now.sec + HORIZON) break;
         }
-        anySynth = true;
+        if (lid.startsWith("bsd-")) srcs.add("bsd");
+        else anySynth = true;
       }
     }
     if (anySynth) srcs.add("synth");
@@ -2338,6 +2340,8 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
     srcBits.push("jadwal resmi LRT Jabodebek (lrtjabodebek.kai.id/jadwal-keberangkatan)");
   if (srcs.has("lrt-jakarta"))
     srcBits.push("jadwal resmi LRT Jakarta (lrtjakarta.co.id/schedule)");
+  if (srcs.has("bsd"))
+    srcBits.push("jadwal rencana BSD Link (bsdcity.com · estimasi antar-halte)");
   if (srcs.has("synth")) srcBits.push("jam operasi resmi MRT Jakarta (estimasi)");
 
   return {

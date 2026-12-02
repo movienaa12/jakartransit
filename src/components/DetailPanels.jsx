@@ -857,7 +857,7 @@ export function StationDetailPanel({
             const lineObj = lineById[g.lineId];
             const vis = getLineVisual(lineObj || g.lineId, g.mode);
             const firstVia = g.rows.find((r) => r.via)?.via || g.lineName;
-            const vehicleWord = g.mode === "tj" ? "Bus terakhir" : "Kereta terakhir";
+            const vehicleWord = g.mode === "tj" || g.mode === "bsd" ? "Bus terakhir" : "Kereta terakhir";
 
             return (
               <Card
