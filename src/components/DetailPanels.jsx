@@ -102,7 +102,7 @@ export function ModeRingBadge({
   className = "",
 }) {
   const vis = getLineVisual(line || lineId, mode);
-  const isNumbered = Boolean(stationPrefix && stationNumber);
+  const isNumbered = Boolean(stationPrefix && stationNumber !== undefined);
   const isSquare = vis.shape === "square";
   const toneCls = muted
     ? "border-dashed border-muted-foreground/55 bg-muted/65 text-muted-foreground"
@@ -153,7 +153,7 @@ export function ModeRingBadge({
           {stationPrefix}
         </span>
         <span className={`mt-0.5 font-black leading-none tabular-nums tracking-tight ${numberCls}`}>
-          {stationNumber}
+          {stationNumber || "\u00A0"}
         </span>
       </span>
     );

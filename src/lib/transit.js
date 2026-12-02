@@ -345,7 +345,7 @@ export const KRL_LINE_META = {
   "krl-A": {
     code: "A",
     name: "Commuter Line Basoetta",
-    routeLabel: "Manggarai – Bandara Soekarno-Hatta",
+    routeLabel: "Bogor / Manggarai – Bandara Soekarno-Hatta",
     colorName: "Biru Tua",
     varName: "--line-krl-a",
     bgClass: "bg-line-krl-a",
@@ -529,6 +529,8 @@ export const STATION_NUMBERING = {
     "tanjung priok": ["TP", "05"],
   },
   "krl-A": {
+    bogor: ["A", ""],
+    "depok baru": ["A", ""],
     manggarai: ["A", "01"],
     "bni city": ["A", "02"],
     duri: ["A", "03"],

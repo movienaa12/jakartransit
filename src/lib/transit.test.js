@@ -630,10 +630,23 @@ test("getMapTopologyMeta classifies transit hubs, termini, regular stations, and
   assert.equal(karawang.role, "regular");
   assert.equal(karawang.isTransit, false);
 
-  // Stasiun awal/akhir: Bogor termasuk terminus, Matraman (di loop Cikarang) bukan terminus
-  const bogor = stationMeta[data.stations.find((s) => s.name === "Bogor").id];
-  assert.equal(bogor.role, "terminus");
+  // Stasiun awal/akhir: Bogor adalah hub transit + terminus (B + A), Nambo terminus tunggal, Matraman bukan terminus
+  const bogorSt = data.stations.find((s) => s.name === "Bogor");
+  const depokBaruSt = data.stations.find((s) => s.name === "Depok Baru");
+  const bogor = stationMeta[bogorSt.id];
+  assert.equal(bogor.role, "transit");
+  assert.equal(bogor.isTransit, true);
   assert.equal(bogor.isTerminus, true);
+  assert.equal(getStationLineCode(bogorSt, "krl-A")?.prefix, "A");
+  assert.equal(getStationLineCode(bogorSt, "krl-A")?.number, "");
+  assert.equal(getStationLineCode(depokBaruSt, "krl-A")?.prefix, "A");
+  assert.equal(getStationLineCode(depokBaruSt, "krl-A")?.number, "");
+  assert.ok(lineById["krl-A"].stations.includes(depokBaruSt.id));
+  assert.ok(lineById["krl-A"].stations.includes(bogorSt.id));
+
+  const nambo = stationMeta[byName("Nambo").id];
+  assert.equal(nambo.role, "terminus");
+  assert.equal(nambo.isTerminus, true);
 
   const matramanKrl = stationMeta[data.stations.find((s) => s.mode === "krl" && s.name === "Matraman").id];
   assert.equal(matramanKrl.role, "regular");

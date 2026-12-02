@@ -188,8 +188,10 @@ export function createTransitMap(container, data, callbacks = {}) {
         const inactiveCls = !isOperational ? " ptj-popup-ring--inactive" : "";
         const borderVar = isOperational ? r.varName : "--muted-foreground";
         const inner =
-          r.prefix && r.number
-            ? `<span class="ptj-popup-ring-prefix">${escapeHtml(r.prefix)}</span><span class="ptj-popup-ring-num">${escapeHtml(r.number)}</span>`
+          r.prefix && r.number !== undefined
+            ? `<span class="ptj-popup-ring-prefix">${escapeHtml(r.prefix)}</span><span class="ptj-popup-ring-num">${
+                r.number ? escapeHtml(r.number) : "&nbsp;"
+              }</span>`
             : `<span class="ptj-popup-ring-code">${escapeHtml(String(r.code).slice(0, 3))}</span>`;
         return `<button type="button" class="ptj-popup-ring${shapeCls}${inactiveCls}" data-line="${escapeHtml(
           r.lineId
