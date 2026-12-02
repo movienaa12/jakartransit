@@ -263,7 +263,7 @@ test("findRoute closes Cikarang loop (Jatinegara -> Matraman -> Tanah Abang) and
   assert.equal(ctaToNmo.transfers, 0);
   assert.deepEqual(
     ctaToNmo.legs[0].stops.map((s) => s.name),
-    ["Citayam", "Cibinong", "Nambo"]
+    ["Citayam", "Pondok Rajeg", "Cibinong", "Nambo"]
   );
 });
 
@@ -643,6 +643,9 @@ test("getMapTopologyMeta classifies transit hubs, termini, regular stations, and
   assert.equal(getStationLineCode(depokBaruSt, "krl-A")?.number, "");
   assert.ok(lineById["krl-A"].stations.includes(depokBaruSt.id));
   assert.ok(lineById["krl-A"].stations.includes(bogorSt.id));
+  // Gapeka Basoetta: Sudirman "ls" (lewat langsung); berhenti di Sudirman Baru = BNI City (A02)
+  assert.equal(lineById["krl-A"].stations.includes(byName("Sudirman").id), false);
+  assert.equal(stationMeta[byName("Sudirman").id].isTransit, false);
 
   const nambo = stationMeta[byName("Nambo").id];
   assert.equal(nambo.role, "terminus");
@@ -906,5 +909,45 @@ test("BSD Link corridors from OSM connect to Stasiun Cisauk via Intermoda walkin
     assert.ok(aeonBoard.items.some((it) => it.lineId === "bsd-BA" && it.rows[0].time === "09:09"));
   } finally {
     globalThis.window = prevWindow;
+  }
+});
+
+test("all rail lines include previously missing stations (Kebayoran, Cikoya, Juanda, Pondok Rajeg, Taman Kota, LRT Rasuna Said/Kuningan/Cawang)", () => {
+  const stById = Object.fromEntries(data.stations.map((s) => [s.id, s]));
+  const namesOf = (lid) => lineById[lid].stations.map((id) => stById[id]?.name);
+
+  assert.equal(lineById["krl-R"].stations.length, 20);
+  assert.ok(namesOf("krl-R").includes("Kebayoran"));
+  assert.ok(namesOf("krl-R").includes("Cikoya"));
+  assert.equal(getStationLineCode(stById["11756936777"], "krl-R")?.code, "R03");
+  assert.equal(getStationLineCode(stById["g26-cky"], "krl-R")?.code, "R19");
+
+  assert.equal(lineById["krl-B"].stations.length, 27);
+  assert.ok(namesOf("krl-B").includes("Juanda"));
+  assert.ok(namesOf("krl-B").includes("Pondok Rajeg"));
+  assert.equal(getStationLineCode(stById["11564612311"], "krl-B")?.code, "B05");
+  assert.equal(getStationLineCode(stById["g26-pdr"], "krl-B")?.code, "b23");
+
+  assert.equal(lineById["krl-T"].stations.length, 11);
+  assert.ok(namesOf("krl-T").includes("Taman Kota"));
+  assert.equal(getStationLineCode(stById["11567672601"], "krl-T")?.code, "T04");
+
+  assert.equal(lineById["lrt-BK"].stations.length, 14);
+  assert.equal(lineById["lrt-CB"].stations.length, 12);
+  for (const name of ["Rasuna Said", "Kuningan", "Cawang"]) {
+    assert.ok(namesOf("lrt-BK").includes(name), `lrt-BK missing ${name}`);
+    assert.ok(namesOf("lrt-CB").includes(name), `lrt-CB missing ${name}`);
+  }
+
+  // Pastikan papan keberangkatan Gapeka & LRT tersedia untuk seluruh 8 stasiun tersebut
+  const gTxt = fs.readFileSync(new URL("../../js/gapeka.js", import.meta.url), "utf8");
+  const gapeka = JSON.parse(gTxt.slice(gTxt.indexOf("{"), gTxt.lastIndexOf("}") + 1));
+  for (const id of ["11756936777", "g26-cky", "11564612311", "g26-pdr", "11567672601"]) {
+    assert.ok(gapeka.stations[id]?.length > 0, `expected Gapeka board for ${id}`);
+  }
+  const ttTxt = fs.readFileSync(new URL("../../js/timetables.js", import.meta.url), "utf8");
+  const tt = JSON.parse(ttTxt.slice(ttTxt.indexOf("{"), ttTxt.lastIndexOf("}") + 1));
+  for (const id of ["11613170646", "11613170647", "11017228805"]) {
+    assert.equal(tt.synth.index[id]?.length, 4, `expected 4 LRT dirs for ${id}`);
   }
 });
