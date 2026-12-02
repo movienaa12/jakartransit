@@ -895,12 +895,22 @@ export default function App() {
               <StationDetailPanel
                 station={selectedStation}
                 lineById={lineById}
+                stationById={stationById}
                 onClose={() => {
                   setSelectedStationId(null);
                   mapApiRef.current?.clearHighlights();
                   setHash(`tab=${tab}`);
                 }}
                 onSelectLine={(id) => handleSelectLine(id, { keepOpen: true })}
+                onSelectStation={(id) => handleSelectStation(id)}
+                onPreviewTrip={(tripRoute) => {
+                  if (tripRoute) {
+                    mapApiRef.current?.highlightRoute(tripRoute);
+                  } else if (selectedStation) {
+                    mapApiRef.current?.clearHighlights();
+                    mapApiRef.current?.focusStation(selectedStation.id, { openPopup: false });
+                  }
+                }}
                 onSetOrigin={handleSetOrigin}
                 onSetDest={handleSetDest}
               />

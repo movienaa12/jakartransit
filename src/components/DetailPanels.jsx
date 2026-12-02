@@ -16,6 +16,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import {
   BSD_LINE_META,
+  getDepartureTripStops,
   getLineDisplayName,
   getLineRouteLabel,
   getLineSchedule,
@@ -667,16 +668,21 @@ export function LineDetailPanel({
 export function StationDetailPanel({
   station,
   lineById,
+  stationById = {},
   onClose,
   onSelectLine,
+  onSelectStation,
+  onPreviewTrip,
   onSetOrigin,
   onSetDest,
 }) {
   const [, setTick] = useState(0);
   const [showAllCodes, setShowAllCodes] = useState(false);
+  const [expandedRowKey, setExpandedRowKey] = useState(null);
 
   useEffect(() => {
     setShowAllCodes(false);
+    setExpandedRowKey(null);
     const id = setInterval(() => setTick((t) => t + 1), 30000);
     return () => clearInterval(id);
   }, [station.id]);
@@ -925,73 +931,213 @@ export function StationDetailPanel({
                 <Separator />
 
                 {/* Daftar keberangkatan berikutnya */}
-                <CardContent className="divide-y divide-border/60 px-4 py-1">
+                <CardContent className="divide-y divide-border/60 px-2 py-1">
                   {g.rows.map((r, ri) => {
                     const subParts = [];
                     if (g.lineName && g.lineName !== firstVia) subParts.push(g.lineName);
                     if (r.via && r.via !== firstVia) subParts.push(r.via);
                     const subText = subParts.join(" · ") || g.lineName;
+                    const rowKey = `${g.key}-${r.tid || r.depSec}-${ri}`;
+                    const isExpanded = expandedRowKey === rowKey;
+                    const trip = isExpanded
+                      ? getDepartureTripStops(station, r, g, { stationById, lineById })
+                      : null;
+
+                    const toggleTrip = () => {
+                      if (isExpanded) {
+                        setExpandedRowKey(null);
+                        onPreviewTrip?.(null);
+                      } else {
+                        const nextTrip = getDepartureTripStops(station, r, g, {
+                          stationById,
+                          lineById,
+                        });
+                        setExpandedRowKey(rowKey);
+                        onPreviewTrip?.(nextTrip?.route || null);
+                      }
+                    };
 
                     return (
-                      <div key={ri} className="flex items-center gap-3 py-3">
-                        <ModeRingBadge
-                          mode={g.mode}
-                          line={lineObj}
-                          lineId={g.lineId}
-                          size="md"
-                        />
+                      <div key={rowKey} className="py-1">
+                        <button
+                          type="button"
+                          aria-expanded={isExpanded}
+                          onClick={toggleTrip}
+                          className={`flex w-full cursor-pointer items-center gap-3 rounded-2xl px-2 py-2.5 text-left transition-colors ${
+                            isExpanded ? "bg-accent/45" : "hover:bg-muted/60"
+                          }`}
+                        >
+                          <ModeRingBadge
+                            mode={g.mode}
+                            line={lineObj}
+                            lineId={g.lineId}
+                            size="md"
+                          />
 
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                            <span className="truncate text-[13.5px] font-bold text-foreground">
-                              Ke {g.dest}
-                            </span>
-                            {r.tid && (
-                              <span className="rounded-md bg-muted px-1.5 py-0.5 text-[10.5px] font-semibold tabular-nums text-muted-foreground">
-                                {r.tid}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                              <span className="truncate text-[13.5px] font-bold text-foreground">
+                                Ke {g.dest}
                               </span>
-                            )}
-                            {r.racket && (
-                              <Badge
-                                variant="outline"
-                                title="Full Racket"
-                                className="h-4 px-1.5 text-[9.5px] font-bold"
-                              >
-                                R
-                              </Badge>
-                            )}
-                          </div>
-
-                          <div className="mt-0.5 flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
-                            <span
-                              className={`size-1.5 shrink-0 rounded-full ${vis.bgClass}`}
-                              aria-hidden="true"
-                            />
-                            <span className="truncate">{subText}</span>
-                          </div>
-
-                          {r.ket && (
-                            <p className="mt-1 break-words text-[10.5px] leading-snug text-muted-foreground">
-                              {r.ket}
-                            </p>
-                          )}
-                        </div>
-
-                        {/* Kolom ETA ala papan keberangkatan modern */}
-                        <div className="shrink-0 text-right tabular-nums">
-                          {r.isNow ? (
-                            <Badge className="h-6 rounded-full px-2.5 text-[11px] font-extrabold">
-                              Segera
-                            </Badge>
-                          ) : (
-                            <div className="text-base font-extrabold leading-none text-foreground">
-                              {r.mins <= 90 ? `${r.mins} mnt` : formatDotClock(r.time)}
+                              {r.tid && (
+                                <span className="rounded-md bg-muted px-1.5 py-0.5 text-[10.5px] font-semibold tabular-nums text-muted-foreground">
+                                  {r.tid}
+                                </span>
+                              )}
+                              {r.racket && (
+                                <Badge
+                                  variant="outline"
+                                  title="Full Racket"
+                                  className="h-4 px-1.5 text-[9.5px] font-bold"
+                                >
+                                  R
+                                </Badge>
+                              )}
                             </div>
-                          )}
-                          <div className="mt-1 text-[11px] font-semibold text-muted-foreground">
-                            {formatDotClock(r.time)}
+
+                            <div className="mt-0.5 flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
+                              <span
+                                className={`size-1.5 shrink-0 rounded-full ${vis.bgClass}`}
+                                aria-hidden="true"
+                              />
+                              <span className="truncate">{subText}</span>
+                            </div>
+
+                            {r.ket && (
+                              <p className="mt-1 break-words text-[10.5px] leading-snug text-muted-foreground">
+                                {r.ket}
+                              </p>
+                            )}
                           </div>
-                        </div>
+
+                          {/* Kolom ETA ala papan keberangkatan modern */}
+                          <div className="shrink-0 text-right tabular-nums">
+                            {r.isNow ? (
+                              <Badge className="h-6 rounded-full px-2.5 text-[11px] font-extrabold">
+                                Tiba
+                              </Badge>
+                            ) : (
+                              <div className="text-base font-extrabold leading-none text-foreground">
+                                {r.mins <= 90 ? `${r.mins} mnt` : formatDotClock(r.time)}
+                              </div>
+                            )}
+                            <div className="mt-1 flex items-center justify-end gap-1 text-[11px] font-semibold text-muted-foreground">
+                              <span>{formatDotClock(r.time)}</span>
+                              {isExpanded ? (
+                                <ChevronUp className="size-3 text-primary" aria-hidden="true" />
+                              ) : (
+                                <ChevronDown className="size-3" aria-hidden="true" />
+                              )}
+                            </div>
+                          </div>
+                        </button>
+
+                        {isExpanded && (
+                          <div className="mx-2 mt-1 mb-2 rounded-2xl border border-border/70 bg-muted/30 px-3 py-2.5">
+                            {trip && trip.stops.length >= 2 ? (
+                              <>
+                                <div className="mb-2 flex items-center justify-between gap-2 text-[10.5px] font-bold tracking-wide text-muted-foreground uppercase">
+                                  <span>
+                                    Rute hingga {trip.stops[trip.stops.length - 1].station.name}
+                                  </span>
+                                  <span className="tabular-nums">
+                                    {trip.stops.length - 1} perhentian lagi
+                                  </span>
+                                </div>
+                                <ol className="space-y-0.5">
+                                  {trip.stops.map((stop, si) => {
+                                    const isFirst = si === 0;
+                                    const isLast = si === trip.stops.length - 1;
+                                    const sc = getStationLineCode(stop.station, g.lineId);
+                                    return (
+                                      <li key={`${stop.station.id}-${si}`} className="relative">
+                                        <button
+                                          type="button"
+                                          disabled={isFirst || !onSelectStation}
+                                          onClick={() =>
+                                            !isFirst && onSelectStation?.(stop.station.id)
+                                          }
+                                          className={`flex min-h-9 w-full items-center gap-2.5 rounded-xl px-1.5 py-1 text-left text-xs transition-colors ${
+                                            isFirst
+                                              ? "cursor-default font-bold text-foreground"
+                                              : "cursor-pointer hover:bg-card/80"
+                                          }`}
+                                        >
+                                          <span className="relative flex w-7 shrink-0 items-center justify-center self-stretch">
+                                            {!isFirst && (
+                                              <span
+                                                aria-hidden="true"
+                                                className={`absolute top-0 bottom-1/2 w-[2.5px] rounded-full opacity-70 ${vis.bgClass}`}
+                                              />
+                                            )}
+                                            {!isLast && (
+                                              <span
+                                                aria-hidden="true"
+                                                className={`absolute top-1/2 bottom-0 w-[2.5px] rounded-full opacity-70 ${vis.bgClass}`}
+                                              />
+                                            )}
+                                            {sc ? (
+                                              <ModeRingBadge
+                                                mode={g.mode}
+                                                line={lineObj}
+                                                lineId={g.lineId}
+                                                stationPrefix={sc.prefix}
+                                                stationNumber={sc.number}
+                                                size="xs"
+                                                className="relative z-10"
+                                              />
+                                            ) : (
+                                              <span
+                                                aria-hidden="true"
+                                                className={`relative z-10 size-2.5 rounded-full border-2 bg-card ${vis.borderClass}`}
+                                              />
+                                            )}
+                                          </span>
+
+                                          <span className="min-w-0 flex-1">
+                                            <span
+                                              className={`block truncate ${
+                                                isFirst || isLast
+                                                  ? "font-bold text-foreground"
+                                                  : "font-medium text-foreground"
+                                              }`}
+                                            >
+                                              {stop.station.name}
+                                            </span>
+                                          </span>
+
+                                          {isLast && (
+                                            <Badge
+                                              variant="secondary"
+                                              className="h-4 shrink-0 px-1.5 text-[9.5px] font-bold text-muted-foreground"
+                                            >
+                                              Akhir
+                                            </Badge>
+                                          )}
+
+                                          <span
+                                            className={`shrink-0 text-[11.5px] tabular-nums ${
+                                              isFirst || isLast
+                                                ? "font-extrabold text-foreground"
+                                                : "font-semibold text-muted-foreground"
+                                            }`}
+                                          >
+                                            {stop.exact ? "" : "~"}
+                                            {formatDotClock(stop.time)}
+                                          </span>
+                                        </button>
+                                      </li>
+                                    );
+                                  })}
+                                </ol>
+                              </>
+                            ) : (
+                              <p className="text-[11px] text-muted-foreground">
+                                Rincian jam per stasiun belum tersedia untuk perjalanan ini.
+                              </p>
+                            )}
+                          </div>
+                        )}
                       </div>
                     );
                   })}

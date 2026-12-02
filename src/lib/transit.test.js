@@ -8,6 +8,7 @@ import {
   findNearestStation,
   findRoute,
   findRouteOptions,
+  getDepartureTripStops,
   getLineDisplayName,
   getLineVisual,
   getMapTopologyMeta,
@@ -949,5 +950,52 @@ test("all rail lines include previously missing stations (Kebayoran, Cikoya, Jua
   const tt = JSON.parse(ttTxt.slice(ttTxt.indexOf("{"), ttTxt.lastIndexOf("}") + 1));
   for (const id of ["11613170646", "11613170647", "11017228805"]) {
     assert.equal(tt.synth.index[id]?.length, 4, `expected 4 LRT dirs for ${id}`);
+  }
+});
+
+test("getDepartureTripStops returns stop-by-stop times and route to terminus for KRL and LRT", () => {
+  const loadWin = (rel, marker) => {
+    const txt = fs.readFileSync(new URL(rel, import.meta.url), "utf8");
+    const i = txt.lastIndexOf(marker);
+    const b = txt.indexOf("{", i);
+    return JSON.parse(txt.slice(b, txt.lastIndexOf("}") + 1));
+  };
+  const stById = Object.fromEntries(data.stations.map((s) => [s.id, s]));
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    TRANSIT_GAPEKA: loadWin("../../js/gapeka.js", "window.TRANSIT_GAPEKA"),
+    TRANSIT_RELASI: loadWin("../../js/relasi.js", "window.TRANSIT_RELASI"),
+    TRANSIT_TIMETABLES: loadWin("../../js/timetables.js", "window.TRANSIT_TIMETABLES"),
+  };
+  try {
+    // 1. KRL Gapeka: Sudirman 21:47 KA 5162 ke Bekasi
+    const sudirman = data.stations.find((s) => s.mode === "krl" && s.name === "Sudirman");
+    const board = getStationBoard(sudirman, lineById, { sec: 21 * 3600 + 47 * 60, dow: 2, d: 2, m: 12, y: 2026 });
+    const bekasiGrp = board.items.find((g) => g.dest === "Bekasi");
+    assert.ok(bekasiGrp && bekasiGrp.rows.length > 0);
+    const firstRow = bekasiGrp.rows[0];
+    assert.equal(firstRow.isNow, true);
+
+    const trip = getDepartureTripStops(sudirman, firstRow, bekasiGrp, { stationById: stById, lineById });
+    assert.ok(trip && trip.stops.length >= 9);
+    assert.equal(trip.stops[0].station.name, "Sudirman");
+    assert.equal(trip.stops[1].station.name, "Manggarai");
+    assert.equal(trip.stops.at(-1).station.name, "Bekasi");
+    assert.ok(trip.route && trip.route.legs[0].stops.length === trip.stops.length);
+    for (let i = 1; i < trip.stops.length; i++) {
+      assert.ok(trip.stops[i].sec > trip.stops[i - 1].sec, `stop times must increase at ${i}`);
+    }
+
+    // 2. LRT Jabodebek: Cawang (BK08/CB08) ke Dukuh Atas BNI
+    const cawangLrt = stById["11017228805"];
+    const lrtBoard = getStationBoard(cawangLrt, lineById, { sec: 6 * 3600, dow: 2, d: 2, m: 12, y: 2026 });
+    const daGrp = lrtBoard.items.find((g) => g.dest.includes("Dukuh Atas"));
+    assert.ok(daGrp && daGrp.rows.length > 0);
+    const lrtTrip = getDepartureTripStops(cawangLrt, daGrp.rows[0], daGrp, { stationById: stById, lineById });
+    assert.ok(lrtTrip && lrtTrip.stops.length === 8);
+    assert.equal(lrtTrip.stops[0].station.name, "Cawang");
+    assert.equal(lrtTrip.stops.at(-1).station.name, "Dukuh Atas Bank Syariah Indonesia");
+  } finally {
+    globalThis.window = prevWindow;
   }
 });
