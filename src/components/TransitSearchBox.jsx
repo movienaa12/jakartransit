@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ModeRingBadge, StationExtraCodePills, StationRingCluster } from "@/components/DetailPanels.jsx";
+import { ModeIcon, ModeRingBadge, StationExtraCodePills, StationRingCluster } from "@/components/DetailPanels.jsx";
 import { MODE_META, runSearch } from "@/lib/transit.js";
 
 export default function TransitSearchBox({
@@ -189,14 +188,14 @@ export default function TransitSearchBox({
                       />
                     )}
                     <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-1.5">
-                        <span
-                          className={`truncate font-bold ${
-                            isInactive ? "text-muted-foreground" : "text-foreground"
-                          }`}
-                        >
-                          {item.name}
-                        </span>
+                      <span
+                        className={`block line-clamp-2 text-[12.5px] leading-snug font-bold break-words ${
+                          isInactive ? "text-muted-foreground" : "text-foreground"
+                        }`}
+                      >
+                        {item.name}
+                      </span>
+                      <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
                         {item.type === "station" && item.codes?.length > 1 && (
                           <StationExtraCodePills
                             codes={item.codes.slice(1)}
@@ -204,17 +203,22 @@ export default function TransitSearchBox({
                             className="shrink-0"
                           />
                         )}
-                      </span>
-                      <span className="block truncate text-[11px] text-muted-foreground">
-                        {item.sub}
+                        <span className="min-w-0 truncate">
+                          {isInactive ? "Belum aktif" : item.sub}
+                        </span>
                       </span>
                     </span>
-                    <Badge
-                      variant="secondary"
-                      className="h-5 shrink-0 px-2 text-[10px] font-bold text-muted-foreground"
+                    <span
+                      title={isInactive ? `${meta.label} · Belum aktif` : meta.label}
+                      className={`flex size-7 shrink-0 items-center justify-center rounded-lg ${
+                        isInactive
+                          ? "bg-muted/60 text-muted-foreground/70"
+                          : "bg-muted/80 text-muted-foreground"
+                      }`}
                     >
-                      {isInactive ? "Belum aktif" : meta.short}
-                    </Badge>
+                      <ModeIcon mode={item.mode} className="size-3.5" />
+                      <span className="sr-only">{meta.label}</span>
+                    </span>
                   </button>
                 </li>
               );
