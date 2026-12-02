@@ -1127,7 +1127,7 @@ const LINE_TOPOLOGY_PATCH = {
     skip: [],
   },
   "bsd-GS": {
-    add: [["bsd-7873055796", "bsd-7873055804"]],
+    add: [["bsd-7873055803", "bsd-7873055804"]],
     skip: [],
   },
   "bsd-BA": {
@@ -1135,7 +1135,7 @@ const LINE_TOPOLOGY_PATCH = {
     skip: [],
   },
   "bsd-TB": {
-    add: [["bsd-7324388979", "bsd-9043791389"]],
+    add: [["bsd-9043791389", "bsd-6745436919"]],
     skip: [],
   },
 };

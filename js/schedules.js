@@ -206,7 +206,7 @@ window.TRANSIT_SCHEDULES = {
     "dirs": [
      {
       "from": "Greenwich Park Office",
-      "to": "Sektor 1.3 (Griya Loka)",
+      "to": "Sektor 1.3 (Griya Loka 1)",
       "first": "06:00",
       "last": "19:05",
       "hw": "±90 mnt",
@@ -230,7 +230,7 @@ window.TRANSIT_SCHEDULES = {
       ]
      },
      {
-      "from": "Sektor 1.3 (Griya Loka)",
+      "from": "Sektor 1.3 (Griya Loka 1)",
       "to": "Greenwich Park Office",
       "first": "07:05",
       "last": "19:30",

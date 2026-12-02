@@ -142,58 +142,35 @@ TRIAL_EASTVARA_CORRIDORS = [
 if INCLUDE_EASTVARA_TRIAL:
     CORRIDORS = CORRIDORS + TRIAL_EASTVARA_CORRIDORS
 
-# Penyatuan hanya untuk halte bernomor berpasangan yang tidak dibedakan arahnya pada peta
-# koridor resmi. Halte sisi berlawanan pada koridor Intermoda <-> Eastvara (Simplicity 1/2,
-# ICE 1/5, The Mozia 1/2, Grand Lucky 1/2) maupun halte bernama berbeda (Edutown vs Central
-# Business District, Astra vs BCA, De Maja vs De Brassia) tetap dipisah sesuai peta resmi BSD Link.
+# Penamaan 1-ke-1 agar setiap titik halte OSM (termasuk pasangan sisi berlawanan seperti
+# Simplicity 1/2, AEON 1/2, Q-Big 1/2/3, Digital Hub 1/2, GOP 1/2, ICE 1/2/5/6, Eka Hospital 1/2)
+# tampil tepat di atas ikon halte OpenStreetMap tanpa ada titik yang hilang karena digabung.
 CANONICAL_NAME = {
     "Terminal Shuttle Bus Trans BSD": "Terminal Intermoda BSD",
-    "Griyaloka 1": "Sektor 1.3 (Griya Loka)",
-    "Griyaloka 2": "Sektor 1.3 (Griya Loka)",
-    "Simplicity 1": "Simplicity",
-    "Simplicity 2": "Simplicity",
-    "ICE 1": "ICE BSD",
-    "ICE 5": "ICE BSD",
-    "The Mozia 1": "The Mozia",
-    "The Mozia 2": "The Mozia",
-    "Grand Lucky 1": "Grand Lucky",
-    "Grand Lucky 2": "Grand Lucky",
-    "De Heliconia 1": "De Heliconia",
-    "De Heliconia 2": "De Heliconia",
+    "Griyaloka 1": "Sektor 1.3 (Griya Loka 1)",
+    "Griyaloka 2": "Sektor 1.3 (Griya Loka 2)",
     "De Naara": "De Nara",
-    "De Park 1": "De Park",
-    "De Park 2": "De Park",
-    "Jadeite 1": "Jadeite",
-    "Jadeite 2": "Jadeite",
-    "Greenwich 1": "Greenwich Park",
-    "Greenwich 2": "Greenwich Park",
-    "Q-Big 1": "Q-Big",
-    "Q-Big 2": "Q-Big",
-    "Q-Big 3": "Q-Big",
-    "Casa de Parco 1": "Casa De Parco",
-    "Casa de Parco 2": "Casa De Parco",
-    "Digital Hub 1": "Digital Hub",
-    "Digital Hub 2": "Digital Hub",
-    "GOP 1": "Green Office Park (GOP)",
-    "GOP 2": "Green Office Park (GOP)",
+    "Casa de Parco 1": "Casa De Parco 1",
+    "Casa de Parco 2": "Casa De Parco 2",
+    "GOP 1": "GOP 1 (Green Office Park)",
+    "GOP 2": "GOP 2 (Green Office Park)",
     "Nava Park": "Navapark 1",
     "Nava Park 2": "Navapark 2",
-    "SWA 1": "SWA 2",
-    "SWA 2": "SWA 2",
-    "Santa Ursula": "St. Ursula",
-    "Santa Ursula 2": "St. Ursula",
-    "Studento 1": "Studento",
-    "Studento 2": "Studento",
-    "Foresta 1": "Foresta 1",
-    "Foresta 2": "Foresta 2",
+    "Santa Ursula": "St. Ursula 1",
+    "Santa Ursula 2": "St. Ursula 2",
     "Puspitaloka": "Puspita Loka",
     "Auto Part": "Autopart",
     "Chadna": "The Avani (Chadna)",
     "The Icon Business Park": "Icon Business Park",
     "Pasar Modern": "Pasar Modern Timur",
-    "Extreme Park": "Extreme Park",
-    "AEON": "AEON Mall BSD",
-    "AEON 2": "AEON Mall BSD",
+    "AEON": "AEON Mall 1",
+    "AEON 2": "AEON Mall 2",
+}
+
+# Pembedaan dua node OSM bernama sama ("Eka Hospital") yang berjarak ~295 m pada dua arah berbeda
+OSM_ID_NAME_OVERRIDE = {
+    6387919510: "Eka Hospital 1",
+    595303089: "Eka Hospital 2",
 }
 
 EXCLUDE_STOP_NAMES = {
@@ -317,17 +294,22 @@ def slice_between(chains, p1, p2):
 
 def build_breeze_aeon_ice(canonical_stops, nodes, ways, rels, west_graph=None):
     """Susun koridor R7 The Breeze – AEON Mall BSD – ICE BSD sepenuhnya mengikuti jalan OSM
-    asli di bsdlink_osm.json + bsdlink_west_osm.json (termasuk lajur barat Jl. depan AEON Mall BSD,
-    tanpa garis potong lurus melintasi area parkir)."""
+    asli di bsdlink_osm.json + bsdlink_west_osm.json (termasuk dua arah Jl. depan AEON Mall 1 & 2
+    serta lingkar penuh ICE 1/6/2/5)."""
     by_name = {s["name"]: s for s in canonical_stops.values()}
     stop_names = [
         "The Breeze",
         "CBD Timur 1",
-        "AEON Mall BSD",
+        "AEON Mall 1",
+        "AEON Mall 2",
         "Central Business District",
         "Edutown",
-        "ICE BSD",
-        "Green Office Park (GOP)",
+        "ICE 1",
+        "ICE 6",
+        "ICE 2",
+        "ICE Business Park",
+        "ICE 5",
+        "GOP 1 (Green Office Park)",
         "SML Plaza",
         "Navapark 1",
         "Green Cove",
@@ -342,42 +324,43 @@ def build_breeze_aeon_ice(canonical_stops, nodes, ways, rels, west_graph=None):
     if 13154332 in rels and 13154333 in rels and 13154340 in rels and 13154341 in rels:
         ch_as_out = chain_relation_ways(rels[13154332], nodes, ways)
         ch_as_in = chain_relation_ways(rels[13154333], nodes, ways)
-        ch_vp_out = chain_relation_ways(rels[13154340], nodes, ways)
-        ch_vp_in = chain_relation_ways(rels[13154341], nodes, ways)
 
-        # 1. Arah timur: ICE BSD -> Central Business District -> Edutown -> GOP -> SML Plaza -> The Breeze -> Navapark 1 -> Green Cove (100% jalan OSM)
-        ice_to_edu = slice_between(ch_vp_in, pt("ICE BSD"), pt("Central Business District"))
-        edu_to_gc = slice_between(ch_as_out, pt("Edutown"), pt("Green Cove"))
-        if edu_to_gc:
-            paths.append(edu_to_gc)
-        if ice_to_edu:
-            paths.append(ice_to_edu)
+        # 1. Arah timur: GOP 1 -> SML Plaza -> The Breeze -> Navapark 1 -> Green Cove (100% jalan OSM)
+        gop_to_gc = slice_between(ch_as_out, pt("GOP 1 (Green Office Park)"), pt("Green Cove"))
+        if gop_to_gc:
+            paths.append(gop_to_gc)
 
         # 2. Arah barat: Green Cove -> The Breeze -> CBD Timur 1 (100% jalan OSM)
         gc_to_cbd_timur = slice_between(ch_as_in, pt("Green Cove"), pt("CBD Timur 1"))
         if gc_to_cbd_timur:
             paths.append(gc_to_cbd_timur)
 
-        # 3. CBD Timur 1 -> Jl. depan AEON Mall BSD -> Jl. BSD Raya Utama -> Edutown -> ICE BSD (100% jalan OSM)
+        # 3. CBD Timur 1 -> AEON Mall 1 -> putar balik -> AEON Mall 2 -> Jl. BSD Grand Blvd -> lingkar ICE 1/6/2/BP/5 -> GOP 1 (100% jalan OSM)
         if west_graph is not None:
             wnodes, adj, active_blvd = west_graph
-            aeon_road = _route_osm_waypoints(
+            aeon_ice_loop = _route_osm_waypoints(
                 wnodes,
                 adj,
                 active_blvd,
                 [
                     pt("CBD Timur 1"),
-                    (-6.30305, 106.64580),  # masuk ruas barat depan AEON Mall
-                    (-6.30327, 106.64344),  # halte AEON Mall BSD
-                    (-6.30353, 106.64206),  # simpang Jl. BSD Raya Utama
-                    pt("Edutown"),
+                    (-6.30305, 106.64580),  # masuk lajur barat depan AEON Mall 1
+                    pt("AEON Mall 1"),
+                    (-6.30353, 106.64206),  # putar balik ujung barat depan AEON
+                    pt("AEON Mall 2"),
+                    (-6.30140, 106.64448),  # keluar utara ke Jl. BSD Grand Boulevard
+                    (-6.29884, 106.64084),  # simpang Jl. BSD Raya Utama menuju ICE
+                    pt("ICE 1"),
+                    pt("ICE 6"),
+                    pt("ICE 2"),
+                    pt("ICE Business Park"),
+                    (-6.30570, 106.63370),  # putar balik ujung selatan ICE Business Park
+                    pt("ICE 5"),
+                    pt("GOP 1 (Green Office Park)"),
                 ],
             )
-            if len(aeon_road) >= 2:
-                paths.append(aeon_road)
-        edu_to_ice = slice_between(ch_vp_out, pt("Edutown"), pt("ICE BSD"))
-        if edu_to_ice:
-            paths.append(edu_to_ice)
+            if len(aeon_ice_loop) >= 2:
+                paths.append(aeon_ice_loop)
     else:
         paths.append([pt(n) for n in stop_names if n in by_name] + [pt("The Breeze")])
 
@@ -386,32 +369,40 @@ def build_breeze_aeon_ice(canonical_stops, nodes, ways, rels, west_graph=None):
 
 def build_intermoda_the_breeze(canonical_stops, nodes, ways, rels, west_graph=None):
     """Susun koridor R8 Intermoda – The Breeze – Intermoda (Kuning) sepenuhnya mengikuti
-    jalan OSM asli di bsdlink_osm.json + bsdlink_west_osm.json (Intermoda -> Edutown -> ICE ->
-    Q-Big -> BCA -> FBL -> GOP -> The Breeze -> Casa De Parco -> Digital Hub -> CBD Timur 1 ->
-    Jl. depan AEON Mall BSD -> Jl. BSD Raya Utama -> Intermoda)."""
+    jalan OSM asli di bsdlink_osm.json + bsdlink_west_osm.json (termasuk lingkar ICE 1/6/2/5
+    dan ruas barat depan AEON Mall 1)."""
     by_name = {s["name"]: s for s in canonical_stops.values()}
     stop_names = [
         "Terminal Intermoda BSD",
-        "Simplicity",
+        "Simplicity 2",
         "Edutown",
-        "ICE BSD",
+        "ICE 1",
+        "ICE 6",
+        "ICE 2",
+        "ICE Business Park",
+        "ICE 5",
         "Froggy",
         "Gramedia",
         "Astra",
         "Courts",
-        "Q-Big",
+        "Q-Big 1",
+        "Q-Big 2",
         "Lulu",
+        "Q-Big 3",
         "BCA",
         "FBL 2",
         "FBL 1",
-        "Green Office Park (GOP)",
+        "GOP 1 (Green Office Park)",
         "SML Plaza",
         "The Breeze",
-        "Casa De Parco",
-        "Digital Hub",
+        "Casa De Parco 2",
+        "Digital Hub 1",
+        "Casa De Parco 1",
         "CBD Timur 1",
-        "AEON Mall BSD",
+        "AEON Mall 1",
+        "AEON Mall 2",
         "Central Business District",
+        "Simplicity 1",
     ]
     ordered_ids = [by_name[n]["id"] for n in stop_names if n in by_name]
 
@@ -427,28 +418,46 @@ def build_intermoda_the_breeze(canonical_stops, nodes, ways, rels, west_graph=No
         ch_d2 = chain_relation_ways(rels[13154336], nodes, ways)
         ch_as_out = chain_relation_ways(rels[13154332], nodes, ways)
         ch_as_in = chain_relation_ways(rels[13154333], nodes, ways)
-        ch_vp_out = chain_relation_ways(rels[13154340], nodes, ways)
 
         raw_segs = [
             slice_between(ch_d1_out, pt("Terminal Intermoda BSD"), pt("Lulu")),
-            slice_between(ch_vp_out, pt("Edutown"), pt("ICE BSD")),
-            slice_between(ch_d2, pt("Q-Big"), pt("Central Business District")),
+            slice_between(ch_d2, pt("Q-Big 2"), pt("Central Business District")),
             slice_between(ch_as_out, pt("Edutown"), pt("The Breeze")),
-            slice_between(ch_d1_in, pt("The Breeze"), pt("Digital Hub")),
+            slice_between(ch_d1_in, pt("The Breeze"), pt("Digital Hub 1")),
             slice_between(ch_as_in, pt("The Breeze"), pt("CBD Timur 1")),
         ]
         if west_graph is not None:
             wnodes, adj, active_blvd = west_graph
+            ice_detour = _route_osm_waypoints(
+                wnodes,
+                adj,
+                active_blvd,
+                [
+                    pt("Edutown"),
+                    pt("ICE 1"),
+                    pt("ICE 6"),
+                    pt("ICE 2"),
+                    pt("ICE Business Park"),
+                    (-6.30570, 106.63370),
+                    pt("ICE 5"),
+                    pt("Froggy"),
+                ],
+            )
+            if len(ice_detour) >= 2:
+                raw_segs.append(ice_detour)
             aeon_to_south = _route_osm_waypoints(
                 wnodes,
                 adj,
                 active_blvd,
                 [
                     pt("CBD Timur 1"),
-                    (-6.30305, 106.64580),  # masuk ruas barat depan AEON Mall
-                    (-6.30327, 106.64344),  # halte AEON Mall BSD
-                    (-6.30353, 106.64206),  # simpang Jl. BSD Raya Utama
-                    (-6.30457, 106.64167),  # lanjut selatan Jl. BSD Raya Utama
+                    (-6.30305, 106.64580),
+                    pt("AEON Mall 1"),
+                    (-6.30353, 106.64206),  # putar balik ujung barat depan AEON
+                    pt("AEON Mall 2"),
+                    (-6.30140, 106.64448),  # keluar utara ke Jl. BSD Grand Boulevard
+                    pt("Central Business District"),
+                    (-6.30457, 106.64167),
                 ],
             )
             if len(aeon_to_south) >= 2:
@@ -819,21 +828,20 @@ def main():
 
     grouped = {}  # canonical_name -> list of OSM node dicts
     for n in raw_stops:
-        cname = CANONICAL_NAME.get(n["tags"]["name"], n["tags"]["name"])
+        cname = OSM_ID_NAME_OVERRIDE.get(n["id"]) or CANONICAL_NAME.get(n["tags"]["name"], n["tags"]["name"])
         grouped.setdefault(cname, []).append(n)
 
     canonical_stops = {}
     for cname, members in grouped.items():
-        # Pilih ID terkecil yang stabil; khusus AEON Mall BSD pakai titik shelter depan mal (lajur arah barat)
+        # Pilih ID terkecil yang stabil & pakai koordinat titik halte OSM asli 1-ke-1
         members.sort(key=lambda x: x["id"])
         primary = members[0]
-        coord_node = next((m for m in members if m["tags"].get("name") == "AEON"), primary) if cname == "AEON Mall BSD" else primary
         sid = f"bsd-{primary['id']}"
         canonical_stops[sid] = {
             "id": sid,
             "name": cname,
-            "lat": round(coord_node["lat"], 6),
-            "lng": round(coord_node["lon"], 6),
+            "lat": round(primary["lat"], 6),
+            "lng": round(primary["lon"], 6),
             "mode": "bsd",
             "modes": ["bsd"],
             "lines": [],
@@ -910,6 +918,11 @@ def main():
                 gpo = next((s for s in all_canon_list if s["name"] == "Greenwich Park Office"), None)
                 if gpo and all(s["id"] != gpo["id"] for _, _, s in hits):
                     hits.insert(0, (0.0, 0.0, gpo))
+                # Pastikan De Park 1 (21.2 m di seberang De Park 2) juga tercakup pada koridor Greenwich - Sektor 1.3
+                dp1 = next((s for s in all_canon_list if s["name"] == "De Park 1"), None)
+                if dp1 and all(s["id"] != dp1["id"] for _, _, s in hits):
+                    dp2_idx = next((i for i, (_, _, s) in enumerate(hits) if s["name"] == "De Park 2"), len(hits))
+                    hits.insert(dp2_idx, (hits[dp2_idx - 1][0] if dp2_idx > 0 else 0.0, 21.2, dp1))
             if not ordered_ids:
                 for _, _, st in hits:
                     if st["id"] not in seen_on_line:

@@ -802,9 +802,9 @@ test("BSD Link corridors from OSM connect to Stasiun Cisauk via Intermoda walkin
     )
   );
 
-  // Perencana rute lintas moda: Tanah Abang (KRL) -> Q-Big (BSD Link) transit jalan kaki di Cisauk <-> Intermoda
+  // Perencana rute lintas moda: Tanah Abang (KRL) -> Q-Big 1 (BSD Link) transit jalan kaki di Cisauk <-> Intermoda
   const thb = byName("Tanah Abang");
-  const qbig = data.stations.find((s) => s.mode === "bsd" && s.name === "Q-Big");
+  const qbig = data.stations.find((s) => s.mode === "bsd" && s.name === "Q-Big 1");
   assert.ok(thb && qbig);
   const route = findRoute(data, thb.id, qbig.id);
   assert.ok(route);
@@ -817,16 +817,21 @@ test("BSD Link corridors from OSM connect to Stasiun Cisauk via Intermoda walkin
   );
   assert.ok(route.legs.some((l) => l.type === "ride" && l.line.mode === "bsd"));
 
-  // Loop bsd-D1: Digital Hub -> Terminal Intermoda BSD langsung lewat loop (tanpa memutar jauh)
-  const digitalHub = data.stations.find((s) => s.mode === "bsd" && s.name === "Digital Hub");
+  // Loop bsd-D1: Digital Hub 1 -> Terminal Intermoda BSD langsung lewat loop (tanpa memutar jauh)
+  const digitalHub = data.stations.find((s) => s.mode === "bsd" && s.name === "Digital Hub 1");
   const intermoda = data.stations.find((s) => s.mode === "bsd" && s.name === "Terminal Intermoda BSD");
   const loopRoute = findRoute(data, digitalHub.id, intermoda.id);
   assert.ok(loopRoute && loopRoute.transfers === 0);
-  assert.ok(loopRoute.totalStops <= 5, `expected short loop return, got ${loopRoute.totalStops} stops`);
+  assert.ok(loopRoute.totalStops <= 6, `expected short loop return, got ${loopRoute.totalStops} stops`);
 
-  // Koridor bsd-BA & bsd-TB melayani AEON Mall BSD & terhubung langsung dari Tanah Abang via Cisauk -> Intermoda
-  const aeon = data.stations.find((s) => s.mode === "bsd" && s.name === "AEON Mall BSD");
+  // Koridor bsd-BA & bsd-TB melayani AEON Mall 1 & 2, serta seluruh halte sisi berlawanan OSM cocok 1-ke-1
+  const aeon = data.stations.find((s) => s.mode === "bsd" && s.name === "AEON Mall 1");
+  const aeon2 = data.stations.find((s) => s.mode === "bsd" && s.name === "AEON Mall 2");
   assert.ok(aeon && aeon.lines.includes("bsd-BA") && aeon.lines.includes("bsd-TB"));
+  assert.ok(aeon2 && aeon2.lines.includes("bsd-BA") && aeon2.lines.includes("bsd-TB"));
+  for (const nm of ["Eka Hospital 1", "Eka Hospital 2", "Simplicity 1", "Simplicity 2", "ICE 1", "ICE 2", "ICE 5", "ICE 6", "De Park 1", "De Park 2"]) {
+    assert.ok(data.stations.some((s) => s.mode === "bsd" && s.name === nm), `missing 1-to-1 OSM stop ${nm}`);
+  }
   const thbToAeon = findRoute(data, thb.id, aeon.id);
   assert.ok(thbToAeon && thbToAeon.transfers === 1);
   assert.ok(thbToAeon.legs.some((l) => l.type === "ride" && l.line.id === "bsd-TB"));
