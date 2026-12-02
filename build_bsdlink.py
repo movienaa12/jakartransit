@@ -37,58 +37,48 @@ def hhmm_to_sec(s: str) -> int:
 # Rute uji coba Intermoda <-> Eastvara (mulai 1 Okt 2026) disembunyikan sampai jadwal resmi terbit.
 INCLUDE_EASTVARA_TRIAL = False
 
-# Definisi 6 koridor resmi BSD Link yang aktif ditampilkan.
-# Setiap koridor menggabungkan relasi arah pergi + pulang dari OSM.
+# Definisi 7 koridor resmi BSD Link yang aktif ditampilkan.
+# Setiap koridor menggunakan geometri jalan asli OpenStreetMap (ODbL).
 CORRIDORS = [
-    {
-        "id": "bsd-D1",
-        "ref": "D1",
-        "displayName": "Intermoda – De Park 1",
-        "from": "Terminal Intermoda BSD",
-        "to": "De Park / The Breeze",
-        "relIds": [13154339, 13154338],
-        "loop": True,
-        "hours": "05:30 – 21:10 WIB",
-    },
-    {
-        "id": "bsd-D2",
-        "ref": "D2",
-        "displayName": "De Park 2 – Intermoda",
-        "from": "De Park (De Frangipani)",
-        "to": "Terminal Intermoda BSD",
-        "relIds": [13154336],
-        "loop": False,
-        "hours": "05:30 – 21:13 WIB",
-    },
-    {
-        "id": "bsd-VP",
-        "ref": "VP",
-        "displayName": "Intermoda – Vanya Park",
-        "from": "Terminal Intermoda BSD",
-        "to": "Vanya Park",
-        "relIds": [13154340, 13154341],
-        "loop": False,
-        "hours": "05:15 – 21:29 WIB",
-    },
     {
         "id": "bsd-AS",
         "ref": "AS",
-        "displayName": "The Avani – Sektor 1.3",
-        "from": "The Avani (Chadna)",
-        "to": "Sektor 1.3 (Griyaloka)",
+        "displayName": "Intermoda – Sektor 1.3",
+        "from": "Terminal Intermoda BSD",
+        "to": "Sektor 1.3 (Griya Loka)",
         "relIds": [13154332, 13154333],
         "loop": False,
-        "hours": "05:00 – 20:25 WIB",
+        "hours": "06:00 – 20:35 WIB",
     },
     {
         "id": "bsd-GS",
         "ref": "GS",
         "displayName": "Greenwich Park – Sektor 1.3",
         "from": "Greenwich Park Office",
-        "to": "Sektor 1.3 (Griyaloka)",
+        "to": "Sektor 1.3 (Griya Loka)",
         "relIds": [13154330, 13154331],
         "loop": True,
-        "hours": "05:00 – 20:29 WIB",
+        "hours": "06:00 – 20:13 WIB",
+    },
+    {
+        "id": "bsd-D1",
+        "ref": "D1",
+        "displayName": "Intermoda – De Park (Rute 1)",
+        "from": "Terminal Intermoda BSD",
+        "to": "De Park / The Breeze",
+        "relIds": [13154339, 13154338],
+        "loop": True,
+        "hours": "06:00 – 20:35 WIB",
+    },
+    {
+        "id": "bsd-D2",
+        "ref": "D2",
+        "displayName": "Intermoda – De Park (Rute 2)",
+        "from": "De Park (De Frangipani)",
+        "to": "Terminal Intermoda BSD",
+        "relIds": [13154336],
+        "loop": False,
+        "hours": "06:00 – 20:13 WIB",
     },
     {
         "id": "bsd-BA",
@@ -99,7 +89,28 @@ CORRIDORS = [
         "relIds": [],
         "customRoute": "breeze-aeon-ice",
         "loop": True,
-        "hours": "10:00 – 20:00 WIB",
+        "hours": "09:00 – 20:15 WIB",
+    },
+    {
+        "id": "bsd-TB",
+        "ref": "TB",
+        "displayName": "Intermoda – The Breeze",
+        "from": "Terminal Intermoda BSD",
+        "to": "The Breeze / AEON Mall BSD",
+        "relIds": [],
+        "customRoute": "intermoda-the-breeze",
+        "loop": True,
+        "hours": "07:00 – 20:42 WIB",
+    },
+    {
+        "id": "bsd-VP",
+        "ref": "VP",
+        "displayName": "Intermoda – Vanya Park",
+        "from": "Terminal Intermoda BSD",
+        "to": "Vanya Park",
+        "relIds": [13154340, 13154341],
+        "loop": False,
+        "hours": "06:00 – 19:25 WIB",
     },
 ]
 
@@ -137,8 +148,8 @@ if INCLUDE_EASTVARA_TRIAL:
 # Business District, Astra vs BCA, De Maja vs De Brassia) tetap dipisah sesuai peta resmi BSD Link.
 CANONICAL_NAME = {
     "Terminal Shuttle Bus Trans BSD": "Terminal Intermoda BSD",
-    "Griyaloka 1": "Sektor 1.3 (Griyaloka)",
-    "Griyaloka 2": "Sektor 1.3 (Griyaloka)",
+    "Griyaloka 1": "Sektor 1.3 (Griya Loka)",
+    "Griyaloka 2": "Sektor 1.3 (Griya Loka)",
     "Simplicity 1": "Simplicity",
     "Simplicity 2": "Simplicity",
     "ICE 1": "ICE BSD",
@@ -149,6 +160,7 @@ CANONICAL_NAME = {
     "Grand Lucky 2": "Grand Lucky",
     "De Heliconia 1": "De Heliconia",
     "De Heliconia 2": "De Heliconia",
+    "De Naara": "De Nara",
     "De Park 1": "De Park",
     "De Park 2": "De Park",
     "Jadeite 1": "Jadeite",
@@ -158,23 +170,28 @@ CANONICAL_NAME = {
     "Q-Big 1": "Q-Big",
     "Q-Big 2": "Q-Big",
     "Q-Big 3": "Q-Big",
-    "Casa de Parco 1": "Casa de Parco",
-    "Casa de Parco 2": "Casa de Parco",
+    "Casa de Parco 1": "Casa De Parco",
+    "Casa de Parco 2": "Casa De Parco",
     "Digital Hub 1": "Digital Hub",
     "Digital Hub 2": "Digital Hub",
     "GOP 1": "Green Office Park (GOP)",
     "GOP 2": "Green Office Park (GOP)",
-    "SWA 1": "SWA",
-    "SWA 2": "SWA",
-    "Santa Ursula": "Santa Ursula",
-    "Santa Ursula 2": "Santa Ursula",
+    "Nava Park": "Navapark 1",
+    "Nava Park 2": "Navapark 2",
+    "SWA 1": "SWA 2",
+    "SWA 2": "SWA 2",
+    "Santa Ursula": "St. Ursula",
+    "Santa Ursula 2": "St. Ursula",
     "Studento 1": "Studento",
     "Studento 2": "Studento",
     "Foresta 1": "Foresta 1",
     "Foresta 2": "Foresta 2",
+    "Puspitaloka": "Puspita Loka",
+    "Auto Part": "Autopart",
     "Chadna": "The Avani (Chadna)",
-    "Pasar Modern": "Pasar Modern BSD",
-    "Extreme Park": "BSD Extreme Park",
+    "The Icon Business Park": "Icon Business Park",
+    "Pasar Modern": "Pasar Modern Timur",
+    "Extreme Park": "Extreme Park",
     "AEON": "AEON Mall BSD",
     "AEON 2": "AEON Mall BSD",
 }
@@ -305,15 +322,15 @@ def build_breeze_aeon_ice(canonical_stops, nodes, ways, rels):
     by_name = {s["name"]: s for s in canonical_stops.values()}
     stop_names = [
         "The Breeze",
-        "SML Plaza",
         "CBD Timur 1",
-        "Green Cove",
-        "Nava Park",
-        "Green Office Park (GOP)",
         "AEON Mall BSD",
+        "Central Business District",
         "Edutown",
         "ICE BSD",
-        "Central Business District",
+        "Green Office Park (GOP)",
+        "SML Plaza",
+        "Navapark 1",
+        "Green Cove",
     ]
     ordered_ids = [by_name[n]["id"] for n in stop_names if n in by_name]
 
@@ -352,6 +369,70 @@ def build_breeze_aeon_ice(canonical_stops, nodes, ways, rels):
             paths.append([p_aeon] + aeon_entry_to_ice)
     else:
         paths.append([pt(n) for n in stop_names if n in by_name] + [pt("The Breeze")])
+
+    return paths, ordered_ids
+
+
+def build_intermoda_the_breeze(canonical_stops, nodes, ways, rels):
+    """Susun koridor R8 Intermoda – The Breeze – Intermoda (Kuning) sepenuhnya mengikuti
+    irisan jalan OSM asli di bsdlink_osm.json (Intermoda -> Edutown -> ICE -> Q-Big -> BCA ->
+    FBL -> GOP -> The Breeze -> Casa De Parco -> Digital Hub -> AEON Mall BSD -> Intermoda)."""
+    by_name = {s["name"]: s for s in canonical_stops.values()}
+    stop_names = [
+        "Terminal Intermoda BSD",
+        "Simplicity",
+        "Edutown",
+        "ICE BSD",
+        "Froggy",
+        "Gramedia",
+        "Astra",
+        "Courts",
+        "Q-Big",
+        "Lulu",
+        "BCA",
+        "FBL 2",
+        "FBL 1",
+        "Green Office Park (GOP)",
+        "SML Plaza",
+        "The Breeze",
+        "Casa De Parco",
+        "Digital Hub",
+        "CBD Timur 1",
+        "AEON Mall BSD",
+        "Central Business District",
+    ]
+    ordered_ids = [by_name[n]["id"] for n in stop_names if n in by_name]
+
+    def pt(name):
+        s = by_name[name]
+        return [round(s["lat"], 5), round(s["lng"], 5)]
+
+    paths = []
+    req_rels = (13154339, 13154338, 13154336, 13154332, 13154333, 13154340)
+    if all(rid in rels for rid in req_rels):
+        ch_d1_out = chain_relation_ways(rels[13154339], nodes, ways)
+        ch_d1_in = chain_relation_ways(rels[13154338], nodes, ways)
+        ch_d2 = chain_relation_ways(rels[13154336], nodes, ways)
+        ch_as_out = chain_relation_ways(rels[13154332], nodes, ways)
+        ch_as_in = chain_relation_ways(rels[13154333], nodes, ways)
+        ch_vp_out = chain_relation_ways(rels[13154340], nodes, ways)
+
+        p_aeon = pt("AEON Mall BSD")
+        flat_as_in = [p for ch in ch_as_in for p in ch]
+        aeon_road_entry = min(flat_as_in, key=lambda p: haversine(p, (-6.30327, 106.64180)))
+
+        raw_segs = [
+            slice_between(ch_d1_out, pt("Terminal Intermoda BSD"), pt("Lulu")),
+            slice_between(ch_vp_out, pt("Edutown"), pt("ICE BSD")),
+            slice_between(ch_d2, pt("Q-Big"), pt("Central Business District")),
+            slice_between(ch_as_out, pt("Edutown"), pt("The Breeze")),
+            slice_between(ch_d1_in, pt("The Breeze"), pt("Digital Hub")),
+            slice_between(ch_as_in, pt("The Breeze"), aeon_road_entry) + [p_aeon],
+            [p_aeon] + slice_between(ch_d2, aeon_road_entry, pt("Terminal Intermoda BSD")),
+        ]
+        paths = [seg for seg in raw_segs if len(seg) >= 2]
+    else:
+        paths.append([pt(n) for n in stop_names if n in by_name] + [pt("Terminal Intermoda BSD")])
 
     return paths, ordered_ids
 
@@ -757,9 +838,11 @@ def main():
         ordered_ids = []
         seen_on_line = set()
 
-        if spec.get("customRoute") in ("breeze-aeon-ice", "eastvara-loop-1", "eastvara-loop-2"):
+        if spec.get("customRoute") in ("breeze-aeon-ice", "intermoda-the-breeze", "eastvara-loop-1", "eastvara-loop-2"):
             if spec["customRoute"] == "breeze-aeon-ice":
                 paths, ordered_ids = build_breeze_aeon_ice(canonical_stops, nodes, ways, rels)
+            elif spec["customRoute"] == "intermoda-the-breeze":
+                paths, ordered_ids = build_intermoda_the_breeze(canonical_stops, nodes, ways, rels)
             elif west_graph is not None:
                 loop_num = 1 if spec["customRoute"] == "eastvara-loop-1" else 2
                 paths, ordered_ids = build_eastvara_loop(loop_num, canonical_stops, nodes, ways, rels, west_graph)
@@ -805,10 +888,10 @@ def main():
                 for _, _, st in hits:
                     if st["id"] not in seen_on_line:
                         seen_on_line.add(st["id"])
-                        # Khusus Green Cove pada bsd-GS: sisipkan antara Nava Park & SWA agar urutan rapi
+                        # Khusus Green Cove pada bsd-GS: sisipkan antara Navapark 1 & SWA 2 agar urutan rapi
                         if st["name"] == "Green Cove":
                             swa_idx = next(
-                                (i for i, x in enumerate(ordered_ids) if canonical_stops[x]["name"] == "SWA"),
+                                (i for i, x in enumerate(ordered_ids) if canonical_stops[x]["name"] in ("SWA 2", "SWA")),
                                 len(ordered_ids),
                             )
                             ordered_ids.insert(swa_idx, st["id"])
@@ -894,6 +977,18 @@ def main():
                     "n": len(deps),
                     "times": deps,
                 })
+            if custom.get("returnDepartures"):
+                rdeps = sorted(custom["returnDepartures"])
+                dirs.append({
+                    "from": custom.get("returnFrom", custom.get("to", spec["to"])),
+                    "to": custom.get("returnTo", custom.get("from", spec["from"])),
+                    "first": rdeps[0],
+                    "last": rdeps[-1],
+                    "hw": f"±{custom['headwayMin']} mnt" if custom.get("headwayMin") else None,
+                    "peak": f"±{custom['peakMin']} mnt" if custom.get("peakMin") else None,
+                    "n": len(rdeps),
+                    "times": rdeps,
+                })
             entry = {
                 "src": f"{opt_sched.get('src', 'Informasi publik jadwal BSD Link')} · {opt_sched.get('fetched', '')}".strip(" ·"),
                 "srcUrl": opt_sched.get("srcUrl", "https://www.bsdcity.com/access/shuttle-bus-bus-station/"),
@@ -977,7 +1072,13 @@ def main():
                 fwd_stops = list(stop_objs)
 
             fwd_offs = build_offsets(fwd_stops)
-            # Untuk bsd-AS, jadwal departure berasal dari Terminal Intermoda BSD (stop #3) — geser anchor ke Intermoda
+            custom_offs = custom.get("stopOffsetsMin") or {}
+            if custom_offs:
+                fwd_offs = [
+                    int(custom_offs[st["name"]]) * 60 if st["name"] in custom_offs else fwd_offs[i]
+                    for i, st in enumerate(fwd_stops)
+                ]
+            # Untuk bsd-AS, jadwal departure berasal dari Terminal Intermoda BSD — geser anchor ke Intermoda
             if lid == "bsd-AS":
                 inter_idx = next((i for i, s in enumerate(fwd_stops) if s["name"] == "Terminal Intermoda BSD"), 0)
                 anchor = fwd_offs[inter_idx]
@@ -987,22 +1088,49 @@ def main():
             if custom.get("departures"):
                 deps_sec = sorted(hhmm_to_sec(t) for t in custom["departures"])
                 dirs.append({"to": custom.get("to", spec["to"]), "deps": {"all": deps_sec}})
-                for i, st in enumerate(fwd_stops):
-                    if not custom.get("loop") and i == len(fwd_stops) - 1:
-                        continue
-                    synth["index"].setdefault(st["id"], []).append([lid, 0, fwd_offs[i]])
 
-                # Arah balik untuk koridor non-loop (mis. Vanya Park -> Intermoda, Sektor 1.3 -> Avani/Intermoda)
-                if not custom.get("loop"):
-                    rev_stops = list(reversed(fwd_stops))
-                    rev_offs = build_offsets(rev_stops)
-                    ret_shift = int(custom.get("returnOffsetMin", 25)) * 60
-                    ret_deps = [t + ret_shift for t in deps_sec]
-                    dirs.append({"to": custom.get("from", spec["from"]), "deps": {"all": ret_deps}})
-                    for i, st in enumerate(rev_stops):
-                        if i == len(rev_stops) - 1:
+                if custom.get("returnDepartures"):
+                    ret_deps = sorted(hhmm_to_sec(t) for t in custom["returnDepartures"])
+                    ret_to = custom.get("returnTo", custom.get("from", spec["from"]))
+                    dirs.append({"to": ret_to, "deps": {"all": ret_deps}})
+                    if custom.get("loop"):
+                        # Koridor loop dua arah (mis. bsd-GS: Greenwich Park -> Sektor 1.3 -> Greenwich Park)
+                        turn_name = custom.get("returnFrom", custom.get("to", spec["to"]))
+                        turn_idx = next((i for i, s in enumerate(fwd_stops) if s["name"] == turn_name), len(fwd_stops) // 2)
+                        for i in range(0, turn_idx):
+                            synth["index"].setdefault(fwd_stops[i]["id"], []).append([lid, 0, fwd_offs[i]])
+                        ret_stops = fwd_stops[turn_idx:]
+                        ret_offs = build_offsets(ret_stops)
+                        for i, st in enumerate(ret_stops):
+                            synth["index"].setdefault(st["id"], []).append([lid, 1, ret_offs[i]])
+                    else:
+                        for i, st in enumerate(fwd_stops):
+                            if i == len(fwd_stops) - 1:
+                                continue
+                            synth["index"].setdefault(st["id"], []).append([lid, 0, fwd_offs[i]])
+                        rev_stops = list(reversed(fwd_stops))
+                        rev_offs = build_offsets(rev_stops)
+                        for i, st in enumerate(rev_stops):
+                            if i == len(rev_stops) - 1:
+                                continue
+                            synth["index"].setdefault(st["id"], []).append([lid, 1, rev_offs[i]])
+                else:
+                    for i, st in enumerate(fwd_stops):
+                        if not custom.get("loop") and i == len(fwd_stops) - 1:
                             continue
-                        synth["index"].setdefault(st["id"], []).append([lid, 1, rev_offs[i]])
+                        synth["index"].setdefault(st["id"], []).append([lid, 0, fwd_offs[i]])
+
+                    # Arah balik untuk koridor non-loop tanpa daftar returnDepartures eksplisit (mis. Vanya Park)
+                    if not custom.get("loop"):
+                        rev_stops = list(reversed(fwd_stops))
+                        rev_offs = build_offsets(rev_stops)
+                        ret_shift = int(custom.get("returnOffsetMin", 25)) * 60
+                        ret_deps = [t + ret_shift for t in deps_sec]
+                        dirs.append({"to": custom.get("from", spec["from"]), "deps": {"all": ret_deps}})
+                        for i, st in enumerate(rev_stops):
+                            if i == len(rev_stops) - 1:
+                                continue
+                            synth["index"].setdefault(st["id"], []).append([lid, 1, rev_offs[i]])
             elif custom.get("first") and custom.get("last"):
                 s0 = hhmm_to_sec(custom["first"])
                 e0 = hhmm_to_sec(custom["last"])

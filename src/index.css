@@ -33,12 +33,13 @@
   --color-line-lrt-bk: var(--line-lrt-bk);
   --color-line-lrt-cb: var(--line-lrt-cb);
   --color-line-lrt-s: var(--line-lrt-s);
-  --color-line-bsd-d1: var(--line-bsd-d1);
-  --color-line-bsd-d2: var(--line-bsd-d2);
-  --color-line-bsd-vp: var(--line-bsd-vp);
   --color-line-bsd-as: var(--line-bsd-as);
   --color-line-bsd-gs: var(--line-bsd-gs);
+  --color-line-bsd-d1: var(--line-bsd-d1);
+  --color-line-bsd-d2: var(--line-bsd-d2);
   --color-line-bsd-ba: var(--line-bsd-ba);
+  --color-line-bsd-tb: var(--line-bsd-tb);
+  --color-line-bsd-vp: var(--line-bsd-vp);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -105,13 +106,14 @@
   --line-lrt-bk: oklch(0.45 0.13 152);    /* LRT Jabodebek Lin Bekasi - Hijau Tua */
   --line-lrt-cb: oklch(0.42 0.16 262);    /* LRT Jabodebek Lin Cibubur - Biru Tua */
   --line-lrt-s: oklch(0.61 0.21 36);      /* LRT Jakarta Lin Selatan - Oranye Merah */
-  /* Token warna koridor BSD Link (sesuai warna relasi OSM / BSD City) */
-  --line-bsd-d1: oklch(0.55 0.21 22);     /* De Park 1 - Merah */
-  --line-bsd-d2: oklch(0.60 0.20 350);    /* De Park 2 - Pink */
-  --line-bsd-vp: oklch(0.65 0.18 52);     /* Vanya Park - Oranye */
-  --line-bsd-as: oklch(0.48 0.14 148);    /* The Avani - Sektor 1.3 - Hijau */
-  --line-bsd-gs: oklch(0.62 0.16 128);    /* Greenwich - Sektor 1.3 - Hijau Muda */
-  --line-bsd-ba: oklch(0.52 0.17 242);    /* The Breeze - AEON - ICE - Biru */
+  /* Token warna koridor BSD Link (sesuai warna resmi rute R1–R8 & Vanya Park) */
+  --line-bsd-as: oklch(0.45 0.16 250);    /* R1/R2 Intermoda - Sektor 1.3 - Biru Tua */
+  --line-bsd-gs: oklch(0.50 0.15 148);    /* R3/R4 Greenwich Park - Sektor 1.3 - Hijau */
+  --line-bsd-d1: oklch(0.55 0.21 22);     /* R5 Intermoda - De Park (Rute 1) - Merah */
+  --line-bsd-d2: oklch(0.60 0.20 350);    /* R6 Intermoda - De Park (Rute 2) - Pink */
+  --line-bsd-ba: oklch(0.50 0.20 300);    /* R7 The Breeze - AEON - ICE - Ungu */
+  --line-bsd-tb: oklch(0.66 0.16 86);     /* R8 Intermoda - The Breeze - Kuning */
+  --line-bsd-vp: oklch(0.63 0.18 48);     /* Intermoda - Vanya Park - Oranye */
   --radius: 0.75rem;
   --sidebar: oklch(1 0 0);
   --sidebar-foreground: oklch(0.18 0.014 255);
@@ -162,12 +164,13 @@
   --line-lrt-cb: oklch(0.64 0.16 258);    /* LRT Jabodebek Lin Cibubur - Biru */
   --line-lrt-s: oklch(0.70 0.19 38);      /* LRT Jakarta Lin Selatan - Oranye */
   /* Token warna koridor BSD Link (dark mode terkalibrasi kontras) */
-  --line-bsd-d1: oklch(0.67 0.20 22);     /* De Park 1 - Merah */
-  --line-bsd-d2: oklch(0.72 0.19 350);    /* De Park 2 - Pink */
-  --line-bsd-vp: oklch(0.74 0.17 55);     /* Vanya Park - Oranye */
-  --line-bsd-as: oklch(0.64 0.15 148);    /* The Avani - Sektor 1.3 - Hijau */
-  --line-bsd-gs: oklch(0.73 0.16 128);    /* Greenwich - Sektor 1.3 - Hijau Muda */
-  --line-bsd-ba: oklch(0.68 0.16 240);    /* The Breeze - AEON - ICE - Biru */
+  --line-bsd-as: oklch(0.65 0.16 246);    /* R1/R2 Intermoda - Sektor 1.3 - Biru Tua */
+  --line-bsd-gs: oklch(0.66 0.15 148);    /* R3/R4 Greenwich Park - Sektor 1.3 - Hijau */
+  --line-bsd-d1: oklch(0.67 0.20 22);     /* R5 Intermoda - De Park (Rute 1) - Merah */
+  --line-bsd-d2: oklch(0.72 0.19 350);    /* R6 Intermoda - De Park (Rute 2) - Pink */
+  --line-bsd-ba: oklch(0.68 0.19 300);    /* R7 The Breeze - AEON - ICE - Ungu */
+  --line-bsd-tb: oklch(0.78 0.15 88);     /* R8 Intermoda - The Breeze - Kuning */
+  --line-bsd-vp: oklch(0.73 0.17 50);     /* Intermoda - Vanya Park - Oranye */
   --sidebar: oklch(0.178 0.012 255);
   --sidebar-foreground: oklch(0.96 0.004 255);
   --sidebar-primary: oklch(0.64 0.18 248);

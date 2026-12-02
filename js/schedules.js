@@ -13,7 +13,7 @@ window.TRANSIT_SCHEDULES = {
   ]
  },
  "bsd-AS": {
-  "src": "Informasi publik jadwal BSD Link (bsdcity.com · arsip jadwal BSD Link & laporan publik Tangerang) · 2026-12-02",
+  "src": "Jadwal & rute publik BSD Link (bsdcity.com · arsip jadwal resmi BSD Link R1–R8) · 2026-12-02",
   "srcUrl": "https://www.bsdcity.com/access/shuttle-bus-bus-station/",
   "groups": [
    {
@@ -21,7 +21,7 @@ window.TRANSIT_SCHEDULES = {
     "dirs": [
      {
       "from": "Terminal Intermoda BSD",
-      "to": "Sektor 1.3 (Griyaloka)",
+      "to": "Sektor 1.3 (Griya Loka)",
       "first": "06:00",
       "last": "19:25",
       "hw": "±90 mnt",
@@ -43,28 +43,83 @@ window.TRANSIT_SCHEDULES = {
        "18:45",
        "19:25"
       ]
+     },
+     {
+      "from": "Sektor 1.3 (Griya Loka)",
+      "to": "Terminal Intermoda BSD (via The Avani)",
+      "first": "07:00",
+      "last": "19:45",
+      "hw": "±90 mnt",
+      "peak": "±30 mnt",
+      "n": 13,
+      "times": [
+       "07:00",
+       "07:40",
+       "09:20",
+       "09:50",
+       "11:25",
+       "11:55",
+       "13:35",
+       "14:05",
+       "15:45",
+       "16:15",
+       "17:50",
+       "18:30",
+       "19:45"
+      ]
      }
     ]
    }
   ],
-  "note": "Tarif gratis · Jadwal rencana keberangkatan dari Terminal Intermoda BSD menuju Sektor 1.3 (jalur The Avani – Intermoda – The Breeze – Eka Hospital – Sektor 1.3)."
+  "note": "Tarif gratis · Rute R1/R2 (Bus 1 & Bus 2): 14 trip Intermoda → Sektor 1.3 (06:00–20:10 WIB) & 13 trip Sektor 1.3 → Intermoda via The Avani/Atma Jaya (07:00–20:35 WIB)."
  },
  "bsd-BA": {
-  "src": "Informasi publik jadwal BSD Link (bsdcity.com · arsip jadwal BSD Link & laporan publik Tangerang) · 2026-12-02",
+  "src": "Jadwal & rute publik BSD Link (bsdcity.com · arsip jadwal resmi BSD Link R1–R8) · 2026-12-02",
   "srcUrl": "https://www.bsdcity.com/access/shuttle-bus-bus-station/",
   "groups": [
    {
     "day": "Setiap hari",
-    "lines": [
-     "10:00 – 20:00 WIB",
-     "Estimasi headway ±30 mnt"
+    "dirs": [
+     {
+      "from": "The Breeze",
+      "to": "AEON Mall BSD – ICE BSD – The Breeze (Loop)",
+      "first": "09:00",
+      "last": "19:30",
+      "hw": "±30 mnt",
+      "peak": "±30 mnt",
+      "n": 22,
+      "times": [
+       "09:00",
+       "09:30",
+       "10:00",
+       "10:30",
+       "11:00",
+       "11:30",
+       "12:00",
+       "12:30",
+       "13:00",
+       "13:30",
+       "14:00",
+       "14:30",
+       "15:00",
+       "15:30",
+       "16:00",
+       "16:30",
+       "17:00",
+       "17:30",
+       "18:00",
+       "18:30",
+       "19:00",
+       "19:30"
+      ]
+     }
     ]
    }
   ],
-  "note": "Tarif gratis · Koridor komersial The Breeze – AEON Mall BSD – ICE BSD (jam operasional estimasi 10:00–20:00 WIB; segmen jalan masuk AEON/ICE masih estimasi dari titik halte OSM)."
+  "note": "Tarif gratis · Rute R7 (Bus 7 & Bus 8): 22 trip loop tepat tiap 30 mnt (09:00–20:15 WIB) menghubungkan The Breeze, AEON Mall BSD, ICE BSD, Navapark 1, dan Green Cove."
  },
  "bsd-D1": {
-  "src": "Informasi publik jadwal BSD Link (bsdcity.com · arsip jadwal BSD Link & laporan publik Tangerang) · 2026-12-02",
+  "src": "Jadwal & rute publik BSD Link (bsdcity.com · arsip jadwal resmi BSD Link R1–R8) · 2026-12-02",
   "srcUrl": "https://www.bsdcity.com/access/shuttle-bus-bus-station/",
   "groups": [
    {
@@ -72,7 +127,7 @@ window.TRANSIT_SCHEDULES = {
     "dirs": [
      {
       "from": "Terminal Intermoda BSD",
-      "to": "De Park / The Breeze (Loop)",
+      "to": "De Park / The Breeze (Rute 1 Loop)",
       "first": "06:00",
       "last": "19:45",
       "hw": "±60 mnt",
@@ -86,14 +141,14 @@ window.TRANSIT_SCHEDULES = {
        "08:00",
        "08:30",
        "09:30",
-       "10:30",
+       "10:00",
        "11:30",
-       "12:30",
+       "12:00",
        "13:30",
        "14:30",
-       "15:30",
+       "15:00",
        "16:30",
-       "17:30",
+       "17:00",
        "18:40",
        "19:45"
       ]
@@ -101,10 +156,10 @@ window.TRANSIT_SCHEDULES = {
     ]
    }
   ],
-  "note": "Tarif gratis · Jadwal rencana keberangkatan dari Terminal Intermoda BSD (pagi tiap ±30 mnt, siang–sore tiap ±60 mnt; dapat berubah mengikuti kondisi lalu lintas)."
+  "note": "Tarif gratis · Rute R5 (Bus 5 & Bus 7): 17 trip loop Intermoda → ICE → Q-Big → Greenwich → De Park → The Breeze → Digital Hub → Intermoda (06:00–20:35 WIB, durasi putaran ±45 mnt)."
  },
  "bsd-D2": {
-  "src": "Informasi publik jadwal BSD Link (bsdcity.com · arsip jadwal BSD Link & laporan publik Tangerang) · 2026-12-02",
+  "src": "Jadwal & rute publik BSD Link (bsdcity.com · arsip jadwal resmi BSD Link R1–R8) · 2026-12-02",
   "srcUrl": "https://www.bsdcity.com/access/shuttle-bus-bus-station/",
   "groups": [
    {
@@ -112,10 +167,10 @@ window.TRANSIT_SCHEDULES = {
     "dirs": [
      {
       "from": "Terminal Intermoda BSD",
-      "to": "De Park 2 (via Q-Big / ICE BSD)",
+      "to": "De Park / Q-Big / ICE (Rute 2 Loop)",
       "first": "06:00",
       "last": "20:00",
-      "hw": "±65 mnt",
+      "hw": "±60 mnt",
       "peak": "±35 mnt",
       "n": 16,
       "times": [
@@ -140,24 +195,106 @@ window.TRANSIT_SCHEDULES = {
     ]
    }
   ],
-  "note": "Tarif gratis · Jadwal rencana keberangkatan dari Terminal Intermoda BSD (khusus pagi 05:30–10:00 WIB juga melintasi area Green Office Park)."
+  "note": "Tarif gratis · Rute R6 (Bus 6): 16–17 trip loop Intermoda → The Breeze → Foresta → De Park → Q-Big → BCA → FBL → ICE → Intermoda (06:00–20:13 WIB)."
  },
  "bsd-GS": {
-  "src": "Informasi publik jadwal BSD Link (bsdcity.com · arsip jadwal BSD Link & laporan publik Tangerang) · 2026-12-02",
+  "src": "Jadwal & rute publik BSD Link (bsdcity.com · arsip jadwal resmi BSD Link R1–R8) · 2026-12-02",
   "srcUrl": "https://www.bsdcity.com/access/shuttle-bus-bus-station/",
   "groups": [
    {
     "day": "Setiap hari",
-    "lines": [
-     "06:50 – 19:30 WIB",
-     "Estimasi headway ±45 mnt"
+    "dirs": [
+     {
+      "from": "Greenwich Park Office",
+      "to": "Sektor 1.3 (Griya Loka)",
+      "first": "06:00",
+      "last": "19:05",
+      "hw": "±90 mnt",
+      "peak": "±30 mnt",
+      "n": 14,
+      "times": [
+       "06:00",
+       "06:30",
+       "08:10",
+       "08:40",
+       "10:15",
+       "10:45",
+       "12:20",
+       "12:50",
+       "14:25",
+       "14:55",
+       "16:20",
+       "17:00",
+       "18:35",
+       "19:05"
+      ]
+     },
+     {
+      "from": "Sektor 1.3 (Griya Loka)",
+      "to": "Greenwich Park Office",
+      "first": "07:05",
+      "last": "19:30",
+      "hw": "±90 mnt",
+      "peak": "±30 mnt",
+      "n": 13,
+      "times": [
+       "07:05",
+       "07:35",
+       "09:15",
+       "09:45",
+       "11:20",
+       "11:50",
+       "13:25",
+       "13:55",
+       "15:30",
+       "16:00",
+       "17:25",
+       "18:05",
+       "19:30"
+      ]
+     }
     ]
    }
   ],
-  "note": "Tarif gratis · Jam operasional estimasi (06:50–19:30 WIB; tag OSM 05:00–20:29 WIB). Jadwal keberangkatan rinci menyesuaikan rotasi armada."
+  "note": "Tarif gratis · Rute R3/R4 (Bus 3 & Bus 4): 14 trip Greenwich Park → Sektor 1.3 (06:00–19:53 WIB) & 13 trip Sektor 1.3 → Greenwich Park (07:05–20:13 WIB)."
+ },
+ "bsd-TB": {
+  "src": "Jadwal & rute publik BSD Link (bsdcity.com · arsip jadwal resmi BSD Link R1–R8) · 2026-12-02",
+  "srcUrl": "https://www.bsdcity.com/access/shuttle-bus-bus-station/",
+  "groups": [
+   {
+    "day": "Setiap hari",
+    "dirs": [
+     {
+      "from": "Terminal Intermoda BSD",
+      "to": "The Breeze – AEON Mall BSD – Intermoda (Loop)",
+      "first": "07:00",
+      "last": "19:45",
+      "hw": "±70 mnt",
+      "peak": null,
+      "n": 12,
+      "times": [
+       "07:00",
+       "08:10",
+       "09:20",
+       "10:30",
+       "11:40",
+       "12:50",
+       "14:00",
+       "15:10",
+       "16:20",
+       "17:30",
+       "18:45",
+       "19:45"
+      ]
+     }
+    ]
+   }
+  ],
+  "note": "Tarif gratis · Rute R8 (Bus 10): 12 trip loop (07:00–20:42 WIB, durasi putaran ±53 mnt) menghubungkan Intermoda, ICE BSD, Q-Big, BCA, GOP, The Breeze, Digital Hub, dan AEON Mall BSD."
  },
  "bsd-VP": {
-  "src": "Informasi publik jadwal BSD Link (bsdcity.com · arsip jadwal BSD Link & laporan publik Tangerang) · 2026-12-02",
+  "src": "Jadwal & rute publik BSD Link (bsdcity.com · arsip jadwal resmi BSD Link R1–R8) · 2026-12-02",
   "srcUrl": "https://www.bsdcity.com/access/shuttle-bus-bus-station/",
   "groups": [
    {
@@ -194,7 +331,7 @@ window.TRANSIT_SCHEDULES = {
     ]
    }
   ],
-  "note": "Tarif gratis · Jadwal rencana keberangkatan dari Terminal Intermoda BSD (interval ±50 mnt; estimasi waktu tempuh menuju Vanya Park ±20–22 mnt)."
+  "note": "Tarif gratis · Koridor Intermoda – ICE BSD – The Mozia – Vanya Park (17 trip, interval ±50 mnt; estimasi waktu tempuh ±20–22 mnt)."
  },
  "krl-A": {
   "src": "Gapeka 2026 — SK KP-DJKA No. 116 Tahun 2026 (berlaku 1 Des 2026) · via 168railway.com · diunduh 17 Nov 2026",
