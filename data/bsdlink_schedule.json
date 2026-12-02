@@ -70,6 +70,16 @@
       "headwayMin": 45,
       "loop": true,
       "note": "Tarif gratis · Jam operasional estimasi (06:50–19:30 WIB; tag OSM 05:00–20:29 WIB). Jadwal keberangkatan rinci menyesuaikan rotasi armada."
+    },
+    "bsd-BA": {
+      "days": "Setiap hari",
+      "from": "The Breeze",
+      "to": "AEON Mall BSD / ICE BSD (Loop)",
+      "first": "10:00",
+      "last": "20:00",
+      "headwayMin": 30,
+      "loop": true,
+      "note": "Tarif gratis · Koridor komersial The Breeze – AEON Mall BSD – ICE BSD (jam operasional estimasi 10:00–20:00 WIB; segmen jalan masuk AEON/ICE masih estimasi dari titik halte OSM)."
     }
   }
 }

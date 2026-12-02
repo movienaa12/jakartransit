@@ -771,7 +771,7 @@ test("BSD Link corridors from OSM connect to Stasiun Cisauk via Intermoda walkin
   const bsdLines = data.lines.filter((l) => l.mode === "bsd");
   assert.deepEqual(
     bsdLines.map((l) => l.id).sort(),
-    ["bsd-AS", "bsd-D1", "bsd-D2", "bsd-GS", "bsd-VP"]
+    ["bsd-AS", "bsd-BA", "bsd-D1", "bsd-D2", "bsd-GS", "bsd-VP"]
   );
 
   for (const l of bsdLines) {
@@ -814,10 +814,16 @@ test("BSD Link corridors from OSM connect to Stasiun Cisauk via Intermoda walkin
   assert.ok(loopRoute && loopRoute.transfers === 0);
   assert.ok(loopRoute.totalStops <= 5, `expected short loop return, got ${loopRoute.totalStops} stops`);
 
+  // Koridor bsd-BA melayani AEON Mall BSD & terhubung lintas moda dari Tanah Abang
+  const aeon = data.stations.find((s) => s.mode === "bsd" && s.name === "AEON Mall BSD");
+  assert.ok(aeon && aeon.lines.includes("bsd-BA"));
+  const thbToAeon = findRoute(data, thb.id, aeon.id);
+  assert.ok(thbToAeon && thbToAeon.legs.some((l) => l.type === "ride" && l.line.mode === "bsd"));
+
   // Jadwal operasi & keberangkatan BSD Link tersedia di js/schedules.js dan js/timetables.js
   const schedTxt = fs.readFileSync(new URL("../../js/schedules.js", import.meta.url), "utf8");
   const sched = JSON.parse(schedTxt.slice(schedTxt.indexOf("{"), schedTxt.lastIndexOf("}") + 1));
-  for (const id of ["bsd-D1", "bsd-D2", "bsd-VP", "bsd-AS", "bsd-GS"]) {
+  for (const id of ["bsd-D1", "bsd-D2", "bsd-VP", "bsd-AS", "bsd-GS", "bsd-BA"]) {
     assert.ok(sched[id]?.groups?.length > 0, `expected schedule entry for ${id}`);
   }
   assert.equal(sched["bsd-D1"].groups[0].dirs[0].times.length, 17);

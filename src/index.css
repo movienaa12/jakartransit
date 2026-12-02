@@ -38,6 +38,7 @@
   --color-line-bsd-vp: var(--line-bsd-vp);
   --color-line-bsd-as: var(--line-bsd-as);
   --color-line-bsd-gs: var(--line-bsd-gs);
+  --color-line-bsd-ba: var(--line-bsd-ba);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -110,6 +111,7 @@
   --line-bsd-vp: oklch(0.65 0.18 52);     /* Vanya Park - Oranye */
   --line-bsd-as: oklch(0.48 0.14 148);    /* The Avani - Sektor 1.3 - Hijau */
   --line-bsd-gs: oklch(0.62 0.16 128);    /* Greenwich - Sektor 1.3 - Hijau Muda */
+  --line-bsd-ba: oklch(0.52 0.17 242);    /* The Breeze - AEON - ICE - Biru */
   --radius: 0.75rem;
   --sidebar: oklch(1 0 0);
   --sidebar-foreground: oklch(0.18 0.014 255);
@@ -165,6 +167,7 @@
   --line-bsd-vp: oklch(0.74 0.17 55);     /* Vanya Park - Oranye */
   --line-bsd-as: oklch(0.64 0.15 148);    /* The Avani - Sektor 1.3 - Hijau */
   --line-bsd-gs: oklch(0.73 0.16 128);    /* Greenwich - Sektor 1.3 - Hijau Muda */
+  --line-bsd-ba: oklch(0.68 0.16 240);    /* The Breeze - AEON - ICE - Biru */
   --sidebar: oklch(0.178 0.012 255);
   --sidebar-foreground: oklch(0.96 0.004 255);
   --sidebar-primary: oklch(0.64 0.18 248);

@@ -85,6 +85,17 @@ CORRIDORS = [
         "loop": True,
         "hours": "05:00 – 20:29 WIB",
     },
+    {
+        "id": "bsd-BA",
+        "ref": "BA",
+        "displayName": "The Breeze – AEON – ICE",
+        "from": "The Breeze",
+        "to": "AEON Mall BSD / ICE BSD",
+        "relIds": [],
+        "customRoute": "breeze-aeon-ice",
+        "loop": True,
+        "hours": "10:00 – 20:00 WIB",
+    },
 ]
 
 # Penyatuan hanya untuk halte bernomor berpasangan dengan nama dasar yang sama
@@ -131,6 +142,8 @@ CANONICAL_NAME = {
     "Chadna": "The Avani (Chadna)",
     "Pasar Modern": "Pasar Modern BSD",
     "Extreme Park": "BSD Extreme Park",
+    "AEON": "AEON Mall BSD",
+    "AEON 2": "AEON Mall BSD",
 }
 
 EXCLUDE_STOP_NAMES = {
@@ -235,6 +248,76 @@ def project_stops_on_chains(chains, stops, max_dist_m=20.0):
     return hits
 
 
+def slice_between(chains, p1, p2):
+    flat = [p for ch in chains for p in ch]
+    if len(flat) < 2:
+        return []
+    i1 = min(range(len(flat)), key=lambda i: haversine(flat[i], p1))
+    i2 = min(range(len(flat)), key=lambda i: haversine(flat[i], p2))
+    seg = flat[i1 : i2 + 1] if i1 <= i2 else list(reversed(flat[i2 : i1 + 1]))
+    return simplify_path(seg)
+
+
+def build_breeze_aeon_ice(canonical_stops, nodes, ways, rels):
+    """Susun koridor The Breeze – AEON Mall BSD – ICE BSD memakai irisan jalan OSM
+    yang sudah ada ditambah segmen penghubung halte OSM di depan AEON Mall & ICE 2/6."""
+    by_name = {s["name"]: s for s in canonical_stops.values()}
+    stop_names = [
+        "The Breeze",
+        "SML Plaza",
+        "CBD Timur 1",
+        "Green Office Park (GOP)",
+        "AEON Mall BSD",
+        "Edutown",
+        "ICE BSD",
+        "ICE 6",
+        "ICE 2",
+        "ICE Business Park",
+        "Central Business District",
+        "Green Cove",
+    ]
+    ordered_ids = [by_name[n]["id"] for n in stop_names if n in by_name]
+
+    def pt(name):
+        s = by_name[name]
+        return [round(s["lat"], 5), round(s["lng"], 5)]
+
+    paths = []
+    if 13154332 in rels and 13154333 in rels and 13154340 in rels:
+        ch_as_out = chain_relation_ways(rels[13154332], nodes, ways)
+        ch_as_in = chain_relation_ways(rels[13154333], nodes, ways)
+        ch_vp_out = chain_relation_ways(rels[13154340], nodes, ways)
+
+        # 1. The Breeze -> SML Plaza -> CBD Timur 1 -> GOP (irisan OSM) -> belok masuk AEON Mall BSD -> Edutown
+        breeze_to_gop = slice_between(ch_as_out, pt("The Breeze"), pt("Green Office Park (GOP)"))
+        if breeze_to_gop:
+            paths.append(breeze_to_gop + [pt("AEON Mall BSD"), pt("Edutown")])
+
+        # 2. Edutown -> ICE BSD (irisan OSM) -> ICE 6 -> ICE 2 -> ICE Business Park -> Central Business District -> AEON Mall BSD
+        edu_to_ice = slice_between(ch_vp_out, pt("Edutown"), pt("ICE BSD"))
+        if edu_to_ice:
+            paths.append(
+                edu_to_ice
+                + [
+                    pt("ICE 6"),
+                    pt("ICE 2"),
+                    pt("ICE Business Park"),
+                    [-6.30502, 106.64144],  # titik simpang Jl. BSD Raya Utama dari OSM
+                    pt("Central Business District"),
+                    pt("AEON Mall BSD"),
+                ]
+            )
+
+        # 3. Central Business District -> Green Cove (irisan OSM) -> The Breeze
+        cbd_to_gc = slice_between(ch_as_in, pt("Central Business District"), pt("Green Cove"))
+        if cbd_to_gc:
+            paths.append(cbd_to_gc + [pt("The Breeze")])
+    else:
+        paths.append([pt(n) for n in stop_names if n in by_name] + [pt("The Breeze")])
+
+    return paths, ordered_ids
+
+
 def main():
     with open(OSM_PATH, encoding="utf-8") as f:
         osm = json.load(f)
@@ -294,6 +377,23 @@ def main():
         paths = []
         ordered_ids = []
         seen_on_line = set()
+
+        if spec.get("customRoute") == "breeze-aeon-ice":
+            paths, ordered_ids = build_breeze_aeon_ice(canonical_stops, nodes, ways, rels)
+            for sid in ordered_ids:
+                canonical_stops[sid]["lines"].append(spec["id"])
+                used_stop_ids.add(sid)
+            bsd_lines.append({
+                "id": spec["id"],
+                "mode": "bsd",
+                "ref": spec["ref"],
+                "displayName": spec["displayName"],
+                "from": spec["from"],
+                "to": spec["to"],
+                "paths": paths,
+                "stations": ordered_ids,
+            })
+            continue
 
         for rid in spec["relIds"]:
             rel = rels.get(rid)

@@ -161,6 +161,20 @@ export const BSD_LINE_META = {
     borderClass: "border-line-bsd-gs",
     order: 5,
   },
+  "bsd-BA": {
+    code: "BA",
+    mode: "bsd",
+    operator: "BSD Link",
+    name: "BSD Link The Breeze – AEON – ICE",
+    routeLabel: "The Breeze – AEON Mall BSD – ICE BSD – Green Cove",
+    colorName: "Biru",
+    shape: "square",
+    varName: "--line-bsd-ba",
+    bgClass: "bg-line-bsd-ba",
+    textClass: "text-line-bsd-ba",
+    borderClass: "border-line-bsd-ba",
+    order: 6,
+  },
 };
 
 export const LRT_LINE_META = {
@@ -627,6 +641,7 @@ const LINE_ORDER_RANK = {
   "bsd-VP": 22,
   "bsd-AS": 23,
   "bsd-GS": 24,
+  "bsd-BA": 25,
 };
 
 function inferModeFromLineId(lineId, fallbackMode = "krl") {
@@ -1098,6 +1113,10 @@ const LINE_TOPOLOGY_PATCH = {
   },
   "bsd-GS": {
     add: [["bsd-7873055796", "bsd-7873055804"]],
+    skip: [],
+  },
+  "bsd-BA": {
+    add: [["bsd-8199319767", "bsd-8199319768"]],
     skip: [],
   },
 };

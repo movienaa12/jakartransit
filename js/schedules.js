@@ -49,6 +49,20 @@ window.TRANSIT_SCHEDULES = {
   ],
   "note": "Tarif gratis · Jadwal rencana keberangkatan dari Terminal Intermoda BSD menuju Sektor 1.3 (jalur The Avani – Intermoda – The Breeze – Eka Hospital – Sektor 1.3)."
  },
+ "bsd-BA": {
+  "src": "Informasi publik jadwal BSD Link (bsdcity.com · arsip jadwal BSD Link & laporan publik Tangerang) · 2026-12-02",
+  "srcUrl": "https://www.bsdcity.com/access/shuttle-bus-bus-station/",
+  "groups": [
+   {
+    "day": "Setiap hari",
+    "lines": [
+     "10:00 – 20:00 WIB",
+     "Estimasi headway ±30 mnt"
+    ]
+   }
+  ],
+  "note": "Tarif gratis · Koridor komersial The Breeze – AEON Mall BSD – ICE BSD (jam operasional estimasi 10:00–20:00 WIB; segmen jalan masuk AEON/ICE masih estimasi dari titik halte OSM)."
+ },
  "bsd-D1": {
   "src": "Informasi publik jadwal BSD Link (bsdcity.com · arsip jadwal BSD Link & laporan publik Tangerang) · 2026-12-02",
   "srcUrl": "https://www.bsdcity.com/access/shuttle-bus-bus-station/",
