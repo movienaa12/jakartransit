@@ -14,21 +14,24 @@ import {
 
 const BASEMAPS = {
   light: {
-    url: "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
-    maxNativeZoom: 16,
+    url: "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",
+    subdomains: "abcd",
+    maxNativeZoom: 20,
     attribution:
-      'Basemap &copy; <a href="https://www.esri.com/" target="_blank" rel="noopener">Esri</a>, HERE, Garmin &middot; data &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+      '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors &middot; &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>',
   },
   dark: {
-    url: "https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
-    maxNativeZoom: 16,
+    url: "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
+    subdomains: "abcd",
+    maxNativeZoom: 20,
     attribution:
-      'Basemap &copy; <a href="https://www.esri.com/" target="_blank" rel="noopener">Esri</a>, HERE, Garmin &middot; data &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+      '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors &middot; &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>',
   },
   osm: {
-    url: "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+    url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
     maxNativeZoom: 19,
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    attribution:
+      '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
   },
 };
 
@@ -60,7 +63,7 @@ export function createTransitMap(container, data, callbacks = {}) {
     zoom: 11,
     zoomControl: false,
     minZoom: 9,
-    maxZoom: 18,
+    maxZoom: 19,
     zoomSnap: 1,
     preferCanvas: false,
     attributionControl: true,
@@ -94,6 +97,7 @@ export function createTransitMap(container, data, callbacks = {}) {
     if (tileLayer) map.removeLayer(tileLayer);
     const cfg = BASEMAPS[kind] || BASEMAPS.light;
     tileLayer = L.tileLayer(cfg.url, {
+      ...(cfg.subdomains ? { subdomains: cfg.subdomains } : {}),
       maxZoom: 19,
       maxNativeZoom: cfg.maxNativeZoom ?? 19,
       attribution: cfg.attribution,
