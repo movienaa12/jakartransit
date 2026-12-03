@@ -36,24 +36,24 @@ const SPEED_TAG_META = {
   fastest: {
     label: "Tercepat",
     variant: "default",
-    className: "h-5 rounded-full bg-primary px-2 text-[10px] font-bold text-primary-foreground",
+    className: "h-5 rounded-full bg-primary px-2 text-[11px] font-bold text-primary-foreground",
   },
   earliest_arrival: {
     label: "Tiba paling awal",
     variant: "default",
-    className: "h-5 rounded-full bg-primary px-2 text-[10px] font-bold text-primary-foreground",
+    className: "h-5 rounded-full bg-primary px-2 text-[11px] font-bold text-primary-foreground",
   },
   shortest_ride: {
     label: "Perjalanan tersingkat",
     variant: "outline",
     className:
-      "h-5 rounded-full border border-primary/35 bg-accent px-2 text-[10px] font-bold text-accent-foreground",
+      "h-5 rounded-full border border-primary/35 bg-accent px-2 text-[11px] font-bold text-accent-foreground",
   },
   slowest: {
     label: "Paling lambat",
     variant: "destructive",
     className:
-      "h-5 rounded-full border border-destructive/30 bg-destructive/15 px-2 text-[10px] font-bold text-destructive",
+      "h-5 rounded-full border border-destructive/30 bg-destructive/15 px-2 text-[11px] font-bold text-destructive",
   },
 };
 
@@ -169,12 +169,12 @@ function RouteLegItem({ leg, legFare, onSelectStation, onSelectLine }) {
 
         {/* Info Kereta & Jam Naik */}
         {leg.departTime && (
-          <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-border/70 bg-accent/45 px-2.5 py-1.5 text-[11px]">
+          <div className="flex flex-wrap items-center gap-1.5 rounded-xl bg-accent/45 px-2.5 py-1.5 text-xs">
             <span className="font-extrabold tabular-nums text-accent-foreground">
               Naik {leg.departTime}
             </span>
             {leg.trainId && (
-              <span className="rounded-md bg-card px-1.5 py-0.5 text-[10.5px] font-bold tabular-nums text-foreground">
+              <span className="rounded-md bg-card px-1.5 py-0.5 text-[11px] font-bold tabular-nums text-foreground">
                 KA {leg.trainId}
               </span>
             )}
@@ -184,7 +184,7 @@ function RouteLegItem({ leg, legFare, onSelectStation, onSelectLine }) {
               </span>
             )}
             {leg.isFullRacket && (
-              <Badge variant="outline" className="h-4 border-border bg-card px-1.5 text-[9.5px] font-bold">
+              <Badge variant="outline" className="h-5 border-border bg-card px-1.5 text-[11px] font-bold">
                 Full Racket
               </Badge>
             )}
@@ -196,37 +196,25 @@ function RouteLegItem({ leg, legFare, onSelectStation, onSelectLine }) {
           </div>
         )}
 
-        {/* Info Tarif & Ketentuan Tap Segmen */}
+        {/* Info Tarif Segmen */}
         {legFare && (
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
             {legFare.isContinuation ? (
               <Badge
                 variant="outline"
-                className="h-5 border-border/80 bg-muted/40 px-2 text-[10.5px] font-semibold text-muted-foreground"
+                className="h-5 border-border/80 bg-muted/40 px-2 text-[11px] font-semibold text-muted-foreground"
               >
                 Lanjutan 1 tarif KRL (tanpa keluar gate)
               </Badge>
             ) : (
-              <>
-                <Badge
-                  variant={legFare.info.isFree ? "default" : "secondary"}
-                  className="h-5 gap-1 px-2 text-[10.5px] font-bold tabular-nums"
-                >
-                  <Ticket className="size-3" aria-hidden="true" />
-                  {legFare.fareLabel}
-                  {legFare.periodTag ? ` · ${legFare.periodTag}` : ""}
-                </Badge>
-                <span className="inline-flex items-center gap-1 font-medium tabular-nums">
-                  <CreditCard className="size-3 shrink-0" aria-hidden="true" />
-                  {legFare.info.tapPolicy === "prepaid"
-                    ? `Min. tap ${legFare.info.minBalanceLabel}`
-                    : legFare.info.tapPolicy === "kmt-or-ticket"
-                    ? `KMT min. ${legFare.info.minBalanceLabel} / tiket QR`
-                    : legFare.info.tapPolicy === "ticket-only"
-                    ? "Tanpa tap kartu · tiket Access by KAI"
-                    : "Tidak perlu kartu untuk tap"}
-                </span>
-              </>
+              <Badge
+                variant={legFare.info.isFree ? "default" : "secondary"}
+                className="h-5 gap-1 px-2 text-[11px] font-bold tabular-nums"
+              >
+                <Ticket className="size-3" aria-hidden="true" />
+                {legFare.fareLabel}
+                {legFare.periodTag ? ` · ${legFare.periodTag}` : ""}
+              </Badge>
             )}
           </div>
         )}
@@ -386,7 +374,10 @@ export default function RoutePlanner({
 }) {
   const [swapSpin, setSwapSpin] = useState(false);
   const [tripType, setTripType] = useState("oneway"); // "oneway" | "roundtrip"
+  const [showFareDetail, setShowFareDetail] = useState(false);
   const [showGateSim, setShowGateSim] = useState(false);
+  const [showTimePicker, setShowTimePicker] = useState(false);
+  const [showDateInput, setShowDateInput] = useState(false);
   const dateInputRef = useRef(null);
   const timeInputRef = useRef(null);
   const isRoundTrip = tripType === "roundtrip";
@@ -400,6 +391,7 @@ export default function RoutePlanner({
   const isLiveNow = isToday && !departTime;
   const isPlanAhead = !isToday || isAnytime;
   const dateMeta = formatPlanDate(departDate || todayIso, todayIso, tomorrowIso);
+  const timeSummary = isLiveNow ? "Sekarang" : isAnytime ? "Kapan saja" : departTime;
 
   const quickRoutes = useMemo(() => {
     const find = (q) => stations.find((s) => s.name.toLowerCase().includes(q.toLowerCase()));
@@ -469,7 +461,7 @@ export default function RoutePlanner({
           Jadwal bisa diambil · {dateMeta.label}
           {!isToday && dateMeta.dayType ? ` · ${dateMeta.dayType}` : ""}
         </span>
-        <Badge variant="secondary" className="h-5 shrink-0 px-2 text-[10.5px] font-semibold tabular-nums">
+        <Badge variant="secondary" className="h-5 shrink-0 px-2 text-[11px] font-semibold tabular-nums">
           {dayDepartures.length} jadwal
         </Badge>
       </div>
@@ -500,7 +492,7 @@ export default function RoutePlanner({
                     {slot.departTime} → {slot.arriveTime}
                   </span>
                   {isPicked && (
-                    <Badge className="h-4 rounded-full bg-primary px-1.5 text-[9.5px] font-bold text-primary-foreground">
+                    <Badge className="h-5 rounded-full bg-primary px-1.5 text-[11px] font-bold text-primary-foreground">
                       Dipilih
                     </Badge>
                   )}
@@ -552,7 +544,7 @@ export default function RoutePlanner({
 
         <CardContent className="space-y-3 px-4">
           {/* Kotak Input Dari / Tujuan dengan Tombol Swap Mengambang */}
-          <div className="relative rounded-2xl border border-border/75 bg-muted/40 p-3 pr-14">
+          <div className="relative rounded-2xl bg-muted/40 p-3 pr-14">
             <div className="flex items-stretch gap-3">
               <div
                 className="flex flex-col items-center justify-between py-4"
@@ -613,175 +605,201 @@ export default function RoutePlanner({
             </Button>
           </div>
 
-          {/* Pemilih Waktu Berangkat — tata letak konsisten 3 segmen + 1 input tanpa lompat */}
-          <div className="space-y-2.5 rounded-2xl border border-border/75 bg-muted/35 p-3">
-            {/* Bagian 1: Tanggal */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2 px-0.5">
-                <span className="text-[10.5px] font-bold tracking-wider text-muted-foreground uppercase">
-                  Tanggal
+          {/* Pemilih Waktu Berangkat — ringkas 1 baris, buka saat diubah */}
+          <div className="rounded-2xl bg-muted/40">
+            <button
+              type="button"
+              aria-expanded={showTimePicker}
+              onClick={() => setShowTimePicker((v) => !v)}
+              className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-2xl px-3 py-2 text-left transition-colors hover:bg-muted/60 md:min-h-10"
+            >
+              <span className="flex min-w-0 items-center gap-2">
+                <Clock className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                <span className="truncate text-xs font-bold text-foreground">
+                  Berangkat: {timeSummary} · {dateMeta.label}
                 </span>
-                {dateMeta.shortDate && (
-                  <span className="text-[11px] font-semibold text-muted-foreground">
-                    {dateMeta.shortDate}
-                    {dateMeta.dayType ? ` · ${dateMeta.dayType}` : ""}
-                  </span>
+              </span>
+              <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-primary">
+                {showTimePicker ? "Tutup" : "Ubah"}
+                {showTimePicker ? (
+                  <ChevronUp className="size-3.5" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="size-3.5" aria-hidden="true" />
                 )}
-              </div>
-              <div
-                role="group"
-                aria-label="Pilih tanggal keberangkatan"
-                className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1"
-              >
-                <button
-                  type="button"
-                  aria-pressed={isToday}
-                  onClick={() => onChangeDepartDate?.(todayIso)}
-                  className={`h-8 cursor-pointer rounded-lg text-[11.5px] font-bold transition-all ${
-                    isToday
-                      ? "bg-card text-foreground shadow-2xs"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  Hari ini
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={isTomorrow}
-                  onClick={() => onChangeDepartDate?.(tomorrowIso)}
-                  className={`h-8 cursor-pointer rounded-lg text-[11.5px] font-bold transition-all ${
-                    isTomorrow
-                      ? "bg-card text-foreground shadow-2xs"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  Besok
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={isCustomDate}
-                  onClick={() => {
-                    dateInputRef.current?.focus();
-                    try {
-                      dateInputRef.current?.showPicker?.();
-                    } catch {
-                      // Abaikan bila browser menolak showPicker tanpa gestur langsung.
-                    }
-                  }}
-                  className={`h-8 cursor-pointer rounded-lg text-[11.5px] font-bold transition-all ${
-                    isCustomDate
-                      ? "bg-card text-foreground shadow-2xs"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  Tanggal lain
-                </button>
-              </div>
+              </span>
+            </button>
 
-              <Input
-                ref={dateInputRef}
-                id="departDateInput"
-                type="date"
-                aria-label="Tanggal keberangkatan"
-                min={todayIso || undefined}
-                value={departDate || todayIso}
-                onChange={(e) => {
-                  if (e.target.value) onChangeDepartDate?.(e.target.value);
-                }}
-                className="h-9 w-full rounded-xl border-border/80 bg-card px-3 text-xs font-bold tabular-nums text-foreground shadow-none"
-              />
-            </div>
+            {showTimePicker && (
+              <div className="space-y-3 border-t border-border/60 p-3">
+                {/* Bagian 1: Tanggal */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 px-0.5">
+                    <span className="text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
+                      Tanggal
+                    </span>
+                    {dateMeta.shortDate && (
+                      <span className="text-xs font-semibold text-muted-foreground">
+                        {dateMeta.shortDate}
+                        {dateMeta.dayType ? ` · ${dateMeta.dayType}` : ""}
+                      </span>
+                    )}
+                  </div>
+                  <div
+                    role="group"
+                    aria-label="Pilih tanggal keberangkatan"
+                    className="grid grid-cols-3 gap-1.5 rounded-xl bg-muted p-1"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={isToday && !showDateInput}
+                      onClick={() => {
+                        setShowDateInput(false);
+                        onChangeDepartDate?.(todayIso);
+                      }}
+                      className={`min-h-10 cursor-pointer rounded-lg px-2 text-xs font-bold transition-all md:h-9 md:min-h-0 ${
+                        isToday && !showDateInput
+                          ? "bg-card text-foreground shadow-2xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      Hari ini
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={isTomorrow && !showDateInput}
+                      onClick={() => {
+                        setShowDateInput(false);
+                        onChangeDepartDate?.(tomorrowIso);
+                      }}
+                      className={`min-h-10 cursor-pointer rounded-lg px-2 text-xs font-bold transition-all md:h-9 md:min-h-0 ${
+                        isTomorrow && !showDateInput
+                          ? "bg-card text-foreground shadow-2xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      Besok
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={isCustomDate || showDateInput}
+                      onClick={() => {
+                        setShowDateInput(true);
+                        setTimeout(() => {
+                          dateInputRef.current?.focus();
+                          try {
+                            dateInputRef.current?.showPicker?.();
+                          } catch {
+                            // Abaikan bila browser menolak showPicker tanpa gestur langsung.
+                          }
+                        }, 0);
+                      }}
+                      className={`min-h-10 cursor-pointer rounded-lg px-2 text-xs font-bold transition-all md:h-9 md:min-h-0 ${
+                        isCustomDate || showDateInput
+                          ? "bg-card text-foreground shadow-2xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      Tanggal lain
+                    </button>
+                  </div>
 
-            {/* Bagian 2: Jam berangkat */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2 px-0.5">
-                <span className="text-[10.5px] font-bold tracking-wider text-muted-foreground uppercase">
-                  Jam berangkat
-                </span>
-                <span className="text-[11px] font-semibold text-muted-foreground">WIB</span>
-              </div>
-              <div
-                role="group"
-                aria-label="Pilih mode jam berangkat"
-                className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1"
-              >
-                <button
-                  type="button"
-                  aria-pressed={isLiveNow}
-                  onClick={() => {
-                    onChangeDepartDate?.(todayIso);
-                    onChangeDepartTime?.("");
-                  }}
-                  className={`h-8 cursor-pointer rounded-lg text-[11.5px] font-bold transition-all ${
-                    isLiveNow
-                      ? "bg-card text-foreground shadow-2xs"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  Sekarang
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={isAnytime}
-                  onClick={() => onChangeDepartTime?.("any")}
-                  className={`h-8 cursor-pointer rounded-lg text-[11.5px] font-bold transition-all ${
-                    isAnytime
-                      ? "bg-card text-foreground shadow-2xs"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  Kapan saja
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={isSpecificTime}
-                  onClick={() => {
-                    if (!isSpecificTime) {
-                      onChangeDepartTime?.(isToday ? defaultTimeLabel || "08:00" : "08:00");
-                    }
-                    setTimeout(() => {
-                      timeInputRef.current?.focus();
-                      try {
-                        timeInputRef.current?.showPicker?.();
-                      } catch {
-                        // Abaikan bila browser menolak showPicker.
-                      }
-                    }, 0);
-                  }}
-                  className={`h-8 cursor-pointer rounded-lg text-[11.5px] font-bold transition-all ${
-                    isSpecificTime
-                      ? "bg-card text-foreground shadow-2xs"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  Pilih jam
-                </button>
-              </div>
+                  {(isCustomDate || showDateInput) && (
+                    <Input
+                      ref={dateInputRef}
+                      id="departDateInput"
+                      type="date"
+                      aria-label="Tanggal keberangkatan"
+                      min={todayIso || undefined}
+                      value={departDate || todayIso}
+                      onChange={(e) => {
+                        if (e.target.value) onChangeDepartDate?.(e.target.value);
+                      }}
+                      className="h-10 w-full rounded-xl border-border/80 bg-card px-3 text-xs font-bold tabular-nums text-foreground shadow-none md:h-9"
+                    />
+                  )}
+                </div>
 
-              {isAnytime ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onChangeDepartTime?.(isToday ? defaultTimeLabel || "08:00" : "08:00");
-                    setTimeout(() => timeInputRef.current?.focus(), 0);
-                  }}
-                  className="flex h-9 w-full cursor-pointer items-center justify-between rounded-xl border border-border/80 bg-card px-3 text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground"
-                >
-                  <span>Semua jadwal tersedia</span>
-                  <Clock className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                </button>
-              ) : (
-                <Input
-                  ref={timeInputRef}
-                  id="departTimeInput"
-                  type="time"
-                  aria-label="Jam berangkat"
-                  value={isSpecificTime ? departTime : defaultTimeLabel}
-                  onChange={(e) => onChangeDepartTime?.(e.target.value)}
-                  className="h-9 w-full rounded-xl border-border/80 bg-card px-3 text-xs font-bold tabular-nums text-foreground shadow-none"
-                />
-              )}
-            </div>
+                {/* Bagian 2: Jam berangkat */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 px-0.5">
+                    <span className="text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
+                      Jam berangkat
+                    </span>
+                    <span className="text-xs font-semibold text-muted-foreground">WIB</span>
+                  </div>
+                  <div
+                    role="group"
+                    aria-label="Pilih mode jam berangkat"
+                    className="grid grid-cols-3 gap-1.5 rounded-xl bg-muted p-1"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={isLiveNow}
+                      onClick={() => {
+                        setShowDateInput(false);
+                        onChangeDepartDate?.(todayIso);
+                        onChangeDepartTime?.("");
+                      }}
+                      className={`min-h-10 cursor-pointer rounded-lg px-2 text-xs font-bold transition-all md:h-9 md:min-h-0 ${
+                        isLiveNow
+                          ? "bg-card text-foreground shadow-2xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      Sekarang
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={isAnytime}
+                      onClick={() => onChangeDepartTime?.("any")}
+                      className={`min-h-10 cursor-pointer rounded-lg px-2 text-xs font-bold transition-all md:h-9 md:min-h-0 ${
+                        isAnytime
+                          ? "bg-card text-foreground shadow-2xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      Kapan saja
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={isSpecificTime}
+                      onClick={() => {
+                        if (!isSpecificTime) {
+                          onChangeDepartTime?.(isToday ? defaultTimeLabel || "08:00" : "08:00");
+                        }
+                        setTimeout(() => {
+                          timeInputRef.current?.focus();
+                          try {
+                            timeInputRef.current?.showPicker?.();
+                          } catch {
+                            // Abaikan bila browser menolak showPicker.
+                          }
+                        }, 0);
+                      }}
+                      className={`min-h-10 cursor-pointer rounded-lg px-2 text-xs font-bold transition-all md:h-9 md:min-h-0 ${
+                        isSpecificTime
+                          ? "bg-card text-foreground shadow-2xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      Pilih jam
+                    </button>
+                  </div>
+
+                  {isSpecificTime && (
+                    <Input
+                      ref={timeInputRef}
+                      id="departTimeInput"
+                      type="time"
+                      aria-label="Jam berangkat"
+                      value={departTime}
+                      onChange={(e) => onChangeDepartTime?.(e.target.value)}
+                      className="h-10 w-full rounded-xl border-border/80 bg-card px-3 text-xs font-bold tabular-nums text-foreground shadow-none md:h-9"
+                    />
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Tombol GPS Stasiun Terdekat */}
@@ -889,7 +907,7 @@ export default function RoutePlanner({
                                     />
                                   )}
                                   {leg.type === "walk" ? (
-                                    <span className="inline-flex items-center gap-0.5 rounded-md bg-muted px-1.5 py-0.5 text-[10.5px] font-semibold text-muted-foreground">
+                                    <span className="inline-flex items-center gap-0.5 rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-semibold text-muted-foreground">
                                       <Footprints className="size-3" aria-hidden="true" />
                                       {leg.minutes} mnt
                                     </span>
@@ -908,7 +926,7 @@ export default function RoutePlanner({
                                 </span>
                               ))}
                               {opt.viaLabel && opt.viaLabel !== "Langsung" && (
-                                <span className="text-[10.5px] font-semibold text-muted-foreground">
+                                <span className="text-[11px] font-semibold text-muted-foreground">
                                   · {opt.viaLabel}
                                 </span>
                               )}
@@ -964,7 +982,7 @@ export default function RoutePlanner({
                 <div className="bg-primary px-4 pt-4 pb-4 text-primary-foreground">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="text-[10.5px] font-bold tracking-wider uppercase opacity-80">
+                      <p className="text-[11px] font-bold tracking-wider uppercase opacity-80">
                         {route.viaLabel || "Estimasi perjalanan"}
                         {route.speedTag && SPEED_TAG_META[route.speedTag]
                           ? ` · ${SPEED_TAG_META[route.speedTag].label}`
@@ -1013,7 +1031,7 @@ export default function RoutePlanner({
                   {/* Strip Visual Asal --- [Ikon Moda] --- Tujuan */}
                   <div className="mt-3.5 flex items-center gap-2.5 rounded-2xl bg-primary-foreground/10 px-3 py-2.5">
                     <div className="min-w-0 flex-1">
-                      <span className="block text-[10px] font-semibold uppercase opacity-75">
+                      <span className="block text-[11px] font-semibold uppercase opacity-75">
                         Dari {route.departTime ? `· ${route.departTime}` : ""}
                       </span>
                       <span className="block truncate text-xs font-extrabold">
@@ -1030,7 +1048,7 @@ export default function RoutePlanner({
                     </div>
 
                     <div className="min-w-0 flex-1 text-right">
-                      <span className="block text-[10px] font-semibold uppercase opacity-75">
+                      <span className="block text-[11px] font-semibold uppercase opacity-75">
                         Tujuan {route.arriveTime ? `· ~${route.arriveTime}` : ""}
                       </span>
                       <span className="block truncate text-xs font-extrabold">
@@ -1047,211 +1065,244 @@ export default function RoutePlanner({
                   <span className="-mr-2.5 size-5 shrink-0 rounded-full border border-border/80 bg-background" />
                 </div>
 
-                {/* Strip Ringkasan Tarif & Saldo Aman Kartu Prepaid (Sekali jalan / Pulang-pergi) */}
+                {/* Strip Ringkasan Tarif & Saldo Aman Kartu Prepaid (ringkas 1 baris, buka untuk PP & catatan) */}
                 {routeFare && activeTripFare && (
-                  <div className="space-y-2.5 border-b border-dashed border-border bg-muted/35 px-4 py-3 text-xs">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 font-bold text-foreground">
-                        <Ticket className="size-3.5 text-primary" aria-hidden="true" />
-                        Tarif &amp; saldo kartu
-                      </span>
-                      <div
-                        role="tablist"
-                        aria-label="Pilih sekali jalan atau pulang-pergi"
-                        className="inline-flex rounded-xl bg-muted p-0.5"
-                      >
-                        <button
-                          type="button"
-                          role="tab"
-                          aria-selected={!isRoundTrip}
-                          onClick={() => setTripType("oneway")}
-                          className={`cursor-pointer rounded-lg px-2.5 py-1 text-[10.5px] font-bold transition-colors ${
-                            !isRoundTrip
-                              ? "bg-card text-foreground shadow-2xs"
-                              : "text-muted-foreground hover:text-foreground"
-                          }`}
-                        >
-                          Sekali jalan
-                        </button>
-                        <button
-                          type="button"
-                          role="tab"
-                          aria-selected={isRoundTrip}
-                          onClick={() => setTripType("roundtrip")}
-                          className={`cursor-pointer rounded-lg px-2.5 py-1 text-[10.5px] font-bold transition-colors ${
-                            isRoundTrip
-                              ? "bg-card text-foreground shadow-2xs"
-                              : "text-muted-foreground hover:text-foreground"
-                          }`}
-                        >
-                          Pulang-pergi
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      <div className="rounded-2xl border border-border/75 bg-card px-3 py-2">
-                        <p className="text-[10px] font-bold tracking-wide text-muted-foreground uppercase">
-                          {isRoundTrip ? "Estimasi tarif PP" : "Estimasi tarif"}
-                        </p>
-                        <p className="mt-0.5 text-sm font-extrabold tabular-nums text-foreground">
+                  <div className="border-b border-dashed border-border bg-muted/35 text-xs">
+                    <button
+                      type="button"
+                      aria-expanded={showFareDetail}
+                      onClick={() => setShowFareDetail((v) => !v)}
+                      className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 px-4 py-2.5 text-left transition-colors hover:bg-muted/60 md:min-h-10"
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <Ticket className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                        <span className="truncate font-bold tabular-nums text-foreground">
                           {activeTripFare.totalFareLabel}
-                        </p>
-                        <p className="mt-0.5 text-[10.5px] leading-snug text-muted-foreground tabular-nums">
-                          {routeFare.isFree
-                            ? isRoundTrip
-                              ? "Pergi + pulang gratis"
-                              : "Layanan gratis"
-                            : activeTripFare.prepaidFare > 0 &&
-                              (activeTripFare.ticketFare > 0 || activeTripFare.basoettaFare > 0)
-                            ? `Kartu ${formatRupiah(activeTripFare.prepaidFare)} + tiket ${formatRupiah(
-                                activeTripFare.ticketFare + activeTripFare.basoettaFare
-                              )}`
-                            : isRoundTrip
-                            ? "Pergi + pulang (2 arah)"
-                            : routeFare.segments.length > 1
-                            ? `${routeFare.segments.length} moda berbayar`
-                            : "1 arah perjalanan"}
-                        </p>
-                      </div>
-
-                      <div className="rounded-2xl border border-border/75 bg-card px-3 py-2">
-                        <p className="inline-flex items-center gap-1 text-[10px] font-bold tracking-wide text-muted-foreground uppercase">
-                          <CreditCard className="size-3" aria-hidden="true" />
-                          {isRoundTrip ? "Saldo aman di kartu (PP)" : "Saldo aman di kartu"}
-                        </p>
-                        {routeFare.hasPrepaidTap ? (
-                          <>
-                            <p className="mt-0.5 text-sm font-extrabold tabular-nums text-foreground">
-                              {formatRupiah(activeTripFare.safePrepaidBalance)}
-                            </p>
-                            <p className="mt-0.5 text-[10.5px] leading-snug text-muted-foreground tabular-nums">
-                              Aman semua gate · sisa{" "}
-                              {formatRupiah(activeTripFare.remainingAfterPrepaid)}
-                            </p>
-                          </>
-                        ) : routeFare.hasKmtOrTicket ? (
-                          <>
-                            <p className="mt-0.5 text-sm font-extrabold tabular-nums text-foreground">
-                              {formatRupiah(activeTripFare.safeKmtBalance)} (KMT)
-                            </p>
-                            <p className="mt-0.5 text-[10.5px] leading-snug text-muted-foreground tabular-nums">
-                              Kartu bank pakai tiket QR ({formatRupiah(activeTripFare.basoettaFare)})
-                            </p>
-                          </>
+                          {isRoundTrip && !routeFare.isFree ? " PP" : ""}
+                          <span className="font-medium text-muted-foreground">
+                            {routeFare.hasPrepaidTap
+                              ? ` · Min. saldo ${formatRupiah(activeTripFare.safePrepaidBalance)}`
+                              : routeFare.hasKmtOrTicket
+                              ? ` · KMT min. ${formatRupiah(activeTripFare.safeKmtBalance)}`
+                              : routeFare.hasTicketOnly
+                              ? " · Tiket Access by KAI"
+                              : " · Tanpa kartu tap"}
+                          </span>
+                        </span>
+                      </span>
+                      <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-primary">
+                        {showFareDetail ? "Tutup" : "Detail & PP"}
+                        {showFareDetail ? (
+                          <ChevronUp className="size-3.5" aria-hidden="true" />
                         ) : (
-                          <>
-                            <p className="mt-0.5 text-sm font-extrabold text-foreground">
-                              Tidak perlu kartu tap
-                            </p>
-                            <p className="mt-0.5 text-[10.5px] leading-snug text-muted-foreground">
-                              {routeFare.hasTicketOnly
-                                ? isRoundTrip
-                                  ? "Pesan 2× tiket via Access by KAI"
-                                  : "Pesan tiket via Access by KAI"
-                                : "Gratis (Rp 0), langsung naik di halte"}
-                            </p>
-                          </>
+                          <ChevronDown className="size-3.5" aria-hidden="true" />
                         )}
-                      </div>
-                    </div>
+                      </span>
+                    </button>
 
-                    {/* Catatan tambahan lintas kartu / integrasi / jam sibuk */}
-                    <div className="space-y-1 text-[10.5px] leading-relaxed text-muted-foreground">
-                      {routeFare.hasPrepaidTap && routeFare.hasTicketOnly && (
-                        <p>
-                          Segmen KA Lokal tidak memakai tap kartu—pesan{" "}
-                          {isRoundTrip ? "2× tiket" : "tiket"} (
-                          <span className="font-bold tabular-nums text-foreground">
-                            {formatRupiah(activeTripFare.ticketFare)}
-                          </span>
-                          ) via Access by KAI.
-                        </p>
-                      )}
-                      {routeFare.hasPrepaidTap && routeFare.hasKmtOrTicket && (
-                        <p>
-                          Segmen Basoetta memakai tiket QR (
-                          <span className="font-bold tabular-nums text-foreground">
-                            {formatRupiah(activeTripFare.basoettaFare)}
-                          </span>
-                          ) atau KMT terpisah min.{" "}
-                          <span className="font-bold tabular-nums text-foreground">
-                            {formatRupiah(activeTripFare.safeKmtBalance)}
-                          </span>
-                          .
-                        </p>
-                      )}
-                      {routeFare.jakLingkoEligible && (
-                        <p>
-                          <span className="font-bold text-foreground">
-                            Integrasi JakLingko (maks {isRoundTrip ? "Rp 20.000 PP" : "Rp 10.000"}):
-                          </span>{" "}
-                          berlaku jika kartu sudah diaktivasi, namun batas saldo min. tap-in gate awal
-                          tetap berlaku.
-                        </p>
-                      )}
-                      {isRoundTrip && hasLrtJabodebekOffPeak && (
-                        <p>
-                          Jika perjalanan pulang bertepatan jam sibuk LRT Jabodebek (06.00–08.59 /
-                          16.00–19.59 hari kerja), siapkan cadangan tambahan hingga +Rp 10.000.
-                        </p>
-                      )}
-                    </div>
+                    {showFareDetail && (
+                      <div className="space-y-2.5 border-t border-border/60 px-4 pt-2.5 pb-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-bold text-foreground">Tarif &amp; saldo kartu</span>
+                          <div
+                            role="tablist"
+                            aria-label="Pilih sekali jalan atau pulang-pergi"
+                            className="inline-flex gap-1 rounded-xl bg-muted p-1"
+                          >
+                            <button
+                              type="button"
+                              role="tab"
+                              aria-selected={!isRoundTrip}
+                              onClick={() => setTripType("oneway")}
+                              className={`min-h-9 cursor-pointer rounded-lg px-2.5 text-xs font-bold transition-colors md:h-8 md:min-h-0 ${
+                                !isRoundTrip
+                                  ? "bg-card text-foreground shadow-2xs"
+                                  : "text-muted-foreground hover:text-foreground"
+                              }`}
+                            >
+                              Sekali jalan
+                            </button>
+                            <button
+                              type="button"
+                              role="tab"
+                              aria-selected={isRoundTrip}
+                              onClick={() => setTripType("roundtrip")}
+                              className={`min-h-9 cursor-pointer rounded-lg px-2.5 text-xs font-bold transition-colors md:h-8 md:min-h-0 ${
+                                isRoundTrip
+                                  ? "bg-card text-foreground shadow-2xs"
+                                  : "text-muted-foreground hover:text-foreground"
+                              }`}
+                            >
+                              Pulang-pergi
+                            </button>
+                          </div>
+                        </div>
 
-                    {/* Simulasi saldo tiap gate (muncul saat pindah moda atau mode Pulang-pergi) */}
-                    {activeGateSteps.length >= 2 && (
-                      <div className="pt-0.5">
-                        <button
-                          type="button"
-                          aria-expanded={showGateSim}
-                          onClick={() => setShowGateSim((v) => !v)}
-                          className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-card px-2.5 py-1 text-[10.5px] font-bold text-primary shadow-2xs ring-1 ring-border/75 transition-colors hover:bg-muted"
-                        >
-                          {showGateSim ? (
-                            <ChevronUp className="size-3" aria-hidden="true" />
-                          ) : (
-                            <ChevronDown className="size-3" aria-hidden="true" />
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                          <div className="rounded-2xl bg-card px-3 py-2.5">
+                            <p className="text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
+                              {isRoundTrip ? "Estimasi tarif PP" : "Estimasi tarif"}
+                            </p>
+                            <p className="mt-0.5 text-sm font-extrabold tabular-nums text-foreground">
+                              {activeTripFare.totalFareLabel}
+                            </p>
+                            <p className="mt-0.5 text-xs leading-snug text-muted-foreground tabular-nums">
+                              {routeFare.isFree
+                                ? isRoundTrip
+                                  ? "Pergi + pulang gratis"
+                                  : "Layanan gratis"
+                                : activeTripFare.prepaidFare > 0 &&
+                                  (activeTripFare.ticketFare > 0 || activeTripFare.basoettaFare > 0)
+                                ? `Kartu ${formatRupiah(activeTripFare.prepaidFare)} + tiket ${formatRupiah(
+                                    activeTripFare.ticketFare + activeTripFare.basoettaFare
+                                  )}`
+                                : isRoundTrip
+                                ? "Pergi + pulang (2 arah)"
+                                : routeFare.segments.length > 1
+                                ? `${routeFare.segments.length} moda berbayar`
+                                : "1 arah perjalanan"}
+                            </p>
+                          </div>
+
+                          <div className="rounded-2xl bg-card px-3 py-2.5">
+                            <p className="inline-flex items-center gap-1 text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
+                              <CreditCard className="size-3" aria-hidden="true" />
+                              {isRoundTrip ? "Saldo aman di kartu (PP)" : "Saldo aman di kartu"}
+                            </p>
+                            {routeFare.hasPrepaidTap ? (
+                              <>
+                                <p className="mt-0.5 text-sm font-extrabold tabular-nums text-foreground">
+                                  {formatRupiah(activeTripFare.safePrepaidBalance)}
+                                </p>
+                                <p className="mt-0.5 text-xs leading-snug text-muted-foreground tabular-nums">
+                                  Aman semua gate · sisa{" "}
+                                  {formatRupiah(activeTripFare.remainingAfterPrepaid)}
+                                </p>
+                              </>
+                            ) : routeFare.hasKmtOrTicket ? (
+                              <>
+                                <p className="mt-0.5 text-sm font-extrabold tabular-nums text-foreground">
+                                  {formatRupiah(activeTripFare.safeKmtBalance)} (KMT)
+                                </p>
+                                <p className="mt-0.5 text-xs leading-snug text-muted-foreground tabular-nums">
+                                  Kartu bank pakai tiket QR ({formatRupiah(activeTripFare.basoettaFare)})
+                                </p>
+                              </>
+                            ) : (
+                              <>
+                                <p className="mt-0.5 text-sm font-extrabold text-foreground">
+                                  Tidak perlu kartu tap
+                                </p>
+                                <p className="mt-0.5 text-xs leading-snug text-muted-foreground">
+                                  {routeFare.hasTicketOnly
+                                    ? isRoundTrip
+                                      ? "Pesan 2× tiket via Access by KAI"
+                                      : "Pesan tiket via Access by KAI"
+                                    : "Gratis (Rp 0), langsung naik di halte"}
+                                </p>
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Catatan tambahan lintas kartu / integrasi / jam sibuk */}
+                        <div className="space-y-1 text-xs leading-relaxed text-muted-foreground">
+                          {routeFare.hasPrepaidTap && routeFare.hasTicketOnly && (
+                            <p>
+                              Segmen KA Lokal tidak memakai tap kartu—pesan{" "}
+                              {isRoundTrip ? "2× tiket" : "tiket"} (
+                              <span className="font-bold tabular-nums text-foreground">
+                                {formatRupiah(activeTripFare.ticketFare)}
+                              </span>
+                              ) via Access by KAI.
+                            </p>
                           )}
-                          {showGateSim
-                            ? "Sembunyikan simulasi tap-in"
-                            : `Simulasi saldo tiap tap-in (${activeGateSteps.length} gate)`}
-                        </button>
+                          {routeFare.hasPrepaidTap && routeFare.hasKmtOrTicket && (
+                            <p>
+                              Segmen Basoetta memakai tiket QR (
+                              <span className="font-bold tabular-nums text-foreground">
+                                {formatRupiah(activeTripFare.basoettaFare)}
+                              </span>
+                              ) atau KMT terpisah min.{" "}
+                              <span className="font-bold tabular-nums text-foreground">
+                                {formatRupiah(activeTripFare.safeKmtBalance)}
+                              </span>
+                              .
+                            </p>
+                          )}
+                          {routeFare.jakLingkoEligible && (
+                            <p>
+                              <span className="font-bold text-foreground">
+                                Integrasi JakLingko (maks {isRoundTrip ? "Rp 20.000 PP" : "Rp 10.000"}):
+                              </span>{" "}
+                              berlaku jika kartu sudah diaktivasi, namun batas saldo min. tap-in gate awal
+                              tetap berlaku.
+                            </p>
+                          )}
+                          {isRoundTrip && hasLrtJabodebekOffPeak && (
+                            <p>
+                              Jika perjalanan pulang bertepatan jam sibuk LRT Jabodebek (06.00–08.59 /
+                              16.00–19.59 hari kerja), siapkan cadangan tambahan hingga +Rp 10.000.
+                            </p>
+                          )}
+                        </div>
 
-                        {showGateSim && (
-                          <ol className="mt-2 divide-y divide-border/60 overflow-hidden rounded-2xl border border-border/75 bg-card">
-                            {activeGateSteps.map((st, si) => (
-                              <li
-                                key={`${st.phase}-${st.label}-${si}`}
-                                className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-[11px]"
-                              >
-                                <div className="min-w-0 flex-1">
-                                  <div className="flex items-center gap-1.5">
-                                    <Badge
-                                      variant={st.phase === "Pulang" ? "secondary" : "outline"}
-                                      className="h-4 px-1.5 text-[9.5px] font-bold"
-                                    >
-                                      {st.phase}
-                                    </Badge>
-                                    <span className="truncate font-bold text-foreground">
-                                      {st.label}
-                                    </span>
-                                  </div>
-                                  <p className="mt-0.5 text-[10px] text-muted-foreground tabular-nums">
-                                    Min. tap {formatRupiah(st.minTap)} · potong{" "}
-                                    {formatRupiah(st.fare)}
-                                  </p>
-                                </div>
-                                <div className="shrink-0 text-right tabular-nums">
-                                  <p className="font-extrabold text-foreground">
-                                    {formatRupiah(st.balanceBefore)} → {formatRupiah(st.balanceAfter)}
-                                  </p>
-                                  <p className="text-[9.5px] font-semibold text-muted-foreground">
-                                    Tap-in lolos
-                                  </p>
-                                </div>
-                              </li>
-                            ))}
-                          </ol>
+                        {/* Simulasi saldo tiap gate (muncul saat pindah moda atau mode Pulang-pergi) */}
+                        {activeGateSteps.length >= 2 && (
+                          <div className="pt-0.5">
+                            <button
+                              type="button"
+                              aria-expanded={showGateSim}
+                              onClick={() => setShowGateSim((v) => !v)}
+                              className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full bg-card px-3 py-1.5 text-[11px] font-bold text-primary shadow-2xs ring-1 ring-border/75 transition-colors hover:bg-muted"
+                            >
+                              {showGateSim ? (
+                                <ChevronUp className="size-3.5" aria-hidden="true" />
+                              ) : (
+                                <ChevronDown className="size-3.5" aria-hidden="true" />
+                              )}
+                              {showGateSim
+                                ? "Sembunyikan simulasi tap-in"
+                                : `Simulasi saldo tiap tap-in (${activeGateSteps.length} gate)`}
+                            </button>
+
+                            {showGateSim && (
+                              <ol className="mt-2 divide-y divide-border/60 overflow-hidden rounded-2xl bg-card">
+                                {activeGateSteps.map((st, si) => (
+                                  <li
+                                    key={`${st.phase}-${st.label}-${si}`}
+                                    className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
+                                  >
+                                    <div className="min-w-0 flex-1">
+                                      <div className="flex items-center gap-1.5">
+                                        <Badge
+                                          variant={st.phase === "Pulang" ? "secondary" : "outline"}
+                                          className="h-5 px-1.5 text-[11px] font-bold"
+                                        >
+                                          {st.phase}
+                                        </Badge>
+                                        <span className="truncate font-bold text-foreground">
+                                          {st.label}
+                                        </span>
+                                      </div>
+                                      <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
+                                        Min. tap {formatRupiah(st.minTap)} · potong{" "}
+                                        {formatRupiah(st.fare)}
+                                      </p>
+                                    </div>
+                                    <div className="shrink-0 text-right tabular-nums">
+                                      <p className="font-extrabold text-foreground">
+                                        {formatRupiah(st.balanceBefore)} → {formatRupiah(st.balanceAfter)}
+                                      </p>
+                                      <p className="text-[11px] font-semibold text-muted-foreground">
+                                        Tap-in lolos
+                                      </p>
+                                    </div>
+                                  </li>
+                                ))}
+                              </ol>
+                            )}
+                          </div>
                         )}
                       </div>
                     )}
@@ -1334,7 +1385,7 @@ export default function RoutePlanner({
                           </div>
                           <Badge
                             variant="secondary"
-                            className="h-5 shrink-0 px-2 text-[10.5px] font-bold text-foreground"
+                            className="h-5 shrink-0 px-2 text-[11px] font-bold text-foreground"
                           >
                             {q.est}
                           </Badge>

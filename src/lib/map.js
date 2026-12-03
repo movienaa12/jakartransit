@@ -229,8 +229,6 @@ export function createTransitMap(container, data, callbacks = {}) {
           <button type="button" class="ptj-popup-btn ptj-popup-btn--primary" data-sched="${escapeHtml(st.id)}">${
             isOperational ? "Jadwal" : "Detail"
           }</button>
-          <a class="ptj-popup-btn" href="https://www.google.com/maps?q=${st.lat},${st.lng}" target="_blank" rel="noopener">Maps</a>
-          <button type="button" class="ptj-popup-btn" data-copy="${st.lat},${st.lng}">Salin</button>
         </div>
       </div>`;
   }
@@ -255,13 +253,6 @@ export function createTransitMap(container, data, callbacks = {}) {
       } else if (btn.dataset.dest) {
         callbacks.onSetDest?.(btn.dataset.dest);
         map.closePopup();
-      } else if (btn.dataset.copy) {
-        try {
-          await navigator.clipboard.writeText(btn.dataset.copy);
-          callbacks.onToast?.("Koordinat disalin ke papan klip");
-        } catch {
-          callbacks.onToast?.("Gagal menyalin koordinat");
-        }
       }
     });
   }
@@ -410,6 +401,7 @@ export function createTransitMap(container, data, callbacks = {}) {
     });
 
     marker.on("click", () => {
+      if (isMobile()) map.closePopup();
       callbacks.onSelectStation?.(st.id, { fromMap: true });
     });
 
@@ -591,7 +583,7 @@ export function createTransitMap(container, data, callbacks = {}) {
       }),
     }).addTo(map);
 
-    if (openPopup) {
+    if (openPopup && !isMobile()) {
       setTimeout(() => markers[stationId]?.openPopup(), reduceMotion ? 0 : 260);
     }
   }

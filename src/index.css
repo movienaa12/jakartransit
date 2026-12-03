@@ -466,7 +466,7 @@
 .ptj-popup-route-btns,
 .ptj-popup-actions {
   display: flex;
-  gap: 6px;
+  gap: 8px;
   margin-top: 4px;
 }
 
@@ -478,16 +478,17 @@
 .ptj-popup-btn {
   flex: 1;
   min-width: 0;
+  min-height: 38px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 6px 8px;
+  padding: 8px 10px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border);
   background: var(--secondary);
   color: var(--secondary-foreground);
   font: inherit;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   text-decoration: none;
   white-space: nowrap;
@@ -570,7 +571,7 @@
   color: var(--primary-foreground);
 }
 
-.leaflet-interactive:focus {
+.leaflet-interactive:focus:not(:focus-visible) {
   outline: none;
 }
 
@@ -614,6 +615,17 @@
   display: grid !important;
   place-items: center;
   transition: opacity 0.2s ease;
+}
+
+.station-marker::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 30px;
+  height: 30px;
+  transform: translate(-50%, -50%);
+  border-radius: 999px;
 }
 
 /* Simbol stasiun kereta bergaya peta transit: reguler (cincin), awal/akhir (cincin ganda), transit (kapsul multi-titik). */
