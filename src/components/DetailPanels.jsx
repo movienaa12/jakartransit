@@ -424,31 +424,14 @@ export function StackedStationRings({
  * Pil ringkas kode stasiun tambahan untuk stasiun transit multi-lin (mis. "LW01", "LJ01")
  * agar daftar tetap rapi, sejajar, dan tidak melelahkan mata.
  */
-export function StationExtraCodePills({ codes, maxVisible = 2, className = "" }) {
-  if (!codes || codes.length === 0) return null;
-  const shown = codes.slice(0, maxVisible);
-  const rest = codes.length - shown.length;
-
+export function StationExtraCodePills({ codes, maxVisible = 3, className = "" }) {
   return (
-    <span className={`inline-flex flex-wrap items-center gap-1 ${className}`}>
-      {shown.map((c) => (
-        <span
-          key={c.lineId}
-          className="inline-flex h-4.5 items-center gap-1 rounded-full border border-border/80 bg-muted/65 px-1.5 text-[10px] font-bold tabular-nums text-foreground"
-        >
-          <span
-            aria-hidden="true"
-            className={`size-1.5 shrink-0 rounded-full ${c.visual.bgClass}`}
-          />
-          {c.code}
-        </span>
-      ))}
-      {rest > 0 && (
-        <span className="inline-flex h-4.5 items-center rounded-full bg-muted px-1.5 text-[10px] font-bold tabular-nums text-muted-foreground">
-          +{rest}
-        </span>
-      )}
-    </span>
+    <TransitLineRings
+      codes={codes}
+      maxVisible={maxVisible}
+      showLabel={false}
+      className={className}
+    />
   );
 }
 
