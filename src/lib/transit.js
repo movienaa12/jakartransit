@@ -2810,9 +2810,13 @@ function gapekaTrainIndex(G) {
     const idx = Object.create(null);
     for (const [sid, grps] of Object.entries(G.stations || {})) {
       for (const grp of grps) {
+        const L = G.lintas?.[grp.l];
+        const rawLineId = (L && (L.line || L.name)) || grp.l || "";
+        const lineId = KRL_ALIAS_TO_ID[String(rawLineId).toLowerCase()] || rawLineId;
+        const dest = grp.d || "";
         for (const row of grp.r || []) {
           const tid = String(row[1]);
-          (idx[tid] || (idx[tid] = [])).push({ sid, min: row[0] });
+          (idx[tid] || (idx[tid] = [])).push({ sid, min: row[0], lineId, dest });
         }
       }
     }
@@ -2823,6 +2827,46 @@ function gapekaTrainIndex(G) {
 
 function canonicalStationKey(name) {
   return normalize(name).replace(/\bpriok\b/g, "priuk");
+}
+
+/**
+ * Bangun peta urutan indeks koridor yang valid dari `startId` ke `destId` untuk jalur linear/bercabang.
+ * Mengembalikan `null` untuk jalur loop (mis. `krl-C` atau shuttle loop BSD Link) atau bila ujung tidak cocok.
+ */
+function buildTripCorridorOrder(line, startId, destId) {
+  const stIds = line?.stations;
+  if (!Array.isArray(stIds) || stIds.length < 2 || !startId || !destId || startId === destId) {
+    return null;
+  }
+  // Jalur loop (Cikarang Loop & shuttle loop BSD Link) memiliki lebih dari satu lintasan valid.
+  if (line.id === "krl-C" || line.mode === "bsd") return null;
+
+  let seq = stIds;
+  // Cabang Nambo pada Lin Bogor (krl-B): Citayam (318841469) bercabang ke Bogor vs Pondok Rajeg..Nambo.
+  if (line.id === "krl-B") {
+    const citayamIdx = stIds.indexOf("318841469");
+    const namboStartIdx = stIds.indexOf("g26-pdr");
+    if (citayamIdx >= 0 && namboStartIdx > citayamIdx) {
+      const startRaw = stIds.indexOf(startId);
+      const destRaw = stIds.indexOf(destId);
+      const usesNamboBranch = startRaw >= namboStartIdx || destRaw >= namboStartIdx;
+      seq = usesNamboBranch
+        ? [...stIds.slice(0, citayamIdx + 1), ...stIds.slice(namboStartIdx)]
+        : stIds.slice(0, namboStartIdx);
+    }
+  }
+
+  const iStart = seq.indexOf(startId);
+  const iDest = seq.indexOf(destId);
+  if (iStart < 0 || iDest < 0 || iStart === iDest) return null;
+
+  const step = iDest > iStart ? 1 : -1;
+  const order = new Map();
+  for (let i = iStart, pos = 0; ; i += step, pos++) {
+    order.set(seq[i], pos);
+    if (i === iDest) break;
+  }
+  return order;
 }
 
 function matchStationOnLine(name, line, stationById) {
@@ -2868,10 +2912,28 @@ export function getDepartureTripStops(station, row, group, { stationById = {}, l
 
   // 1. KRL / Commuter Line via Gapeka 2026 (memiliki nomor KA)
   const G = typeof window !== "undefined" ? window.TRANSIT_GAPEKA : null;
+  const destSt = matchStationOnLine(group.dest, line, stationById);
+  const corridorOrder = buildTripCorridorOrder(line, station.id, destSt?.id);
+  const lineStationSet = Array.isArray(line?.stations) && line.stations.length ? new Set(line.stations) : null;
+  const destKey = canonicalStationKey(group.dest);
+  const isPlausibleHop = (prevStop, nextSt, nextSec) => {
+    if (!prevStop) return true;
+    const dt = nextSec - prevStop.sec;
+    if (dt < 0) return false;
+    const maxHopSec = Math.max(45 * 60, estimateHopSec(prevStop.station, nextSt) * 3);
+    return dt <= maxHopSec;
+  };
+
   if (row.tid && G) {
     const idx = gapekaTrainIndex(G);
-    const rawHits = idx?.[String(row.tid)] || idx?.[String(row.tid).toUpperCase()];
-    if (rawHits && rawHits.length > 0) {
+    const allHits = idx?.[String(row.tid)] || idx?.[String(row.tid).toUpperCase()];
+    // Kunci ke satu perjalanan pada jalur (lineId) dan tujuan (dest) yang sama
+    const rawHits = (allHits || []).filter((h) => {
+      if (group.lineId && h.lineId && h.lineId !== group.lineId) return false;
+      if (destKey && h.dest && canonicalStationKey(h.dest) !== destKey) return false;
+      return true;
+    });
+    if (rawHits.length > 0) {
       const startMin = Math.round((row.depSec || 0) / 60) % 1440;
       const normalized = rawHits
         .map((h) => {
@@ -2888,23 +2950,38 @@ export function getDepartureTripStops(station, row, group, { stationById = {}, l
       if (startIdx >= 0) {
         const seen = new Set();
         const stops = [];
+        let lastCorridorPos = -1;
         for (let i = startIdx; i < normalized.length; i++) {
           const h = normalized[i];
           if (seen.has(h.sid)) continue;
           const st = stationById[h.sid];
           if (!st || !isStationOperational(st)) continue;
-          seen.add(h.sid);
+
+          // Tolak stasiun di luar koridor jalur (kecuali tujuan lanjutan eksplisit, mis. Jakarta Kota dari KPB)
+          if (lineStationSet && !lineStationSet.has(h.sid) && h.sid !== destSt?.id) continue;
+
+          // Kunci pada segmen & arah koridor yang valid (asal -> tujuan), tanpa berbalik arah
+          if (corridorOrder) {
+            const pos = corridorOrder.get(h.sid);
+            if (pos === undefined || pos <= lastCorridorPos) continue;
+          }
+
           const sec = h.min * 60;
+          const prevStop = stops.length > 0 ? stops[stops.length - 1] : null;
+          if (prevStop && !isPlausibleHop(prevStop, st, sec)) continue;
+
+          seen.add(h.sid);
+          if (corridorOrder) lastCorridorPos = corridorOrder.get(h.sid);
           stops.push({
             station: st,
             sec,
             time: clockOf(sec),
             exact: true,
           });
+          if (destSt && h.sid === destSt.id) break;
         }
 
         // Lengkapi stasiun tujuan akhir kereta (di Gapeka stasiun akhir tidak punya baris keberangkatan)
-        const destSt = matchStationOnLine(group.dest, line, stationById);
         if (destSt && !seen.has(destSt.id) && stops.length > 0) {
           const prev = stops[stops.length - 1];
           // Segmen Kampung Bandan -> Jakarta Kota ~5 menit (sesuai Gapeka 2026: 22.00->22.05, 23.39->23.44)
@@ -2965,24 +3042,33 @@ export function getDepartureTripStops(station, row, group, { stationById = {}, l
         if (!hit || hit[2] < startOff) continue;
         const st = stationById[sid];
         if (!st || !isStationOperational(st)) continue;
+        if (lineStationSet && !lineStationSet.has(sid) && sid !== destSt?.id) continue;
         matches.push({ station: st, off: hit[2] });
       }
       matches.sort((a, b) => a.off - b.off);
       const seen = new Set();
       const stops = [];
+      let lastCorridorPos = -1;
       for (const m of matches) {
         if (seen.has(m.station.id)) continue;
-        seen.add(m.station.id);
+        if (corridorOrder) {
+          const pos = corridorOrder.get(m.station.id);
+          if (pos === undefined || pos <= lastCorridorPos) continue;
+        }
         const sec = (row.depSec || 0) + (m.off - startOff);
+        const prevStop = stops.length > 0 ? stops[stops.length - 1] : null;
+        if (prevStop && !isPlausibleHop(prevStop, m.station, sec)) continue;
+        seen.add(m.station.id);
+        if (corridorOrder) lastCorridorPos = corridorOrder.get(m.station.id);
         stops.push({
           station: m.station,
           sec,
           time: clockOf(sec),
           exact: true,
         });
+        if (destSt && m.station.id === destSt.id) break;
       }
       // Lengkapi stasiun tujuan akhir (di TT.synth, stasiun akhir arah tersebut tidak masuk indeks keberangkatan)
-      const destSt = matchStationOnLine(group.dest, line, stationById);
       if (destSt && !seen.has(destSt.id) && stops.length > 0) {
         const prev = stops[stops.length - 1];
         const arrSec = prev.sec + estimateHopSec(prev.station, destSt);

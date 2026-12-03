@@ -1363,3 +1363,134 @@ test("Kalayang Bandara Soekarno-Hatta includes OSM route, KL01-KL04 codes, free 
     globalThis.window = prevWindow;
   }
 });
+
+test("getDepartureTripStops locks Cisauk -> Tanah Abang and Nambo trips to valid corridor direction without off-direction stops or time jumps", () => {
+  const loadWin = (rel, marker) => {
+    const txt = fs.readFileSync(new URL(rel, import.meta.url), "utf8");
+    const pos = txt.lastIndexOf(marker);
+    const eq = txt.indexOf("=", pos);
+    return JSON.parse(txt.slice(eq + 1).replace(/;?\s*$/, ""));
+  };
+  const stById = Object.fromEntries(data.stations.map((s) => [s.id, s]));
+  const gapeka = loadWin("../../js/gapeka.js", "window.TRANSIT_GAPEKA");
+  const relasi = loadWin("../../js/relasi.js", "window.TRANSIT_RELASI");
+  const timetables = loadWin("../../js/timetables.js", "window.TRANSIT_TIMETABLES");
+
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    TRANSIT_GAPEKA: gapeka,
+    TRANSIT_RELASI: relasi,
+    TRANSIT_TIMETABLES: timetables,
+  };
+
+  try {
+    // 1. Kasus laporan pengguna: Cisauk (R09) 18:35 KA 1763 -> Tanah Abang (R01)
+    const cisauk = byName("Cisauk");
+    const cskBoard = getStationBoard(cisauk, lineById, { sec: 18 * 3600 + 30 * 60, dow: 2, d: 3, m: 12, y: 2026 });
+    const thbGrp = cskBoard.allItems.find((g) => g.lineId === "krl-R" && g.dest === "Tanah Abang");
+    assert.ok(thbGrp, "expected Cisauk -> Tanah Abang group");
+    const r1763 = thbGrp.allRows.find((r) => r.tid === "1763");
+    assert.ok(r1763 && r1763.time === "18:35", "expected KA 1763 at 18:35 from Cisauk");
+
+    const trip1763 = getDepartureTripStops(cisauk, r1763, thbGrp, { stationById: stById, lineById });
+    assert.ok(trip1763);
+    assert.deepEqual(
+      trip1763.stops.map((s) => s.station.name),
+      [
+        "Cisauk",
+        "Serpong",
+        "Rawa Buntu",
+        "Sudimara",
+        "Jurangmangu",
+        "Pondok Ranji",
+        "Kebayoran",
+        "Palmerah",
+        "Tanah Abang",
+      ]
+    );
+    assert.equal(trip1763.stops.some((s) => s.station.name === "Cikoya"), false);
+    for (let i = 1; i < trip1763.stops.length; i++) {
+      const dt = trip1763.stops[i].sec - trip1763.stops[i - 1].sec;
+      assert.ok(dt > 0 && dt <= 20 * 60, `unexpected hop ${dt}s at stop ${i}`);
+    }
+    assert.equal(trip1763.stops.at(-2).time, "19:09"); // Palmerah
+    assert.ok(trip1763.stops.at(-1).sec < 19 * 3600 + 30 * 60, `Tanah Abang arrival too late: ${trip1763.stops.at(-1).time}`);
+
+    // 2. Cikoya (R19) tampil pada posisi & jam benar di antara Maja (R20) dan Tigaraksa (R18) untuk kedua arah
+    const maja = byName("Maja");
+    const majaBoard = getStationBoard(maja, lineById, { sec: 17 * 3600 + 50 * 60, dow: 2, d: 3, m: 12, y: 2026 });
+    const majaThbGrp = majaBoard.allItems.find((g) => g.lineId === "krl-R" && g.dest === "Tanah Abang");
+    const maja1763 = majaThbGrp.allRows.find((r) => r.tid === "1763");
+    const tripMaja1763 = getDepartureTripStops(maja, maja1763, majaThbGrp, { stationById: stById, lineById });
+    assert.deepEqual(
+      tripMaja1763.stops.slice(0, 3).map((s) => [s.station.name, s.time]),
+      [
+        ["Maja", "17:54"],
+        ["Cikoya", "17:58"],
+        ["Tigaraksa", "18:02"],
+      ]
+    );
+
+    const thb = byName("Tanah Abang");
+    const thbBoard = getStationBoard(thb, lineById, { sec: 4 * 3600 + 45 * 60, dow: 2, d: 3, m: 12, y: 2026 });
+    const rkGrp = thbBoard.allItems.find((g) => g.lineId === "krl-R" && g.dest === "Rangkasbitung");
+    const r1608 = rkGrp.allRows.find((r) => r.tid === "1608");
+    const trip1608 = getDepartureTripStops(thb, r1608, rkGrp, { stationById: stById, lineById });
+    const ckyIdx = trip1608.stops.findIndex((s) => s.station.name === "Cikoya");
+    assert.ok(ckyIdx > 0);
+    assert.equal(trip1608.stops[ckyIdx - 1].station.name, "Tigaraksa");
+    assert.equal(trip1608.stops[ckyIdx + 1].station.name, "Maja");
+    assert.equal(trip1608.stops[ckyIdx].time, "06:07");
+
+    // 3. Cabang Nambo (Pondok Rajeg b23) konsisten di antara Cibinong & Citayam, tanpa lompatan 240 menit
+    const nambo = byName("Nambo");
+    const nmoBoard = getStationBoard(nambo, lineById, { sec: 5 * 3600, dow: 2, d: 3, m: 12, y: 2026 });
+    const nmoJakk = nmoBoard.allItems.find((g) => g.lineId === "krl-B" && g.dest === "Jakarta Kota");
+    const r1501 = nmoJakk.allRows.find((r) => r.tid === "1501");
+    const trip1501 = getDepartureTripStops(nambo, r1501, nmoJakk, { stationById: stById, lineById });
+    assert.deepEqual(
+      trip1501.stops.slice(0, 4).map((s) => [s.station.name, s.time]),
+      [
+        ["Nambo", "04:55"],
+        ["Cibinong", "05:06"],
+        ["Pondok Rajeg", "05:10"],
+        ["Citayam", "05:17"],
+      ]
+    );
+    for (let i = 1; i < trip1501.stops.length; i++) {
+      const dt = trip1501.stops[i].sec - trip1501.stops[i - 1].sec;
+      assert.ok(dt > 0 && dt <= 20 * 60, `unexpected Nambo hop ${dt}s at stop ${i}`);
+    }
+
+    // 4. Proteksi defensif: jika data Gapeka korup menyisipkan stasiun di luar arah (Cikoya 21:54) atau KA/tujuan lain,
+    //    getDepartureTripStops tetap mengunci segmen Cisauk -> Tanah Abang secara valid.
+    globalThis.window = {
+      TRANSIT_GAPEKA: {
+        lintas: { rangkasbitung: { line: "krl-R", name: "Rangkasbitung" } },
+        stations: {
+          [cisauk.id]: [{ l: "rangkasbitung", d: "Tanah Abang", r: [[1115, "1763"]] }],
+          [byName("Serpong").id]: [{ l: "rangkasbitung", d: "Tanah Abang", r: [[1120, "1763"]] }],
+          [byName("Palmerah").id]: [{ l: "rangkasbitung", d: "Tanah Abang", r: [[1149, "1763"]] }],
+          "g26-cky": [{ l: "rangkasbitung", d: "Tanah Abang", r: [[1314, "1763"]] }],
+          [byName("Maja").id]: [{ l: "rangkasbitung", d: "Rangkasbitung", r: [[1155, "1763"]] }],
+        },
+      },
+      TRANSIT_RELASI: {},
+      TRANSIT_TIMETABLES: {},
+    };
+    const guarded = getDepartureTripStops(
+      cisauk,
+      { tid: "1763", depSec: 1115 * 60 },
+      { lineId: "krl-R", dest: "Tanah Abang" },
+      { stationById: stById, lineById }
+    );
+    assert.ok(guarded);
+    assert.deepEqual(
+      guarded.stops.map((s) => s.station.name),
+      ["Cisauk", "Serpong", "Palmerah", "Tanah Abang"]
+    );
+    assert.equal(guarded.stops.some((s) => s.station.name === "Cikoya" || s.station.name === "Maja"), false);
+  } finally {
+    globalThis.window = prevWindow;
+  }
+});
