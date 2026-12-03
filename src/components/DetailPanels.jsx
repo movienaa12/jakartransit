@@ -845,7 +845,7 @@ function TripStopTimeline({ trip, group, lineObj, vis, onSelectStation }) {
                     variant="secondary"
                     className="h-4 shrink-0 px-1.5 text-[9.5px] font-bold text-muted-foreground"
                   >
-                    Akhir
+                    {stop.continuationStop ? "Lanjut · Akhir" : "Akhir"}
                   </Badge>
                 )}
 
@@ -864,6 +864,26 @@ function TripStopTimeline({ trip, group, lineObj, vis, onSelectStation }) {
           );
         })}
       </ol>
+      {trip.continuation && (
+        <div className="mt-2 rounded-xl border border-dashed border-border bg-card/80 px-2.5 py-2 text-[11px] leading-snug text-muted-foreground">
+          <span className="font-bold text-foreground">
+            Lanjut sebagai KA {trip.continuation.tid}
+          </span>
+          {trip.continuation.dest && (
+            <span>
+              {" "}
+              → {trip.continuation.dest}
+              {trip.continuation.via ? ` (${trip.continuation.via})` : ""}
+            </span>
+          )}
+          {trip.continuation.time && (
+            <span className="font-semibold tabular-nums text-foreground">
+              {" "}
+              · ber. {formatDotClock(trip.continuation.time)}
+            </span>
+          )}
+        </div>
+      )}
     </>
   );
 }
@@ -1222,7 +1242,7 @@ export function StationDetailPanel({
                 {board.items.map((g) => {
                   const lineObj = lineById[g.lineId];
                   const vis = getLineVisual(lineObj || g.lineId, g.mode);
-                  const firstVia = g.rows.find((r) => r.via)?.via || g.lineName;
+                  const firstVia = g.viaGroup || g.rows.find((r) => r.via)?.via || g.lineName;
                   const vehicleWord =
                     g.mode === "tj" || g.mode === "bsd" ? "Bus terakhir" : "Kereta terakhir";
 
@@ -1297,8 +1317,8 @@ export function StationDetailPanel({
                                       Ke {g.dest}
                                     </span>
                                     {r.tid && (
-                                      <span className="rounded-md bg-muted px-1.5 py-0.5 text-[10.5px] font-semibold tabular-nums text-muted-foreground">
-                                        {r.tid}
+                                      <span className="rounded-md bg-muted px-1.5 py-0.5 text-[10.5px] font-bold tabular-nums text-foreground">
+                                        KA {r.tid}
                                       </span>
                                     )}
                                     {r.racket && (
@@ -1369,6 +1389,7 @@ export function StationDetailPanel({
                       <div className="flex items-center justify-between gap-2 border-t border-dashed border-border bg-muted/30 px-4 py-2.5 text-[11.5px]">
                         <span className="truncate text-muted-foreground">
                           {vehicleWord} ke {g.dest}
+                          {g.lastTid ? ` · KA ${g.lastTid}` : ""}
                         </span>
                         <span className="shrink-0 font-extrabold tabular-nums text-foreground">
                           {formatDotClock(g.lastTime)}
@@ -1417,6 +1438,14 @@ export function StationDetailPanel({
                         </p>
                       </div>
                     </div>
+                    {g.viaGroup && (
+                      <Badge
+                        variant="outline"
+                        className="h-5 shrink-0 border-border bg-card px-2 text-[10px] font-semibold text-muted-foreground"
+                      >
+                        {g.viaGroup}
+                      </Badge>
+                    )}
                   </CardHeader>
 
                   <Separator />
@@ -1454,7 +1483,7 @@ export function StationDetailPanel({
                                 onPreviewTrip?.(nextTrip?.route || null);
                               }
                             }}
-                            className={`cursor-pointer rounded-lg border px-2 py-1 text-[11px] font-bold tabular-nums transition-colors ${
+                            className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-bold tabular-nums transition-colors ${
                               isPicked
                                 ? "border-primary bg-primary text-primary-foreground shadow-2xs"
                                 : isNextUp
@@ -1464,7 +1493,16 @@ export function StationDetailPanel({
                                 : "border-border/80 bg-card text-foreground hover:bg-muted/70"
                             }`}
                           >
-                            {formatDotClock(r.time)}
+                            <span>{formatDotClock(r.time)}</span>
+                            {r.tid && (
+                              <span
+                                className={`text-[9.5px] font-semibold ${
+                                  isPicked ? "opacity-85" : "text-muted-foreground"
+                                }`}
+                              >
+                                KA {r.tid}
+                              </span>
+                            )}
                           </button>
                         );
                       })}
@@ -1472,17 +1510,33 @@ export function StationDetailPanel({
 
                     {activeRow && (
                       <div className="rounded-2xl border border-border/70 bg-muted/30 px-3 py-2.5">
-                        <div className="mb-1.5 flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-foreground">
-                          <span>Ke {g.dest}</span>
-                          {activeRow.tid && (
-                            <span className="rounded-md bg-card px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-muted-foreground">
-                              KA {activeRow.tid}
-                            </span>
-                          )}
-                          {activeRow.via && (
-                            <span className="text-[10.5px] font-medium text-muted-foreground">
-                              · {activeRow.via}
-                            </span>
+                        <div className="mb-1.5 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-foreground">
+                            <span>Ke {g.dest}</span>
+                            {activeRow.tid && (
+                              <span className="rounded-md bg-card px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-foreground">
+                                KA {activeRow.tid}
+                              </span>
+                            )}
+                            {activeRow.racket && (
+                              <Badge
+                                variant="outline"
+                                title="Full Racket"
+                                className="h-4 px-1.5 text-[9.5px] font-bold"
+                              >
+                                Full Racket
+                              </Badge>
+                            )}
+                            {activeRow.via && (
+                              <span className="text-[10.5px] font-medium text-muted-foreground">
+                                · {activeRow.via}
+                              </span>
+                            )}
+                          </div>
+                          {activeRow.ket && (
+                            <p className="text-[10.5px] leading-snug text-muted-foreground">
+                              {activeRow.ket}
+                            </p>
                           )}
                         </div>
                         <TripStopTimeline

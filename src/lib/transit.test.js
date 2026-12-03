@@ -1114,3 +1114,88 @@ test("getDepartureTripStops returns stop-by-stop times and route to terminus for
     globalThis.window = prevWindow;
   }
 });
+
+test("Basoetta Duri->Bogor option + fare and Blue Line branches, Pasar Senen one-way, Full Racket & Jakarta Kota continuations", () => {
+  const loadWin = (rel, marker) => {
+    const txt = fs.readFileSync(new URL(rel, import.meta.url), "utf8");
+    const idx = txt.lastIndexOf(marker);
+    const eq = txt.indexOf("=", idx);
+    return JSON.parse(txt.slice(eq + 1).replace(/;?\s*$/, ""));
+  };
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    TRANSIT_GAPEKA: loadWin("../../js/gapeka.js", "window.TRANSIT_GAPEKA"),
+    TRANSIT_RELASI: loadWin("../../js/relasi.js", "window.TRANSIT_RELASI"),
+    TRANSIT_TIMETABLES: loadWin("../../js/timetables.js", "window.TRANSIT_TIMETABLES"),
+  };
+
+  try {
+    const stById = Object.fromEntries(data.stations.map((s) => [s.id, s]));
+
+    // 1. Duri -> Bogor @ 07:10 & 08:00: tampilkan opsi KRL reguler DAN opsi Basoetta langsung (Rp 45.000)
+    const duri = byName("Duri");
+    const bogor = byName("Bogor");
+    const opts710 = findRouteOptions(data, duri.id, bogor.id, { sec: 7 * 3600 + 10 * 60, dow: 2 });
+    const basoettaOpt = opts710.find((o) => o.legs.length === 1 && o.legs[0].line.id === "krl-A");
+    const regularOpt = opts710.find((o) => o.legs.some((l) => l.type === "ride" && l.line.id === "krl-B"));
+    assert.ok(basoettaOpt, "expected direct Basoetta option for Duri -> Bogor");
+    assert.ok(regularOpt, "expected regular KRL option for Duri -> Bogor");
+    assert.equal(basoettaOpt.viaLabel, "Langsung · Basoetta");
+    assert.equal(basoettaOpt.departTime, "07.28");
+    assert.equal(estimateRouteFare(basoettaOpt).totalFare, 45000);
+    assert.ok(estimateRouteFare(regularOpt).totalFare <= 8000);
+
+    // 2. Blue Line Bekasi -> Kampung Bandan: 2 opsi cabang terpisah (via Pasar Senen vs via Manggarai) dengan KA berbeda
+    const bekasi = byName("Bekasi");
+    const kpb = byName("Kampung Bandan");
+    const bksKpb = findRouteOptions(data, bekasi.id, kpb.id, { sec: 8 * 3600, dow: 2 });
+    const viaPse = bksKpb.find((o) => o.viaLabel === "via Pasar Senen");
+    const viaMri = bksKpb.find((o) => o.viaLabel === "via Manggarai");
+    assert.ok(viaPse && viaMri, "expected distinct via Pasar Senen and via Manggarai options");
+    assert.notEqual(viaPse.legs[0].trainId, viaMri.legs[0].trainId);
+
+    // 3. Pasar Senen searah ke utara: Pasar Senen -> Bekasi naik dulu ke Kemayoran lalu pindah peron arah timur
+    const pse = byName("Pasar Senen");
+    const pseBks = findRouteOptions(data, pse.id, bekasi.id, { sec: 8 * 3600, dow: 2 });
+    assert.ok(pseBks.length >= 1);
+    assert.equal(pseBks[0].legs.length, 2);
+    assert.equal(pseBks[0].legs[0].stops.at(-1).name, "Kemayoran");
+    assert.equal(pseBks[0].legs[1].stops[0].name, "Kemayoran");
+    assert.equal(pseBks[0].legs[1].stops[1].name, "Gang Sentiong");
+    assert.ok(pseBks[0].legs[0].trainId && pseBks[0].legs[1].trainId);
+
+    // 4. Papan keberangkatan Jatinegara memisahkan Kampung Bandan via Manggarai & via Pasar Senen + sertakan lastTid
+    const jng = byName("Jatinegara");
+    const jngBoard = getStationBoard(jng, lineById, { sec: 8 * 3600, dow: 2, d: 3, m: 12, y: 2026 });
+    const kpbMriGrp = jngBoard.allItems.find(
+      (g) => g.lineId === "krl-C" && g.dest === "Kampung Bandan" && g.viaGroup === "via Manggarai"
+    );
+    const kpbPseGrp = jngBoard.allItems.find(
+      (g) => g.lineId === "krl-C" && g.dest === "Kampung Bandan" && g.viaGroup === "via Pasar Senen"
+    );
+    assert.ok(kpbMriGrp && kpbPseGrp);
+    assert.ok(kpbMriGrp.lastTid && kpbPseGrp.lastTid);
+
+    // 5. Full Racket KA 5505 menyertakan info lanjut sebagai KA 5506 di papan & timeline
+    const r5505 = kpbMriGrp.allRows.find((r) => r.tid === "5505");
+    assert.ok(r5505 && r5505.contTid === "5506");
+    assert.match(r5505.ket, /KA 5506/);
+    const trip5505 = getDepartureTripStops(jng, r5505, kpbMriGrp, { stationById: stById, lineById });
+    assert.equal(trip5505?.continuation?.tid, "5506");
+    assert.equal(trip5505?.continuation?.dest, "Cikarang");
+
+    // 6. KA malam Blue Line (6089, 6091, 6093) lanjut dari Kampung Bandan ke Jakarta Kota (termasuk lewat tengah malam)
+    const bksBoard = getStationBoard(bekasi, lineById, { sec: 21 * 3600, dow: 2, d: 3, m: 12, y: 2026 });
+    const jakkGrp = bksBoard.allItems.find((g) => g.lineId === "krl-C" && g.dest === "Jakarta Kota");
+    assert.ok(jakkGrp && jakkGrp.allRows.length === 3);
+    assert.equal(jakkGrp.lastTid, "6093");
+    const r6093 = jakkGrp.allRows.find((r) => r.tid === "6093");
+    const trip6093 = getDepartureTripStops(bekasi, r6093, jakkGrp, { stationById: stById, lineById });
+    assert.equal(trip6093.stops.at(-2).station.name, "Kampung Bandan");
+    assert.equal(trip6093.stops.at(-1).station.name, "Jakarta Kota");
+    assert.equal(trip6093.stops.at(-1).continuationStop, true);
+    assert.equal(trip6093.stops.at(-1).time, "00:40");
+  } finally {
+    globalThis.window = prevWindow;
+  }
+});
