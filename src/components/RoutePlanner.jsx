@@ -17,14 +17,19 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { BsdLinkNotice, ModeIcon, ModeRingBadge } from "@/components/DetailPanels.jsx";
+import {
+  BsdLinkNotice,
+  ModeIcon,
+  ModeRingBadge,
+  StackedStationRings,
+} from "@/components/DetailPanels.jsx";
 import TransitSearchBox from "@/components/TransitSearchBox.jsx";
 import {
   estimateRouteFare,
   formatRupiah,
   getLineDisplayName,
   getLineVisual,
-  getStationLineCode,
+  getStationCodes,
 } from "@/lib/transit.js";
 
 const SPEED_TAG_META = {
@@ -61,15 +66,13 @@ function formatDuration(mins) {
 }
 
 function StopRing({ line, stop, size = "xs" }) {
-  const sc = getStationLineCode(stop, line.id);
-  if (sc) {
+  if (getStationCodes(stop).length > 0) {
     return (
-      <ModeRingBadge
-        mode={line.mode}
-        line={line}
-        stationPrefix={sc.prefix}
-        stationNumber={sc.number}
+      <StackedStationRings
+        station={stop}
+        preferredLineId={line.id}
         size={size}
+        maxRings={2}
       />
     );
   }

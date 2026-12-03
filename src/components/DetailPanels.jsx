@@ -282,6 +282,65 @@ export function ModeRingBadge({
 }
 
 /**
+ * Tumpukan cincin kode stasiun ringkas (maks. 2 cincin bertumpuk rapi + lencana "+N" bila ≥3)
+ * untuk timeline keberangkatan & perencana rute. Cincin pertama selalu berada di posisi tetap
+ * (rata kiri) agar garis rel vertikal tetap lurus sejajar.
+ */
+export function StackedStationRings({
+  station,
+  preferredLineId,
+  lineById = {},
+  size = "xs",
+  maxRings = 2,
+  muted = false,
+  className = "",
+}) {
+  const allCodes = getStationCodes(station);
+  if (allCodes.length === 0) return null;
+
+  const ordered = preferredLineId
+    ? [
+        ...allCodes.filter((c) => c.lineId === preferredLineId),
+        ...allCodes.filter((c) => c.lineId !== preferredLineId),
+      ]
+    : allCodes;
+
+  const shown = ordered.slice(0, maxRings);
+  const extra = ordered.length - shown.length;
+  const overlapCls = size === "sm" ? "-ml-2.5" : "-ml-2";
+
+  return (
+    <span
+      aria-hidden="true"
+      className={`relative inline-flex shrink-0 items-center ${className}`}
+    >
+      {shown.map((c, idx) => (
+        <ModeRingBadge
+          key={c.lineId}
+          mode={c.mode}
+          line={lineById[c.lineId]}
+          lineId={c.lineId}
+          stationPrefix={c.prefix}
+          stationNumber={c.number}
+          size={size}
+          muted={muted}
+          className={
+            idx === 0
+              ? "relative z-20 ring-2 ring-card"
+              : `relative z-10 ring-2 ring-card ${overlapCls}`
+          }
+        />
+      ))}
+      {extra > 0 && (
+        <span className="relative z-30 -ml-1.5 flex h-4 min-w-4 items-center justify-center self-end rounded-full bg-foreground px-1 text-[8.5px] font-extrabold tabular-nums text-background ring-2 ring-card">
+          +{extra}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/**
  * Pil ringkas kode stasiun tambahan untuk stasiun transit multi-lin (mis. "LW01", "LJ01")
  * agar daftar tetap rapi, sejajar, dan tidak melelahkan mata.
  */
@@ -768,7 +827,7 @@ export function LineDetailPanel({
   );
 }
 
-function TripStopTimeline({ trip, group, lineObj, vis, onSelectStation }) {
+function TripStopTimeline({ trip, group, lineObj, lineById = {}, vis, onSelectStation }) {
   if (!trip || trip.stops.length < 2) {
     return (
       <p className="text-[11px] text-muted-foreground">
@@ -776,6 +835,7 @@ function TripStopTimeline({ trip, group, lineObj, vis, onSelectStation }) {
       </p>
     );
   }
+  const hasMultiRings = trip.stops.some((s) => getStationCodes(s.station).length > 1);
   return (
     <>
       <div className="mb-2 flex items-center justify-between gap-2 text-[10.5px] font-bold tracking-wide text-muted-foreground uppercase">
@@ -786,7 +846,7 @@ function TripStopTimeline({ trip, group, lineObj, vis, onSelectStation }) {
         {trip.stops.map((stop, si) => {
           const isFirst = si === 0;
           const isLast = si === trip.stops.length - 1;
-          const sc = getStationLineCode(stop.station, group.lineId);
+          const hasAnyCode = getStationCodes(stop.station).length > 0;
           return (
             <li key={`${stop.station.id}-${si}`} className="relative">
               <button
@@ -799,33 +859,35 @@ function TripStopTimeline({ trip, group, lineObj, vis, onSelectStation }) {
                     : "cursor-pointer hover:bg-card/80"
                 }`}
               >
-                <span className="relative flex w-7 shrink-0 items-center justify-center self-stretch">
+                <span
+                  className={`relative flex shrink-0 items-center self-stretch ${
+                    hasMultiRings ? "w-15" : "w-8"
+                  }`}
+                >
                   {!isFirst && (
                     <span
                       aria-hidden="true"
-                      className={`absolute top-0 bottom-1/2 w-[2.5px] rounded-full opacity-70 ${vis.bgClass}`}
+                      className={`absolute top-0 bottom-1/2 left-4 w-[2.5px] -translate-x-1/2 rounded-full opacity-70 ${vis.bgClass}`}
                     />
                   )}
                   {!isLast && (
                     <span
                       aria-hidden="true"
-                      className={`absolute top-1/2 bottom-0 w-[2.5px] rounded-full opacity-70 ${vis.bgClass}`}
+                      className={`absolute top-1/2 bottom-0 left-4 w-[2.5px] -translate-x-1/2 rounded-full opacity-70 ${vis.bgClass}`}
                     />
                   )}
-                  {sc ? (
-                    <ModeRingBadge
-                      mode={group.mode}
-                      line={lineObj}
-                      lineId={group.lineId}
-                      stationPrefix={sc.prefix}
-                      stationNumber={sc.number}
+                  {hasAnyCode ? (
+                    <StackedStationRings
+                      station={stop.station}
+                      preferredLineId={group.lineId}
+                      lineById={lineById}
                       size="xs"
-                      className="relative z-10"
+                      maxRings={2}
                     />
                   ) : (
                     <span
                       aria-hidden="true"
-                      className={`relative z-10 size-2.5 rounded-full border-2 bg-card ${vis.borderClass}`}
+                      className={`relative z-10 ml-[11px] size-2.5 rounded-full border-2 bg-card ${vis.borderClass}`}
                     />
                   )}
                 </span>
@@ -1375,6 +1437,7 @@ export function StationDetailPanel({
                                     trip={trip}
                                     group={g}
                                     lineObj={lineObj}
+                                    lineById={lineById}
                                     vis={vis}
                                     onSelectStation={onSelectStation}
                                   />
@@ -1543,6 +1606,7 @@ export function StationDetailPanel({
                           trip={activeTrip}
                           group={g}
                           lineObj={lineObj}
+                          lineById={lineById}
                           vis={vis}
                           onSelectStation={onSelectStation}
                         />
