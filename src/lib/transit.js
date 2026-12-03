@@ -345,7 +345,7 @@ export const KRL_LINE_META = {
   "krl-A": {
     code: "A",
     name: "Commuter Line Basoetta",
-    routeLabel: "Manggarai – Bandara Soekarno-Hatta",
+    routeLabel: "Bogor / Manggarai – Bandara Soekarno-Hatta",
     colorName: "Biru Tua",
     varName: "--line-krl-a",
     bgClass: "bg-line-krl-a",
@@ -529,6 +529,8 @@ export const STATION_NUMBERING = {
     "tanjung priok": ["TP", "05"],
   },
   "krl-A": {
+    bogor: ["A", ""],
+    "depok baru": ["A", ""],
     manggarai: ["A", "01"],
     "bni city": ["A", "02"],
     duri: ["A", "03"],
@@ -1119,8 +1121,8 @@ const LINE_TOPOLOGY_PATCH = {
     skip: [],
   },
   "krl-B": {
-    add: [["318841469", "1228345128"]],
-    skip: [["7880147174", "1228345128"]],
+    add: [["318841469", "g26-pdr"]],
+    skip: [["7880147174", "g26-pdr"]],
   },
   "bsd-D1": {
     add: [["bsd-9043791388", "bsd-6745436919"]],
@@ -2187,7 +2189,7 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
     const k = lineId + "\u0001" + dest;
     let x = groups.get(k);
     if (!x) {
-      x = { lineId, dest, next: [], last: 0 };
+      x = { lineId, dest, next: [], all: [], last: 0 };
       groups.set(k, x);
     }
     return x;
@@ -2196,10 +2198,14 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
     const x = grp(lineId, dest);
     if (dep > x.last) x.last = dep;
   };
-  const addNext = (lineId, dest, dep, tid) => {
+  const addAll = (lineId, dest, dep, tid = null, dirIdx = null) => {
+    const sortSec = dep < 4 * 3600 ? dep + 86400 : dep;
+    grp(lineId, dest).all.push({ depSec: sortSec, tid, dirIdx });
+  };
+  const addNext = (lineId, dest, dep, tid, dirIdx = null) => {
     const eff = effTime(dep, now.sec);
     if (eff < 0 || eff - now.sec > HORIZON) return;
-    grp(lineId, dest).next.push({ eff, tid });
+    grp(lineId, dest).next.push({ eff, tid, dirIdx });
   };
 
   const TT = typeof window !== "undefined" ? window.TRANSIT_TIMETABLES : null;
@@ -2225,6 +2231,7 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
         const batalAkhirPekan = ket.indexOf("Sabtu/Minggu") >= 0;
         if (!(batalAkhirPekan && wknd(now.dow))) {
           addLast(lineId, g.d, dep);
+          addAll(lineId, g.d, dep, r[1]);
           addNext(lineId, g.d, dep, r[1]);
         }
         if (dep < 4 * 3600) {
@@ -2300,7 +2307,8 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
         if (deps.length > 0) {
           addLast(lid, dir.to, deps[deps.length - 1] + off);
           for (const t0 of deps) {
-            addNext(lid, dir.to, t0 + off);
+            addAll(lid, dir.to, t0 + off, null, d);
+            addNext(lid, dir.to, t0 + off, null, d);
           }
           if (lid === "lrt-BK" || lid === "lrt-CB") srcs.add("lrt-jabodebek");
           else if (lid === "lrt-S") srcs.add("lrt-jakarta");
@@ -2313,11 +2321,10 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
       const win = dir.win?.all || (weekend ? dir.win?.weekend : dir.win?.weekday);
       for (const [s, e, hw] of win || []) {
         addLast(lid, dir.to, s + Math.floor((e - s) / hw) * hw + off);
-        const n0 = Math.max(0, Math.ceil((now.sec - 30 - off - s) / hw));
-        for (let t0 = s + n0 * hw, k = 0; t0 <= e && k < 400; t0 += hw, k++) {
+        for (let t0 = s, k = 0; t0 <= e && k < 400; t0 += hw, k++) {
           const dep = t0 + off;
-          addNext(lid, dir.to, dep);
-          if (dep < 86400 && dep > now.sec + HORIZON) break;
+          addAll(lid, dir.to, dep, null, d);
+          addNext(lid, dir.to, dep, null, d);
         }
         if (lid.startsWith("bsd-")) srcs.add("bsd");
         else anySynth = true;
@@ -2330,49 +2337,75 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
     g.next.sort((x, y) => x.eff - y.eff);
     const seen = new Set();
     g.next = g.next.filter((r) => (seen.has(r.eff) ? false : (seen.add(r.eff), true)));
+
+    g.all.sort((x, y) => x.depSec - y.depSec);
+    const seenAll = new Set();
+    g.all = g.all.filter((r) => {
+      const k = `${r.depSec}|${r.tid || ""}`;
+      if (seenAll.has(k)) return false;
+      seenAll.add(k);
+      return true;
+    });
   }
 
-  const list = [...groups.values()]
-    .filter((g) => g.next.length)
-    .sort((a, b) => a.next[0].eff - b.next[0].eff);
+  const nowOpSec = now.sec < 4 * 3600 ? now.sec + 86400 : now.sec;
+  const formatRow = (depSec, tid, dirIdx) => {
+    const mins = Math.round((depSec - now.sec) / 60);
+    const rl =
+      tid && window.TRANSIT_RELASI
+        ? window.TRANSIT_RELASI[tid] || window.TRANSIT_RELASI[String(tid).toUpperCase()]
+        : null;
+    const via = !rl
+      ? ""
+      : rl[3] & 1
+      ? "via Pasar Senen"
+      : rl[3] & 2
+      ? "via Manggarai"
+      : rl[0] === "Kpb" || rl[0] === "Jakk"
+      ? "via Kp. Bandan"
+      : "";
+    return {
+      time: clockOf(depSec),
+      depSec,
+      dirIdx: dirIdx ?? null,
+      mins,
+      isNow: mins >= 0 && mins < 1,
+      passed: depSec < nowOpSec - 30,
+      tid: tid ? String(tid) : "",
+      via,
+      racket: Boolean(rl && rl[1]),
+      ket: rl && rl[2] ? rl[2] : "",
+    };
+  };
 
-  const items = list.slice(0, 12).map((g) => {
+  const toBoardItem = (g, includeAll = false) => {
     const line = lineById[g.lineId];
-    const rows = g.next.slice(0, 3).map((r) => {
-      const mins = Math.round((r.eff - now.sec) / 60);
-      const rl =
-        r.tid && window.TRANSIT_RELASI
-          ? window.TRANSIT_RELASI[r.tid] || window.TRANSIT_RELASI[String(r.tid).toUpperCase()]
-          : null;
-      const via = !rl
-        ? ""
-        : rl[3] & 1
-        ? "via Pasar Senen"
-        : rl[3] & 2
-        ? "via Manggarai"
-        : rl[0] === "Kpb" || rl[0] === "Jakk"
-        ? "via Kp. Bandan"
-        : "";
-      return {
-        time: clockOf(r.eff),
-        mins,
-        isNow: mins < 1,
-        tid: r.tid ? String(r.tid) : "",
-        via,
-        racket: Boolean(rl && rl[1]),
-        ket: rl && rl[2] ? rl[2] : "",
-      };
-    });
+    const rows = g.next.slice(0, 3).map((r) => formatRow(r.eff, r.tid, r.dirIdx));
+    const allRows = includeAll ? g.all.map((r) => formatRow(r.depSec, r.tid, r.dirIdx)) : [];
     return {
       key: `${g.lineId}-${g.dest}`,
       lineId: g.lineId,
       lineName: line ? getLineDisplayName(line) : resolveKrlMeta(g.lineId)?.name || g.lineId,
       mode: line ? line.mode : "krl",
       dest: g.dest,
+      firstTime: g.all.length ? clockOf(g.all[0].depSec % 86400) : "",
       lastTime: clockOf(g.last % 86400),
+      totalCount: g.all.length,
       rows,
+      allRows,
     };
-  });
+  };
+
+  const list = [...groups.values()]
+    .filter((g) => g.next.length)
+    .sort((a, b) => a.next[0].eff - b.next[0].eff);
+
+  const items = list.slice(0, 12).map((g) => toBoardItem(g, false));
+
+  const allItems = [...groups.values()]
+    .filter((g) => g.all.length)
+    .sort((a, b) => b.all.length - a.all.length || a.dest.localeCompare(b.dest))
+    .map((g) => toBoardItem(g, true));
 
   const srcBits = [];
   if (srcs.has("gapeka"))
@@ -2391,11 +2424,182 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
     dateLabel,
     hasData: groups.size > 0,
     items,
+    allItems,
     extraCount: Math.max(0, list.length - 12),
     srcText: srcBits.join(" · "),
     hasGapeka: srcs.has("gapeka"),
     notes: [...notes],
   };
+}
+
+function gapekaTrainIndex(G) {
+  if (!G) return null;
+  if (!G._trainIdx) {
+    const idx = Object.create(null);
+    for (const [sid, grps] of Object.entries(G.stations || {})) {
+      for (const grp of grps) {
+        for (const row of grp.r || []) {
+          const tid = String(row[1]);
+          (idx[tid] || (idx[tid] = [])).push({ sid, min: row[0] });
+        }
+      }
+    }
+    G._trainIdx = idx;
+  }
+  return G._trainIdx;
+}
+
+function matchStationOnLine(name, line, stationById) {
+  const nq = normalize(name);
+  if (!nq) return null;
+  const candidates = (line?.stations || []).map((id) => stationById[id]).filter(Boolean);
+  const exact = candidates.find((s) => normalize(s.name) === nq);
+  if (exact) return exact;
+  const compact = nq.replace(/\s+/g, "");
+  const bySub =
+    candidates.find((s) => normalize(s.name).replace(/\s+/g, "") === compact) ||
+    candidates.find((s) => normalize(s.name).includes(nq) || nq.includes(normalize(s.name)));
+  if (bySub) return bySub;
+  // Cocokkan 2 kata awal (mis. "Dukuh Atas BNI" <-> "Dukuh Atas Bank Syariah Indonesia")
+  const prefix2 = nq.split(" ").slice(0, 2).join(" ");
+  if (prefix2.length >= 6) {
+    return candidates.find((s) => normalize(s.name).startsWith(prefix2)) || null;
+  }
+  return null;
+}
+
+// Bangun urutan jadwal pemberhentian dari stasiun saat ini hingga stasiun akhir kereta/bus
+// untuk ditampilkan saat pengguna mengetuk salah satu baris keberangkatan di papan stasiun.
+export function getDepartureTripStops(station, row, group, { stationById = {}, lineById = {} } = {}) {
+  if (!station || !row || !group) return null;
+  const line = lineById[group.lineId] || null;
+  const speedKmh =
+    line?.mode === "mrt" ? 45 : line?.mode === "lrt-jabodebek" ? 45 : line?.mode === "bsd" ? 22 : 42;
+  const estimateHopSec = (a, b) => {
+    if (!a || !b) return 180;
+    const m = haversineMeters(a, b);
+    return Math.max(120, Math.round(m / ((speedKmh * 1000) / 3600) + 35));
+  };
+
+  // 1. KRL / Commuter Line via Gapeka 2026 (memiliki nomor KA)
+  const G = typeof window !== "undefined" ? window.TRANSIT_GAPEKA : null;
+  if (row.tid && G) {
+    const idx = gapekaTrainIndex(G);
+    const rawHits = idx?.[String(row.tid)] || idx?.[String(row.tid).toUpperCase()];
+    if (rawHits && rawHits.length > 0) {
+      const startMin = Math.round((row.depSec || 0) / 60) % 1440;
+      const normalized = rawHits
+        .map((h) => {
+          let m = h.min;
+          if (m < startMin - 360) m += 1440;
+          return { sid: h.sid, min: m };
+        })
+        .sort((a, b) => a.min - b.min);
+
+      let startIdx = normalized.findIndex(
+        (h) => h.sid === station.id && Math.abs(h.min - startMin) <= 3
+      );
+      if (startIdx < 0) startIdx = normalized.findIndex((h) => h.sid === station.id);
+      if (startIdx >= 0) {
+        const seen = new Set();
+        const stops = [];
+        for (let i = startIdx; i < normalized.length; i++) {
+          const h = normalized[i];
+          if (seen.has(h.sid)) continue;
+          const st = stationById[h.sid];
+          if (!st || !isStationOperational(st)) continue;
+          seen.add(h.sid);
+          const sec = h.min * 60;
+          stops.push({
+            station: st,
+            sec,
+            time: clockOf(sec),
+            exact: true,
+          });
+        }
+
+        // Lengkapi stasiun tujuan akhir kereta (di Gapeka stasiun akhir tidak punya baris keberangkatan)
+        const destSt = matchStationOnLine(group.dest, line, stationById);
+        if (destSt && !seen.has(destSt.id) && stops.length > 0) {
+          const prev = stops[stops.length - 1];
+          const arrSec = prev.sec + estimateHopSec(prev.station, destSt);
+          stops.push({
+            station: destSt,
+            sec: arrSec,
+            time: clockOf(arrSec),
+            exact: false,
+          });
+        }
+
+        if (stops.length >= 2) {
+          return {
+            line,
+            stops,
+            route: line
+              ? { legs: [{ type: "ride", line, stops: stops.map((s) => s.station) }] }
+              : null,
+          };
+        }
+      }
+    }
+  }
+
+  // 2. MRT, LRT Jabodebek, LRT Jakarta, BSD Link via TT.synth
+  const TT = typeof window !== "undefined" ? window.TRANSIT_TIMETABLES : null;
+  const S = TT?.synth;
+  if (S?.index && row.dirIdx !== null && row.dirIdx !== undefined) {
+    const startEntry = (S.index[station.id] || []).find(
+      ([lid, d]) => lid === group.lineId && d === row.dirIdx
+    );
+    if (startEntry) {
+      const startOff = startEntry[2];
+      const matches = [];
+      for (const [sid, entries] of Object.entries(S.index)) {
+        const hit = entries.find(([lid, d]) => lid === group.lineId && d === row.dirIdx);
+        if (!hit || hit[2] < startOff) continue;
+        const st = stationById[sid];
+        if (!st || !isStationOperational(st)) continue;
+        matches.push({ station: st, off: hit[2] });
+      }
+      matches.sort((a, b) => a.off - b.off);
+      const seen = new Set();
+      const stops = [];
+      for (const m of matches) {
+        if (seen.has(m.station.id)) continue;
+        seen.add(m.station.id);
+        const sec = (row.depSec || 0) + (m.off - startOff);
+        stops.push({
+          station: m.station,
+          sec,
+          time: clockOf(sec),
+          exact: true,
+        });
+      }
+      // Lengkapi stasiun tujuan akhir (di TT.synth, stasiun akhir arah tersebut tidak masuk indeks keberangkatan)
+      const destSt = matchStationOnLine(group.dest, line, stationById);
+      if (destSt && !seen.has(destSt.id) && stops.length > 0) {
+        const prev = stops[stops.length - 1];
+        const arrSec = prev.sec + estimateHopSec(prev.station, destSt);
+        stops.push({
+          station: destSt,
+          sec: arrSec,
+          time: clockOf(arrSec),
+          exact: false,
+        });
+      }
+      if (stops.length >= 2) {
+        return {
+          line,
+          stops,
+          route: line
+            ? { legs: [{ type: "ride", line, stops: stops.map((s) => s.station) }] }
+            : null,
+        };
+      }
+    }
+  }
+
+  return null;
 }
 
 export function getLineSchedule(lineId) {

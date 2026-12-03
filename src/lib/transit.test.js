@@ -11,6 +11,7 @@ import {
   findRoute,
   findRouteOptions,
   formatRupiah,
+  getDepartureTripStops,
   getLineDisplayName,
   getLineFareInfo,
   getLineVisual,
@@ -268,7 +269,7 @@ test("findRoute closes Cikarang loop (Jatinegara -> Matraman -> Tanah Abang) and
   assert.equal(ctaToNmo.transfers, 0);
   assert.deepEqual(
     ctaToNmo.legs[0].stops.map((s) => s.name),
-    ["Citayam", "Cibinong", "Nambo"]
+    ["Citayam", "Pondok Rajeg", "Cibinong", "Nambo"]
   );
 });
 
@@ -635,10 +636,26 @@ test("getMapTopologyMeta classifies transit hubs, termini, regular stations, and
   assert.equal(karawang.role, "regular");
   assert.equal(karawang.isTransit, false);
 
-  // Stasiun awal/akhir: Bogor termasuk terminus, Matraman (di loop Cikarang) bukan terminus
-  const bogor = stationMeta[data.stations.find((s) => s.name === "Bogor").id];
-  assert.equal(bogor.role, "terminus");
+  // Stasiun awal/akhir: Bogor adalah hub transit + terminus (B + A), Nambo terminus tunggal, Matraman bukan terminus
+  const bogorSt = data.stations.find((s) => s.name === "Bogor");
+  const depokBaruSt = data.stations.find((s) => s.name === "Depok Baru");
+  const bogor = stationMeta[bogorSt.id];
+  assert.equal(bogor.role, "transit");
+  assert.equal(bogor.isTransit, true);
   assert.equal(bogor.isTerminus, true);
+  assert.equal(getStationLineCode(bogorSt, "krl-A")?.prefix, "A");
+  assert.equal(getStationLineCode(bogorSt, "krl-A")?.number, "");
+  assert.equal(getStationLineCode(depokBaruSt, "krl-A")?.prefix, "A");
+  assert.equal(getStationLineCode(depokBaruSt, "krl-A")?.number, "");
+  assert.ok(lineById["krl-A"].stations.includes(depokBaruSt.id));
+  assert.ok(lineById["krl-A"].stations.includes(bogorSt.id));
+  // Gapeka Basoetta: Sudirman "ls" (lewat langsung); berhenti di Sudirman Baru = BNI City (A02)
+  assert.equal(lineById["krl-A"].stations.includes(byName("Sudirman").id), false);
+  assert.equal(stationMeta[byName("Sudirman").id].isTransit, false);
+
+  const nambo = stationMeta[byName("Nambo").id];
+  assert.equal(nambo.role, "terminus");
+  assert.equal(nambo.isTerminus, true);
 
   const matramanKrl = stationMeta[data.stations.find((s) => s.mode === "krl" && s.name === "Matraman").id];
   assert.equal(matramanKrl.role, "regular");
@@ -970,12 +987,13 @@ test("estimateRouteFare calculates exact MRT matrix, free BSD Link, KA Lokal, LR
   assert.equal(merakFare.hasTicketOnly, true);
   assert.equal(merakFare.minPrepaidBalance, null);
 
-  // 5. Transit 2 lin KRL Jabodetabek (Cikarang + Bogor) dihitung 1 tarif KRL
-  const krlMulti = findRoute(data, byName("Bekasi").id, byName("Bogor").id);
+  // 5. Transit 2 lin KRL Jabodetabek (Rangkasbitung + Cikarang di Tanah Abang) dihitung 1 tarif KRL
+  const krlMulti = findRoute(data, byName("Palmerah").id, byName("Duri").id);
   const krlMultiFare = estimateRouteFare(krlMulti);
+  assert.equal(krlMulti.legs.filter((l) => l.type === "ride").length, 2);
   assert.equal(krlMultiFare.segments.length, 1);
   assert.equal(krlMultiFare.minPrepaidBalance, 5000);
-  assert.ok(krlMultiFare.totalFare >= 5000);
+  assert.ok(krlMultiFare.totalFare >= 3000);
 
   // 6. LRT Jabodebek peak vs off-peak cap
   const lrtStart = data.stations.find((s) => s.mode === "lrt-jabodebek" && s.name.includes("Dukuh Atas"));
@@ -995,4 +1013,104 @@ test("estimateRouteFare calculates exact MRT matrix, free BSD Link, KA Lokal, LR
   assert.equal(basoettaFare.totalFare, 70000);
   assert.equal(basoettaFare.hasKmtOrTicket, true);
   assert.equal(basoettaFare.kmtMinBalance, 70000);
+});
+
+test("all rail lines include previously missing stations (Kebayoran, Cikoya, Juanda, Pondok Rajeg, Taman Kota, LRT Rasuna Said/Kuningan/Cawang)", () => {
+  const stById = Object.fromEntries(data.stations.map((s) => [s.id, s]));
+  const namesOf = (lid) => lineById[lid].stations.map((id) => stById[id]?.name);
+
+  assert.equal(lineById["krl-R"].stations.length, 20);
+  assert.ok(namesOf("krl-R").includes("Kebayoran"));
+  assert.ok(namesOf("krl-R").includes("Cikoya"));
+  assert.equal(getStationLineCode(stById["11756936777"], "krl-R")?.code, "R03");
+  assert.equal(getStationLineCode(stById["g26-cky"], "krl-R")?.code, "R19");
+
+  assert.equal(lineById["krl-B"].stations.length, 27);
+  assert.ok(namesOf("krl-B").includes("Juanda"));
+  assert.ok(namesOf("krl-B").includes("Pondok Rajeg"));
+  assert.equal(getStationLineCode(stById["11564612311"], "krl-B")?.code, "B05");
+  assert.equal(getStationLineCode(stById["g26-pdr"], "krl-B")?.code, "b23");
+
+  assert.equal(lineById["krl-T"].stations.length, 11);
+  assert.ok(namesOf("krl-T").includes("Taman Kota"));
+  assert.equal(getStationLineCode(stById["11567672601"], "krl-T")?.code, "T04");
+
+  assert.equal(lineById["lrt-BK"].stations.length, 14);
+  assert.equal(lineById["lrt-CB"].stations.length, 12);
+  for (const name of ["Rasuna Said", "Kuningan", "Cawang"]) {
+    assert.ok(namesOf("lrt-BK").includes(name), `lrt-BK missing ${name}`);
+    assert.ok(namesOf("lrt-CB").includes(name), `lrt-CB missing ${name}`);
+  }
+
+  // Pastikan papan keberangkatan Gapeka & LRT tersedia untuk seluruh 8 stasiun tersebut
+  const gTxt = fs.readFileSync(new URL("../../js/gapeka.js", import.meta.url), "utf8");
+  const gapeka = JSON.parse(gTxt.slice(gTxt.indexOf("{"), gTxt.lastIndexOf("}") + 1));
+  for (const id of ["11756936777", "g26-cky", "11564612311", "g26-pdr", "11567672601"]) {
+    assert.ok(gapeka.stations[id]?.length > 0, `expected Gapeka board for ${id}`);
+  }
+  const ttTxt = fs.readFileSync(new URL("../../js/timetables.js", import.meta.url), "utf8");
+  const tt = JSON.parse(ttTxt.slice(ttTxt.indexOf("{"), ttTxt.lastIndexOf("}") + 1));
+  for (const id of ["11613170646", "11613170647", "11017228805"]) {
+    assert.equal(tt.synth.index[id]?.length, 4, `expected 4 LRT dirs for ${id}`);
+  }
+});
+
+test("getDepartureTripStops returns stop-by-stop times and route to terminus for KRL and LRT", () => {
+  const loadWin = (rel, marker) => {
+    const txt = fs.readFileSync(new URL(rel, import.meta.url), "utf8");
+    const i = txt.lastIndexOf(marker);
+    const b = txt.indexOf("{", i);
+    return JSON.parse(txt.slice(b, txt.lastIndexOf("}") + 1));
+  };
+  const stById = Object.fromEntries(data.stations.map((s) => [s.id, s]));
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    TRANSIT_GAPEKA: loadWin("../../js/gapeka.js", "window.TRANSIT_GAPEKA"),
+    TRANSIT_RELASI: loadWin("../../js/relasi.js", "window.TRANSIT_RELASI"),
+    TRANSIT_TIMETABLES: loadWin("../../js/timetables.js", "window.TRANSIT_TIMETABLES"),
+  };
+  try {
+    // 1. KRL Gapeka: Sudirman 21:47 KA 5162 ke Bekasi
+    const sudirman = data.stations.find((s) => s.mode === "krl" && s.name === "Sudirman");
+    const board = getStationBoard(sudirman, lineById, { sec: 21 * 3600 + 47 * 60, dow: 2, d: 2, m: 12, y: 2026 });
+    const bekasiGrp = board.items.find((g) => g.dest === "Bekasi");
+    assert.ok(bekasiGrp && bekasiGrp.rows.length > 0);
+    const firstRow = bekasiGrp.rows[0];
+    assert.equal(firstRow.isNow, true);
+
+    const trip = getDepartureTripStops(sudirman, firstRow, bekasiGrp, { stationById: stById, lineById });
+    assert.ok(trip && trip.stops.length >= 9);
+    assert.equal(trip.stops[0].station.name, "Sudirman");
+    assert.equal(trip.stops[1].station.name, "Manggarai");
+    assert.equal(trip.stops.at(-1).station.name, "Bekasi");
+    assert.ok(trip.route && trip.route.legs[0].stops.length === trip.stops.length);
+    for (let i = 1; i < trip.stops.length; i++) {
+      assert.ok(trip.stops[i].sec > trip.stops[i - 1].sec, `stop times must increase at ${i}`);
+    }
+
+    // 2. LRT Jabodebek: Cawang (BK08/CB08) ke Dukuh Atas BNI
+    const cawangLrt = stById["11017228805"];
+    const lrtBoard = getStationBoard(cawangLrt, lineById, { sec: 6 * 3600, dow: 2, d: 2, m: 12, y: 2026 });
+    const daGrp = lrtBoard.items.find((g) => g.dest.includes("Dukuh Atas"));
+    assert.ok(daGrp && daGrp.rows.length > 0);
+    const lrtTrip = getDepartureTripStops(cawangLrt, daGrp.rows[0], daGrp, { stationById: stById, lineById });
+    assert.ok(lrtTrip && lrtTrip.stops.length === 8);
+    assert.equal(lrtTrip.stops[0].station.name, "Cawang");
+    assert.equal(lrtTrip.stops.at(-1).station.name, "Dukuh Atas Bank Syariah Indonesia");
+
+    // 3. Semua jadwal tersedia (allItems) tetap ada penuh walau tidak ada kereta dalam 45 menit ke depan (mis. 23:55)
+    const cikarang = byName("Cikarang");
+    const lateBoard = getStationBoard(cikarang, lineById, { sec: 23 * 3600 + 55 * 60, dow: 2, d: 2, m: 12, y: 2026 });
+    assert.ok(lateBoard.allItems.length >= 4);
+    const pwkAll = lateBoard.allItems.find((g) => g.dest === "Purwakarta");
+    assert.ok(pwkAll && pwkAll.allRows.length === 5);
+    const walaharTrip = getDepartureTripStops(cikarang, pwkAll.allRows[1], pwkAll, {
+      stationById: stById,
+      lineById,
+    });
+    assert.ok(walaharTrip && walaharTrip.stops[0].station.name === "Cikarang");
+    assert.equal(walaharTrip.stops.at(-1).station.name, "Purwakarta");
+  } finally {
+    globalThis.window = prevWindow;
+  }
 });
