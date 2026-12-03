@@ -2271,9 +2271,10 @@ export function getRouteDayDepartures(data, route, dow, { afterSec = 0, limit = 
   const byArrival = new Map(); // arriveSec -> best scheduled route (berangkat paling akhir agar minim tunggu)
   let probe = Math.max(0, afterSec);
   const maxProbe = 23 * 3600 + 55 * 60;
+  const maxGuard = Math.max(120, Math.min(limit * 2, 320));
   let guard = 0;
 
-  while (probe <= maxProbe && guard < 120) {
+  while (probe <= maxProbe && guard < maxGuard) {
     guard++;
     const sched = scheduleRoute(route, { sec: probe, dow }, baseLines);
     if (!sched || sched.nextDay || !sched.hasRealSchedule) break;

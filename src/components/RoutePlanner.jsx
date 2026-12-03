@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   ArrowUpDown,
@@ -9,8 +9,12 @@ import {
   CreditCard,
   Crosshair,
   Footprints,
+  Moon,
   Navigation,
   RotateCcw,
+  Sun,
+  Sunrise,
+  Sunset,
   Ticket,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -328,6 +332,12 @@ function RouteLegItem({ leg, legFare, onSelectStation, onSelectLine }) {
 
 const HARI_SHORT = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
 const BULAN_SHORT = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+const DEP_PERIODS = [
+  { id: "pagi", label: "Pagi", range: "04–11", icon: Sunrise, match: (sec) => sec < 11 * 3600 },
+  { id: "siang", label: "Siang", range: "11–15", icon: Sun, match: (sec) => sec >= 11 * 3600 && sec < 15 * 3600 },
+  { id: "sore", label: "Sore", range: "15–19", icon: Sunset, match: (sec) => sec >= 15 * 3600 && sec < 19 * 3600 },
+  { id: "malam", label: "Malam", range: "19–24", icon: Moon, match: (sec) => sec >= 19 * 3600 },
+];
 
 function formatPlanDate(iso, todayIso, tomorrowIso) {
   if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
@@ -378,7 +388,14 @@ export default function RoutePlanner({
   const [showGateSim, setShowGateSim] = useState(false);
   const [showTimePicker, setShowTimePicker] = useState(false);
   const [showDateInput, setShowDateInput] = useState(false);
+  const [depPeriod, setDepPeriod] = useState("pagi");
+  const [depLimit, setDepLimit] = useState(8);
   const dateInputRef = useRef(null);
+
+  useEffect(() => {
+    setDepPeriod("pagi");
+    setDepLimit(8);
+  }, [originId, destId, departDate, departTime]);
   const timeInputRef = useRef(null);
   const isRoundTrip = tripType === "roundtrip";
   const originStation = originId ? stationById[originId] : null;
@@ -451,6 +468,27 @@ export default function RoutePlanner({
   const showDayDepartures =
     route && !route.sameStation && dayDepartures.length > (isPlanAhead ? 0 : 1);
 
+  const showPeriodTabs = isAnytime && dayDepartures.length > 8;
+  const periodCounts = useMemo(() => {
+    const counts = { pagi: 0, siang: 0, sore: 0, malam: 0 };
+    for (const s of dayDepartures) {
+      const p = DEP_PERIODS.find((item) => item.match(s.departSec));
+      if (p) counts[p.id]++;
+    }
+    return counts;
+  }, [dayDepartures]);
+
+  const activePeriod =
+    periodCounts[depPeriod] > 0
+      ? depPeriod
+      : DEP_PERIODS.find((p) => periodCounts[p.id] > 0)?.id || "pagi";
+  const activePeriodObj = DEP_PERIODS.find((p) => p.id === activePeriod) || DEP_PERIODS[0];
+  const filteredDepartures = showPeriodTabs
+    ? dayDepartures.filter((s) => activePeriodObj.match(s.departSec))
+    : dayDepartures;
+  const visibleDepartures = filteredDepartures.slice(0, depLimit);
+  const remainingDepartures = filteredDepartures.length - visibleDepartures.length;
+
   const dayDeparturesCard = showDayDepartures ? (
     <Card
       size="sm"
@@ -462,11 +500,58 @@ export default function RoutePlanner({
           {!isToday && dateMeta.dayType ? ` · ${dateMeta.dayType}` : ""}
         </span>
         <Badge variant="secondary" className="h-5 shrink-0 px-2 text-[11px] font-semibold tabular-nums">
-          {dayDepartures.length} jadwal
+          {showPeriodTabs
+            ? `${filteredDepartures.length} dari ${dayDepartures.length} jadwal`
+            : `${dayDepartures.length} jadwal`}
         </Badge>
       </div>
+      {showPeriodTabs && (
+        <div
+          role="tablist"
+          aria-label="Kelompok waktu keberangkatan"
+          className="grid grid-cols-4 gap-1 border-b border-border/60 bg-muted/25 p-1.5"
+        >
+          {DEP_PERIODS.map((p) => {
+            const PeriodIcon = p.icon;
+            const count = periodCounts[p.id] || 0;
+            const active = activePeriod === p.id;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                role="tab"
+                disabled={count === 0}
+                aria-selected={active}
+                title={`${p.label} (${p.range} WIB) · ${count} jadwal`}
+                onClick={() => {
+                  setDepPeriod(p.id);
+                  setDepLimit(8);
+                }}
+                className={`flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 transition-all md:min-h-10 ${
+                  count === 0
+                    ? "cursor-not-allowed text-muted-foreground/45 opacity-50"
+                    : active
+                    ? "cursor-pointer bg-card text-foreground shadow-2xs"
+                    : "cursor-pointer text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                }`}
+              >
+                <span className="inline-flex items-center gap-1 text-xs font-bold leading-none">
+                  <PeriodIcon
+                    className={`size-3.5 shrink-0 ${active ? "text-primary" : ""}`}
+                    aria-hidden="true"
+                  />
+                  <span>{p.label}</span>
+                </span>
+                <span className="text-[11px] font-medium leading-none tabular-nums text-muted-foreground">
+                  {p.range}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
       <div className="divide-y divide-border/60">
-        {dayDepartures.map((slot, si) => {
+        {visibleDepartures.map((slot, si) => {
           const isPicked =
             slot.departSec === route.departSec && slot.arriveSec === route.arriveSec;
           const rideLegs = slot.legs.filter((l) => l.type === "ride");
@@ -512,6 +597,18 @@ export default function RoutePlanner({
           );
         })}
       </div>
+      {remainingDepartures > 0 && (
+        <div className="border-t border-border/60 p-2.5">
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => setDepLimit((n) => n + 12)}
+            className="h-10 w-full cursor-pointer rounded-2xl text-xs font-bold text-primary"
+          >
+            Tampilkan lebih banyak ({remainingDepartures} jadwal tersisa)
+          </Button>
+        </div>
+      )}
     </Card>
   ) : null;
 
@@ -734,16 +831,19 @@ export default function RoutePlanner({
                   >
                     <button
                       type="button"
+                      disabled={!isToday}
                       aria-pressed={isLiveNow}
+                      title={!isToday ? "Hanya tersedia untuk hari ini" : undefined}
                       onClick={() => {
                         setShowDateInput(false);
-                        onChangeDepartDate?.(todayIso);
                         onChangeDepartTime?.("");
                       }}
-                      className={`min-h-10 cursor-pointer rounded-lg px-2 text-xs font-bold transition-all md:h-9 md:min-h-0 ${
-                        isLiveNow
-                          ? "bg-card text-foreground shadow-2xs"
-                          : "text-muted-foreground hover:text-foreground"
+                      className={`min-h-10 rounded-lg px-2 text-xs font-bold transition-all md:h-9 md:min-h-0 ${
+                        !isToday
+                          ? "cursor-not-allowed text-muted-foreground/50 opacity-50"
+                          : isLiveNow
+                          ? "cursor-pointer bg-card text-foreground shadow-2xs"
+                          : "cursor-pointer text-muted-foreground hover:text-foreground"
                       }`}
                     >
                       Sekarang

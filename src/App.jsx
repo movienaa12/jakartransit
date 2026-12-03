@@ -299,13 +299,13 @@ export default function App() {
 
   const dayDepartures = useMemo(() => {
     if (!data || !route || route.sameStation) return [];
-    const isTodayLive = activeDateIso === todayIso && departTime === "";
-    const scanFrom = isTodayLive ? departInfo.sec : 4 * 3600;
+    const isAnytime = departTime === "any";
+    const scanFrom = isAnytime ? 4 * 3600 : departInfo.sec;
     return getRouteDayDepartures(data, route, departInfo.dow, {
       afterSec: scanFrom,
-      limit: 8,
+      limit: isAnytime ? 200 : 8,
     });
-  }, [data, route, activeDateIso, todayIso, departTime, departInfo]);
+  }, [data, route, departTime, departInfo]);
 
   const groupedLines = useMemo(() => {
     if (!data) return [];
