@@ -21,7 +21,7 @@ import {
   BsdLinkNotice,
   ModeIcon,
   ModeRingBadge,
-  StackedStationRings,
+  TransitLineRings,
 } from "@/components/DetailPanels.jsx";
 import TransitSearchBox from "@/components/TransitSearchBox.jsx";
 import {
@@ -66,13 +66,17 @@ function formatDuration(mins) {
 }
 
 function StopRing({ line, stop, size = "xs" }) {
-  if (getStationCodes(stop).length > 0) {
+  const allCodes = getStationCodes(stop);
+  const primary = allCodes.find((c) => c.lineId === line.id) || allCodes[0] || null;
+  if (primary) {
     return (
-      <StackedStationRings
-        station={stop}
-        preferredLineId={line.id}
+      <ModeRingBadge
+        mode={primary.mode}
+        line={primary.lineId === line.id ? line : undefined}
+        lineId={primary.lineId}
+        stationPrefix={primary.prefix}
+        stationNumber={primary.number}
         size={size}
-        maxRings={2}
       />
     );
   }
@@ -83,6 +87,12 @@ function StopRing({ line, stop, size = "xs" }) {
       className={`size-3 shrink-0 rounded-full border-2 bg-card ${vis.borderClass}`}
     />
   );
+}
+
+function getOtherStationCodes(stop, lineId) {
+  const allCodes = getStationCodes(stop);
+  const primary = allCodes.find((c) => c.lineId === lineId) || allCodes[0] || null;
+  return primary ? allCodes.filter((c) => c.lineId !== primary.lineId) : [];
 }
 
 function RouteLegItem({ leg, legFare, onSelectStation, onSelectLine }) {
@@ -230,7 +240,15 @@ function RouteLegItem({ leg, legFare, onSelectStation, onSelectLine }) {
           >
             <span className="flex min-w-0 items-center gap-2 font-semibold text-foreground">
               <StopRing line={leg.line} stop={firstStop} size="xs" />
-              <span className="break-words">Naik di {firstStop.name}</span>
+              <span className="min-w-0">
+                <span className="block break-words">Naik di {firstStop.name}</span>
+                <TransitLineRings
+                  codes={getOtherStationCodes(firstStop, leg.line.id)}
+                  maxVisible={4}
+                  showLabel={false}
+                  className="mt-0.5"
+                />
+              </span>
             </span>
             <span className="shrink-0 font-extrabold tabular-nums text-primary">
               {firstTime || "Naik"}
@@ -266,7 +284,17 @@ function RouteLegItem({ leg, legFare, onSelectStation, onSelectLine }) {
                         >
                           <span className="flex min-w-0 items-center gap-2">
                             <StopRing line={leg.line} stop={s} size="xs" />
-                            <span className="truncate font-medium text-foreground">{s.name}</span>
+                            <span className="min-w-0">
+                              <span className="block truncate font-medium text-foreground">
+                                {s.name}
+                              </span>
+                              <TransitLineRings
+                                codes={getOtherStationCodes(s, leg.line.id)}
+                                maxVisible={4}
+                                showLabel={false}
+                                className="mt-0.5"
+                              />
+                            </span>
                           </span>
                           {stTime?.time && (
                             <span className="shrink-0 text-[11px] font-semibold tabular-nums text-muted-foreground">
@@ -290,7 +318,15 @@ function RouteLegItem({ leg, legFare, onSelectStation, onSelectLine }) {
           >
             <span className="flex min-w-0 items-center gap-2 font-semibold text-foreground">
               <StopRing line={leg.line} stop={lastStop} size="xs" />
-              <span className="break-words">Turun di {lastStop.name}</span>
+              <span className="min-w-0">
+                <span className="block break-words">Turun di {lastStop.name}</span>
+                <TransitLineRings
+                  codes={getOtherStationCodes(lastStop, leg.line.id)}
+                  maxVisible={4}
+                  showLabel={false}
+                  className="mt-0.5"
+                />
+              </span>
             </span>
             <span className="shrink-0 font-extrabold tabular-nums text-foreground">
               {lastTime ? (stopTimes[leg.stops.length - 1]?.exact ? lastTime : `~${lastTime}`) : "Turun"}

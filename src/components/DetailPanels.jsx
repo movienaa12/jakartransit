@@ -242,7 +242,9 @@ export function ModeRingBadge({
     : `bg-card text-foreground ${vis.borderClass}`;
 
   const shapeCls = isSquare
-    ? size === "xs"
+    ? size === "2xs"
+      ? "rounded-[5px]"
+      : size === "xs"
       ? "rounded-[6px]"
       : size === "sm"
       ? "rounded-[8px]"
@@ -295,7 +297,9 @@ export function ModeRingBadge({
   const raw = String(code || vis.code || "T");
   const label = raw.length > 3 ? raw.slice(0, 3) : raw;
   const sizeCls =
-    size === "xs"
+    size === "2xs"
+      ? "size-5 border-2 text-[8.5px]"
+      : size === "xs"
       ? "size-6 border-2 text-[9.5px]"
       : size === "sm"
       ? "size-8 border-[2.5px] text-[11px]"
@@ -314,9 +318,53 @@ export function ModeRingBadge({
 }
 
 /**
+ * Deretan cincin jalur transit mini (20px) rapi di bawah nama stasiun — mampu menampung
+ * 2, 3, 4+ logo rute (mis. Manggarai: B, A; Duri: T, A; Cikarang: LW, LJ; Jakarta Kota: TP)
+ * tanpa menggeser garis rel vertikal maupun membuat baris terasa penuh.
+ */
+export function TransitLineRings({
+  codes,
+  lineById = {},
+  maxVisible = 5,
+  showLabel = true,
+  className = "",
+}) {
+  if (!codes || codes.length === 0) return null;
+  const shown = codes.slice(0, maxVisible);
+  const rest = codes.length - shown.length;
+
+  return (
+    <span className={`inline-flex flex-wrap items-center gap-1 ${className}`}>
+      {showLabel && (
+        <span className="mr-0.5 text-[10px] font-medium text-muted-foreground">Transit</span>
+      )}
+      {shown.map((c) => (
+        <span
+          key={c.lineId}
+          title={`${c.code}${c.visual?.name ? ` — ${c.visual.name}` : ""}`}
+          className="inline-flex"
+        >
+          <ModeRingBadge
+            mode={c.mode}
+            line={lineById[c.lineId]}
+            lineId={c.lineId}
+            code={c.prefix}
+            size="2xs"
+          />
+        </span>
+      ))}
+      {rest > 0 && (
+        <span className="inline-flex h-5 items-center rounded-full bg-muted px-1.5 text-[9.5px] font-bold tabular-nums text-muted-foreground">
+          +{rest}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/**
  * Tumpukan cincin kode stasiun ringkas (maks. 2 cincin bertumpuk rapi + lencana "+N" bila ≥3)
- * untuk timeline keberangkatan & perencana rute. Cincin pertama selalu berada di posisi tetap
- * (rata kiri) agar garis rel vertikal tetap lurus sejajar.
+ * untuk kebutuhan tampilan padat satu slot.
  */
 export function StackedStationRings({
   station,
@@ -818,12 +866,11 @@ export function LineDetailPanel({
                           {s.name}
                         </span>
                         {otherCodes.length > 0 && (
-                          <span className="mt-1 flex items-center gap-1.5">
-                            <span className="text-[10px] font-medium text-muted-foreground">
-                              Transit
-                            </span>
-                            <StationExtraCodePills codes={otherCodes} maxVisible={2} />
-                          </span>
+                          <TransitLineRings
+                            codes={otherCodes}
+                            maxVisible={5}
+                            className="mt-1"
+                          />
                         )}
                       </span>
 
@@ -867,7 +914,6 @@ function TripStopTimeline({ trip, group, lineObj, lineById = {}, vis, onSelectSt
       </p>
     );
   }
-  const hasMultiRings = trip.stops.some((s) => getStationCodes(s.station).length > 1);
   return (
     <>
       <div className="mb-2 flex items-center justify-between gap-2 text-[10.5px] font-bold tracking-wide text-muted-foreground uppercase">
@@ -878,48 +924,51 @@ function TripStopTimeline({ trip, group, lineObj, lineById = {}, vis, onSelectSt
         {trip.stops.map((stop, si) => {
           const isFirst = si === 0;
           const isLast = si === trip.stops.length - 1;
-          const hasAnyCode = getStationCodes(stop.station).length > 0;
+          const allCodes = getStationCodes(stop.station);
+          const primaryCode =
+            allCodes.find((c) => c.lineId === group.lineId) || allCodes[0] || null;
+          const transitCodes = primaryCode
+            ? allCodes.filter((c) => c.lineId !== primaryCode.lineId)
+            : [];
           return (
             <li key={`${stop.station.id}-${si}`} className="relative">
               <button
                 type="button"
                 disabled={isFirst || !onSelectStation}
                 onClick={() => !isFirst && onSelectStation?.(stop.station.id)}
-                className={`flex min-h-9 w-full items-center gap-2.5 rounded-xl px-1.5 py-1 text-left text-xs transition-colors ${
+                className={`flex min-h-10 w-full items-center gap-2.5 rounded-xl px-1.5 py-1.5 text-left text-xs transition-colors ${
                   isFirst
                     ? "cursor-default font-bold text-foreground"
                     : "cursor-pointer hover:bg-card/80"
                 }`}
               >
-                <span
-                  className={`relative flex shrink-0 items-center self-stretch ${
-                    hasMultiRings ? "w-15" : "w-8"
-                  }`}
-                >
+                <span className="relative flex w-8 shrink-0 items-center justify-center self-stretch">
                   {!isFirst && (
                     <span
                       aria-hidden="true"
-                      className={`absolute top-0 bottom-1/2 left-4 w-[2.5px] -translate-x-1/2 rounded-full opacity-70 ${vis.bgClass}`}
+                      className={`absolute top-0 bottom-1/2 w-[2.5px] rounded-full opacity-70 ${vis.bgClass}`}
                     />
                   )}
                   {!isLast && (
                     <span
                       aria-hidden="true"
-                      className={`absolute top-1/2 bottom-0 left-4 w-[2.5px] -translate-x-1/2 rounded-full opacity-70 ${vis.bgClass}`}
+                      className={`absolute top-1/2 bottom-0 w-[2.5px] rounded-full opacity-70 ${vis.bgClass}`}
                     />
                   )}
-                  {hasAnyCode ? (
-                    <StackedStationRings
-                      station={stop.station}
-                      preferredLineId={group.lineId}
-                      lineById={lineById}
+                  {primaryCode ? (
+                    <ModeRingBadge
+                      mode={primaryCode.mode}
+                      line={lineById[primaryCode.lineId]}
+                      lineId={primaryCode.lineId}
+                      stationPrefix={primaryCode.prefix}
+                      stationNumber={primaryCode.number}
                       size="xs"
-                      maxRings={2}
+                      className="relative z-10"
                     />
                   ) : (
                     <span
                       aria-hidden="true"
-                      className={`relative z-10 ml-[11px] size-2.5 rounded-full border-2 bg-card ${vis.borderClass}`}
+                      className={`relative z-10 size-2.5 rounded-full border-2 bg-card ${vis.borderClass}`}
                     />
                   )}
                 </span>
@@ -932,6 +981,14 @@ function TripStopTimeline({ trip, group, lineObj, lineById = {}, vis, onSelectSt
                   >
                     {stop.station.name}
                   </span>
+                  {transitCodes.length > 0 && (
+                    <TransitLineRings
+                      codes={transitCodes}
+                      lineById={lineById}
+                      maxVisible={5}
+                      className="mt-1"
+                    />
+                  )}
                 </span>
 
                 {isLast && (
