@@ -1199,3 +1199,64 @@ test("Basoetta Duri->Bogor option + fare and Blue Line branches, Pasar Senen one
     globalThis.window = prevWindow;
   }
 });
+
+test("estimateRouteFare computes optimal gate-by-gate safe card balances for one-way transfers and round trips (PP)", () => {
+  // 1. MRT pendek (Dukuh Atas -> Bundaran HI, Rp 3.000, min tap Rp 14.000):
+  //    Sekali jalan: aman Rp 14.000 (sisa Rp 11.000)
+  //    Pulang-pergi: aman Rp 17.000 (Pergi 17k->14k, Pulang 14k->11k)
+  const mrtDa = data.stations.find((s) => s.mode === "mrt" && s.name.includes("Dukuh Atas"));
+  const mrtHi = byName("Bundaran HI");
+  const mrtShort = estimateRouteFare(findRoute(data, mrtDa.id, mrtHi.id));
+  assert.equal(mrtShort.oneWay.totalFare, 3000);
+  assert.equal(mrtShort.oneWay.safePrepaidBalance, 14000);
+  assert.equal(mrtShort.oneWay.remainingAfterPrepaid, 11000);
+  assert.equal(mrtShort.roundTrip.totalFare, 6000);
+  assert.equal(mrtShort.roundTrip.safePrepaidBalance, 17000);
+  assert.equal(mrtShort.roundTrip.remainingAfterPrepaid, 11000);
+  assert.equal(mrtShort.roundTrip.prepaidSteps.length, 2);
+
+  // 2. Lintas moda KRL -> MRT (Manggarai -> Blok M):
+  //    Pergi: KRL (Rp 3.000, min 5k) lalu MRT (Rp 9.000, min 14k) -> aman Rp 17.000 (bukan Rp 14.000!)
+  //    Pulang-pergi: [KRL 3k, MRT 9k, MRT 9k, KRL 3k] -> aman Rp 26.000 (sisa Rp 2.000)
+  const mri = byName("Manggarai");
+  const blokM = byName("Blok M");
+  const cross = estimateRouteFare(findRoute(data, mri.id, blokM.id));
+  assert.equal(cross.oneWay.prepaidSteps.length, 2);
+  assert.equal(cross.roundTrip.prepaidSteps.length, 4);
+  assert.ok(cross.oneWay.safePrepaidBalance > cross.minPrepaidBalance);
+  for (const plan of [cross.oneWay, cross.roundTrip]) {
+    // Setiap gate pasti lolos saldo minimum & cukup membayar tarif
+    for (const st of plan.prepaidSteps) {
+      assert.ok(st.balanceBefore >= st.minTap, `gate ${st.label} failed minTap`);
+      assert.ok(st.balanceBefore >= st.fare, `gate ${st.label} failed fare`);
+      assert.equal(st.balanceAfter, st.balanceBefore - st.fare);
+    }
+    // Verifikasi optimalitas: kalau saldo awal dikurangi Rp 1.000, pasti ada minimal 1 gate yang gagal
+    let b = plan.safePrepaidBalance - 1000;
+    let failed = false;
+    for (const st of plan.prepaidSteps) {
+      if (b < st.minTap || b < st.fare) {
+        failed = true;
+        break;
+      }
+      b -= st.fare;
+    }
+    assert.equal(failed, true, "safePrepaidBalance should be tight/optimal");
+  }
+
+  // 3. LRT Jakarta (flat Rp 5.000, min tap Rp 8.500): PP aman Rp 13.500 (13.5k -> 8.5k -> 3.5k)
+  const lrtStart = data.stations.find((s) => s.mode === "lrt-jakarta" && s.name.includes("Kelapa Gading"));
+  const lrtEnd = data.stations.find((s) => s.mode === "lrt-jakarta" && s.name.includes("Velodrome"));
+  const lrtJkt = estimateRouteFare(findRoute(data, lrtStart.id, lrtEnd.id));
+  assert.equal(lrtJkt.oneWay.safePrepaidBalance, 8500);
+  assert.equal(lrtJkt.roundTrip.totalFare, 10000);
+  assert.equal(lrtJkt.roundTrip.safePrepaidBalance, 13500);
+  assert.equal(lrtJkt.roundTrip.remainingAfterPrepaid, 3500);
+
+  // 4. BSD Link PP tetap Rp 0 & tanpa kartu tap
+  const bsdA = data.stations.find((s) => s.mode === "bsd" && s.name === "Terminal Intermoda BSD");
+  const bsdB = data.stations.find((s) => s.mode === "bsd" && s.name === "AEON Mall 1");
+  const bsdPp = estimateRouteFare(findRoute(data, bsdA.id, bsdB.id));
+  assert.equal(bsdPp.roundTrip.totalFare, 0);
+  assert.equal(bsdPp.roundTrip.safePrepaidBalance, null);
+});

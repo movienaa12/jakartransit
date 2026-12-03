@@ -39,25 +39,31 @@ function formatDotClock(timeStr) {
 }
 
 export function FareInfoCard({ fareInfo, className = "" }) {
-  if (!fareInfo) return null;
+  const [isRoundTrip, setIsRoundTrip] = useState(false);
 
-  const tapBadgeLabel =
-    fareInfo.tapPolicy === "no-tap"
-      ? "Tanpa kartu tap"
-      : fareInfo.tapPolicy === "ticket-only"
-      ? "Tiket Access by KAI"
-      : fareInfo.tapPolicy === "kmt-or-ticket"
-      ? "KMT / Tiket QR"
-      : "Kartu prepaid";
+  if (!fareInfo) return null;
 
   const minBalanceSub =
     fareInfo.tapPolicy === "prepaid"
-      ? "Saldo minimal saat tap-in"
+      ? isRoundTrip
+        ? "Agar tap-in pergi & pulang lolos"
+        : "Saldo minimal saat tap-in"
       : fareInfo.tapPolicy === "kmt-or-ticket"
       ? "Kartu bank beli tiket di mesin/app"
       : fareInfo.tapPolicy === "ticket-only"
-      ? "Beli tiket via Access by KAI / loket"
+      ? isRoundTrip
+        ? "Beli 2× tiket via Access by KAI"
+        : "Beli tiket via Access by KAI / loket"
       : "Langsung naik di halte resmi";
+
+  const displayedFare =
+    isRoundTrip && fareInfo.roundTripFareSummary
+      ? fareInfo.roundTripFareSummary
+      : fareInfo.fareSummary;
+  const displayedBalance =
+    isRoundTrip && fareInfo.roundTripSafeBalanceLabel
+      ? fareInfo.roundTripSafeBalanceLabel
+      : fareInfo.minBalanceLabel;
 
   return (
     <Card
@@ -71,30 +77,56 @@ export function FareInfoCard({ fareInfo, className = "" }) {
           </span>
           Tarif &amp; saldo tap
         </CardTitle>
-        <Badge
-          variant={fareInfo.isFree ? "default" : "secondary"}
-          className="h-5 px-2 text-[10.5px] font-semibold"
+        <div
+          role="tablist"
+          aria-label="Mode tarif sekali jalan atau pulang-pergi"
+          className="inline-flex rounded-xl bg-muted p-0.5"
         >
-          {fareInfo.isFree ? "Gratis" : tapBadgeLabel}
-        </Badge>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={!isRoundTrip}
+            onClick={() => setIsRoundTrip(false)}
+            className={`cursor-pointer rounded-lg px-2 py-0.5 text-[10px] font-bold transition-colors ${
+              !isRoundTrip
+                ? "bg-card text-foreground shadow-2xs"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            1 arah
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={isRoundTrip}
+            onClick={() => setIsRoundTrip(true)}
+            className={`cursor-pointer rounded-lg px-2 py-0.5 text-[10px] font-bold transition-colors ${
+              isRoundTrip
+                ? "bg-card text-foreground shadow-2xs"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            PP
+          </button>
+        </div>
       </CardHeader>
 
       <CardContent className="space-y-3 px-4 pb-4">
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <div className="rounded-2xl border border-border/70 bg-muted/35 px-3 py-2.5">
             <p className="text-[10.5px] font-bold tracking-wide text-muted-foreground uppercase">
-              Tarif
+              {isRoundTrip ? "Tarif pulang-pergi" : "Tarif"}
             </p>
             <p className="mt-0.5 text-sm font-extrabold tabular-nums text-foreground">
-              {fareInfo.fareSummary}
+              {displayedFare}
             </p>
           </div>
           <div className="rounded-2xl border border-border/70 bg-muted/35 px-3 py-2.5">
             <p className="text-[10.5px] font-bold tracking-wide text-muted-foreground uppercase">
-              Saldo min. tap-in
+              {isRoundTrip ? "Saldo aman kartu (PP)" : "Saldo min. tap-in"}
             </p>
             <p className="mt-0.5 text-sm font-extrabold tabular-nums text-foreground">
-              {fareInfo.minBalanceLabel}
+              {displayedBalance}
             </p>
             <p className="mt-0.5 text-[10.5px] leading-snug text-muted-foreground">
               {minBalanceSub}

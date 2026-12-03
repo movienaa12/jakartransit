@@ -349,8 +349,11 @@ export default function RoutePlanner({
   onSelectLine,
 }) {
   const [swapSpin, setSwapSpin] = useState(false);
+  const [tripType, setTripType] = useState("oneway"); // "oneway" | "roundtrip"
+  const [showGateSim, setShowGateSim] = useState(false);
   const dateInputRef = useRef(null);
   const timeInputRef = useRef(null);
+  const isRoundTrip = tripType === "roundtrip";
   const originStation = originId ? stationById[originId] : null;
   const destStation = destId ? stationById[destId] : null;
   const isToday = !departDate || departDate === todayIso;
@@ -407,6 +410,15 @@ export default function RoutePlanner({
 
   const primaryRideMode = route?.legs?.find((l) => l.type !== "walk")?.line?.mode || "mrt";
   const routeFare = useMemo(() => estimateRouteFare(route, departInfo), [route, departInfo]);
+  const activeTripFare = routeFare ? (isRoundTrip ? routeFare.roundTrip : routeFare.oneWay) : null;
+  const activeGateSteps = routeFare
+    ? routeFare.hasPrepaidTap
+      ? activeTripFare?.prepaidSteps || []
+      : activeTripFare?.kmtSteps || []
+    : [];
+  const hasLrtJabodebekOffPeak = Boolean(
+    routeFare?.segments?.some((s) => s.info.id === "lrt-jabodebek" && s.periodTag === "Non-sibuk")
+  );
 
   const showDayDepartures =
     route && !route.sameStation && dayDepartures.length > (isPlanAhead ? 0 : 1);
@@ -887,7 +899,9 @@ export default function RoutePlanner({
                               {optFare && (
                                 <span className="inline-flex items-center gap-1 font-bold tabular-nums text-foreground">
                                   · <Ticket className="size-3 text-muted-foreground" aria-hidden="true" />
-                                  {optFare.totalFareLabel}
+                                  {isRoundTrip
+                                    ? `${optFare.roundTrip.totalFareLabel} PP`
+                                    : optFare.oneWay.totalFareLabel}
                                 </span>
                               )}
                             </div>
@@ -934,9 +948,10 @@ export default function RoutePlanner({
                         <span className="rounded-full bg-primary-foreground/15 px-2.5 py-0.5 text-[11px] font-bold tabular-nums">
                           {formatDuration(route.totalMinutes)}
                         </span>
-                        {routeFare && (
+                        {activeTripFare && (
                           <span className="rounded-full bg-primary-foreground/20 px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums">
-                            {routeFare.totalFareLabel}
+                            {activeTripFare.totalFareLabel}
+                            {isRoundTrip && !routeFare.isFree ? " PP" : ""}
                           </span>
                         )}
                       </div>
@@ -996,74 +1011,214 @@ export default function RoutePlanner({
                   <span className="-mr-2.5 size-5 shrink-0 rounded-full border border-border/80 bg-background" />
                 </div>
 
-                {/* Strip Ringkasan Tarif & Saldo Minimum Tap Kartu Prepaid */}
-                {routeFare && (
-                  <div className="space-y-1.5 border-b border-dashed border-border bg-muted/35 px-4 py-3 text-xs">
+                {/* Strip Ringkasan Tarif & Saldo Aman Kartu Prepaid (Sekali jalan / Pulang-pergi) */}
+                {routeFare && activeTripFare && (
+                  <div className="space-y-2.5 border-b border-dashed border-border bg-muted/35 px-4 py-3 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 font-bold text-foreground">
                         <Ticket className="size-3.5 text-primary" aria-hidden="true" />
-                        Estimasi tarif
+                        Tarif &amp; saldo kartu
                       </span>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-[13px] font-extrabold tabular-nums text-foreground">
-                          {routeFare.totalFareLabel}
-                        </span>
-                        {routeFare.jakLingkoEligible && (
-                          <Badge
-                            variant="secondary"
-                            className="h-5 px-2 text-[10px] font-bold text-foreground"
-                          >
-                            Integrasi maks Rp 10.000
-                          </Badge>
+                      <div
+                        role="tablist"
+                        aria-label="Pilih sekali jalan atau pulang-pergi"
+                        className="inline-flex rounded-xl bg-muted p-0.5"
+                      >
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={!isRoundTrip}
+                          onClick={() => setTripType("oneway")}
+                          className={`cursor-pointer rounded-lg px-2.5 py-1 text-[10.5px] font-bold transition-colors ${
+                            !isRoundTrip
+                              ? "bg-card text-foreground shadow-2xs"
+                              : "text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          Sekali jalan
+                        </button>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={isRoundTrip}
+                          onClick={() => setTripType("roundtrip")}
+                          className={`cursor-pointer rounded-lg px-2.5 py-1 text-[10.5px] font-bold transition-colors ${
+                            isRoundTrip
+                              ? "bg-card text-foreground shadow-2xs"
+                              : "text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          Pulang-pergi
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <div className="rounded-2xl border border-border/75 bg-card px-3 py-2">
+                        <p className="text-[10px] font-bold tracking-wide text-muted-foreground uppercase">
+                          {isRoundTrip ? "Estimasi tarif PP" : "Estimasi tarif"}
+                        </p>
+                        <p className="mt-0.5 text-sm font-extrabold tabular-nums text-foreground">
+                          {activeTripFare.totalFareLabel}
+                        </p>
+                        <p className="mt-0.5 text-[10.5px] leading-snug text-muted-foreground tabular-nums">
+                          {routeFare.isFree
+                            ? isRoundTrip
+                              ? "Pergi + pulang gratis"
+                              : "Layanan gratis"
+                            : activeTripFare.prepaidFare > 0 &&
+                              (activeTripFare.ticketFare > 0 || activeTripFare.basoettaFare > 0)
+                            ? `Kartu ${formatRupiah(activeTripFare.prepaidFare)} + tiket ${formatRupiah(
+                                activeTripFare.ticketFare + activeTripFare.basoettaFare
+                              )}`
+                            : isRoundTrip
+                            ? "Pergi + pulang (2 arah)"
+                            : routeFare.segments.length > 1
+                            ? `${routeFare.segments.length} moda berbayar`
+                            : "1 arah perjalanan"}
+                        </p>
+                      </div>
+
+                      <div className="rounded-2xl border border-border/75 bg-card px-3 py-2">
+                        <p className="inline-flex items-center gap-1 text-[10px] font-bold tracking-wide text-muted-foreground uppercase">
+                          <CreditCard className="size-3" aria-hidden="true" />
+                          {isRoundTrip ? "Saldo aman di kartu (PP)" : "Saldo aman di kartu"}
+                        </p>
+                        {routeFare.hasPrepaidTap ? (
+                          <>
+                            <p className="mt-0.5 text-sm font-extrabold tabular-nums text-foreground">
+                              {formatRupiah(activeTripFare.safePrepaidBalance)}
+                            </p>
+                            <p className="mt-0.5 text-[10.5px] leading-snug text-muted-foreground tabular-nums">
+                              Aman semua gate · sisa{" "}
+                              {formatRupiah(activeTripFare.remainingAfterPrepaid)}
+                            </p>
+                          </>
+                        ) : routeFare.hasKmtOrTicket ? (
+                          <>
+                            <p className="mt-0.5 text-sm font-extrabold tabular-nums text-foreground">
+                              {formatRupiah(activeTripFare.safeKmtBalance)} (KMT)
+                            </p>
+                            <p className="mt-0.5 text-[10.5px] leading-snug text-muted-foreground tabular-nums">
+                              Kartu bank pakai tiket QR ({formatRupiah(activeTripFare.basoettaFare)})
+                            </p>
+                          </>
+                        ) : (
+                          <>
+                            <p className="mt-0.5 text-sm font-extrabold text-foreground">
+                              Tidak perlu kartu tap
+                            </p>
+                            <p className="mt-0.5 text-[10.5px] leading-snug text-muted-foreground">
+                              {routeFare.hasTicketOnly
+                                ? isRoundTrip
+                                  ? "Pesan 2× tiket via Access by KAI"
+                                  : "Pesan tiket via Access by KAI"
+                                : "Gratis (Rp 0), langsung naik di halte"}
+                            </p>
+                          </>
                         )}
                       </div>
                     </div>
 
-                    <div className="flex items-start gap-1.5 text-[11px] leading-relaxed text-muted-foreground">
-                      <CreditCard className="mt-0.5 size-3.5 shrink-0 text-foreground/75" aria-hidden="true" />
-                      <p className="min-w-0">
-                        {routeFare.hasNoTapOnly ? (
-                          <>
-                            <span className="font-bold text-foreground">Tidak perlu kartu untuk tap.</span>{" "}
-                            Layanan ini gratis (Rp 0) dan langsung naik di halte.
-                          </>
-                        ) : routeFare.allNoTap && routeFare.hasTicketOnly ? (
-                          <>
-                            <span className="font-bold text-foreground">Tidak perlu kartu untuk tap.</span>{" "}
-                            KA Lokal wajib beli tiket lewat aplikasi Access by KAI / loket go-show.
-                          </>
-                        ) : routeFare.hasPrepaidTap ? (
-                          <>
-                            Saldo min. tap-in kartu prepaid (e-Money, Brizzi, Flazz, TapCash):{" "}
-                            <span className="font-bold tabular-nums text-foreground">
-                              {formatRupiah(routeFare.minPrepaidBalance)}
-                            </span>
-                            {routeFare.recommendedPrepaidBalance > routeFare.minPrepaidBalance && (
-                              <>
-                                {" "}
-                                (disarankan{" "}
-                                <span className="font-bold tabular-nums text-foreground">
-                                  {formatRupiah(routeFare.recommendedPrepaidBalance)}
-                                </span>{" "}
-                                agar lancar semua gate)
-                              </>
-                            )}
-                            {routeFare.hasTicketOnly &&
-                              " · Segmen KA Lokal tetap perlu tiket Access by KAI (tanpa tap)."}
-                            {routeFare.hasKmtOrTicket &&
-                              " · Segmen Basoetta pakai tiket QR atau KMT min. Rp 70.000."}
-                          </>
-                        ) : (
-                          <>
-                            <span className="font-bold text-foreground">
-                              Tap KMT min. {formatRupiah(routeFare.kmtMinBalance)}
-                            </span>{" "}
-                            atau beli tiket QR via Access by KAI / vending machine (kartu prepaid bank
-                            tidak untuk tap langsung di gate).
-                          </>
-                        )}
-                      </p>
+                    {/* Catatan tambahan lintas kartu / integrasi / jam sibuk */}
+                    <div className="space-y-1 text-[10.5px] leading-relaxed text-muted-foreground">
+                      {routeFare.hasPrepaidTap && routeFare.hasTicketOnly && (
+                        <p>
+                          Segmen KA Lokal tidak memakai tap kartu—pesan{" "}
+                          {isRoundTrip ? "2× tiket" : "tiket"} (
+                          <span className="font-bold tabular-nums text-foreground">
+                            {formatRupiah(activeTripFare.ticketFare)}
+                          </span>
+                          ) via Access by KAI.
+                        </p>
+                      )}
+                      {routeFare.hasPrepaidTap && routeFare.hasKmtOrTicket && (
+                        <p>
+                          Segmen Basoetta memakai tiket QR (
+                          <span className="font-bold tabular-nums text-foreground">
+                            {formatRupiah(activeTripFare.basoettaFare)}
+                          </span>
+                          ) atau KMT terpisah min.{" "}
+                          <span className="font-bold tabular-nums text-foreground">
+                            {formatRupiah(activeTripFare.safeKmtBalance)}
+                          </span>
+                          .
+                        </p>
+                      )}
+                      {routeFare.jakLingkoEligible && (
+                        <p>
+                          <span className="font-bold text-foreground">
+                            Integrasi JakLingko (maks {isRoundTrip ? "Rp 20.000 PP" : "Rp 10.000"}):
+                          </span>{" "}
+                          berlaku jika kartu sudah diaktivasi, namun batas saldo min. tap-in gate awal
+                          tetap berlaku.
+                        </p>
+                      )}
+                      {isRoundTrip && hasLrtJabodebekOffPeak && (
+                        <p>
+                          Jika perjalanan pulang bertepatan jam sibuk LRT Jabodebek (06.00–08.59 /
+                          16.00–19.59 hari kerja), siapkan cadangan tambahan hingga +Rp 10.000.
+                        </p>
+                      )}
                     </div>
+
+                    {/* Simulasi saldo tiap gate (muncul saat pindah moda atau mode Pulang-pergi) */}
+                    {activeGateSteps.length >= 2 && (
+                      <div className="pt-0.5">
+                        <button
+                          type="button"
+                          aria-expanded={showGateSim}
+                          onClick={() => setShowGateSim((v) => !v)}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-card px-2.5 py-1 text-[10.5px] font-bold text-primary shadow-2xs ring-1 ring-border/75 transition-colors hover:bg-muted"
+                        >
+                          {showGateSim ? (
+                            <ChevronUp className="size-3" aria-hidden="true" />
+                          ) : (
+                            <ChevronDown className="size-3" aria-hidden="true" />
+                          )}
+                          {showGateSim
+                            ? "Sembunyikan simulasi tap-in"
+                            : `Simulasi saldo tiap tap-in (${activeGateSteps.length} gate)`}
+                        </button>
+
+                        {showGateSim && (
+                          <ol className="mt-2 divide-y divide-border/60 overflow-hidden rounded-2xl border border-border/75 bg-card">
+                            {activeGateSteps.map((st, si) => (
+                              <li
+                                key={`${st.phase}-${st.label}-${si}`}
+                                className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-[11px]"
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-1.5">
+                                    <Badge
+                                      variant={st.phase === "Pulang" ? "secondary" : "outline"}
+                                      className="h-4 px-1.5 text-[9.5px] font-bold"
+                                    >
+                                      {st.phase}
+                                    </Badge>
+                                    <span className="truncate font-bold text-foreground">
+                                      {st.label}
+                                    </span>
+                                  </div>
+                                  <p className="mt-0.5 text-[10px] text-muted-foreground tabular-nums">
+                                    Min. tap {formatRupiah(st.minTap)} · potong{" "}
+                                    {formatRupiah(st.fare)}
+                                  </p>
+                                </div>
+                                <div className="shrink-0 text-right tabular-nums">
+                                  <p className="font-extrabold text-foreground">
+                                    {formatRupiah(st.balanceBefore)} → {formatRupiah(st.balanceAfter)}
+                                  </p>
+                                  <p className="text-[9.5px] font-semibold text-muted-foreground">
+                                    Tap-in lolos
+                                  </p>
+                                </div>
+                              </li>
+                            ))}
+                          </ol>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
 

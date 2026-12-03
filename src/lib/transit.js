@@ -2969,6 +2969,8 @@ export const FARE_INFO = {
     tapLabel: "Tap-in & tap-out kartu prepaid",
     minBalance: 14000,
     minBalanceLabel: "Rp 14.000",
+    roundTripFareSummary: "Rp 6.000 – Rp 28.000",
+    roundTripSafeBalanceLabel: "Rp 17.000 – Rp 28.000",
     cards: ["e-Money", "Flazz", "Brizzi", "TapCash", "JakCard / JakLingko"],
     note: "Gate menolak tap-in jika saldo di bawah Rp 14.000 meski perjalanan dekat. Berlaku Tarif Integrasi JakLingko maks Rp 10.000 jika transit dengan LRT Jakarta / TransJakarta (≤180 mnt, kartu sudah diaktivasi).",
   },
@@ -2985,6 +2987,8 @@ export const FARE_INFO = {
     tapLabel: "Tap-in & tap-out kartu prepaid / KMT",
     minBalance: 5000,
     minBalanceLabel: "Rp 5.000",
+    roundTripFareSummary: "Mulai Rp 6.000",
+    roundTripSafeBalanceLabel: "Mulai Rp 8.000",
     cards: ["KMT", "e-Money", "Flazz", "Brizzi", "TapCash"],
     note: "Saldo minimum Rp 5.000 untuk buka gate tap-in. Transit antar lin KRL Jabodetabek di dalam area berbayar (tanpa keluar gate) dihitung 1 tarif perjalanan.",
   },
@@ -3002,6 +3006,8 @@ export const FARE_INFO = {
     tapLabel: "KMT Tap & Go atau tiket QR (tanpa tap kartu bank)",
     minBalance: 70000,
     minBalanceLabel: "Rp 70.000 (khusus KMT)",
+    roundTripFareSummary: "Rp 20.000 – Rp 140.000",
+    roundTripSafeBalanceLabel: "Rp 80.000 – Rp 140.000 (khusus KMT)",
     cards: ["KMT (Tap & Go)", "Tiket Access by KAI / C-Access / Vending Machine"],
     note: "Kartu prepaid bank (e-Money, Brizzi, Flazz, TapCash) tidak dipakai tap langsung di gate—beli tiket lewat Access by KAI, C-Access, atau vending machine stasiun. Tap langsung di gate khusus KMT dengan saldo min Rp 70.000.",
   },
@@ -3018,6 +3024,8 @@ export const FARE_INFO = {
     tapLabel: "Tidak perlu kartu untuk tap",
     minBalance: null,
     minBalanceLabel: "Tidak perlu kartu untuk tap",
+    roundTripFareSummary: "Rp 6.000 (2× tiket)",
+    roundTripSafeBalanceLabel: "Tidak perlu kartu untuk tap",
     cards: [],
     note: "KA Lokal tidak menerima tap KMT maupun kartu prepaid bank (e-Money, Brizzi, Flazz, TapCash). Wajib pesan tiket di aplikasi Access by KAI (menu Local Train, mulai H-7) atau loket go-show.",
   },
@@ -3034,6 +3042,8 @@ export const FARE_INFO = {
     tapLabel: "Tidak perlu kartu untuk tap",
     minBalance: null,
     minBalanceLabel: "Tidak perlu kartu untuk tap",
+    roundTripFareSummary: "Rp 6.000 (2× tiket)",
+    roundTripSafeBalanceLabel: "Tidak perlu kartu untuk tap",
     cards: [],
     note: "KA Lokal tidak menerima tap KMT maupun kartu prepaid bank (e-Money, Brizzi, Flazz, TapCash). Wajib pesan tiket di aplikasi Access by KAI (menu Local Train, mulai H-7) atau loket go-show.",
   },
@@ -3050,6 +3060,8 @@ export const FARE_INFO = {
     tapLabel: "Tidak perlu kartu untuk tap",
     minBalance: null,
     minBalanceLabel: "Tidak perlu kartu untuk tap",
+    roundTripFareSummary: "Rp 8.000 (2× tiket)",
+    roundTripSafeBalanceLabel: "Tidak perlu kartu untuk tap",
     cards: [],
     note: "KA Lokal tidak menerima tap KMT maupun kartu prepaid bank (e-Money, Brizzi, Flazz, TapCash). Wajib pesan tiket di aplikasi Access by KAI (menu Local Train, mulai H-7) atau loket go-show.",
   },
@@ -3067,6 +3079,8 @@ export const FARE_INFO = {
     tapLabel: "Tap-in & tap-out kartu prepaid / KMT",
     minBalance: 10000,
     minBalanceLabel: "Rp 10.000",
+    roundTripFareSummary: "Rp 10.000 – Rp 40.000",
+    roundTripSafeBalanceLabel: "Rp 15.000 – Rp 40.000",
     cards: ["KMT", "e-Money", "Flazz", "Brizzi", "TapCash", "JakCard"],
     note: "Saldo minimum tap-in Rp 10.000 untuk kartu prepaid/KMT (Rp 20.000 untuk LinkAja). Untuk jarak jauh saat jam sibuk, disarankan saldo ≥ Rp 20.000 agar lancar saat tap-out.",
   },
@@ -3083,6 +3097,8 @@ export const FARE_INFO = {
     tapLabel: "Tap-in & tap-out kartu prepaid",
     minBalance: 8500,
     minBalanceLabel: "Rp 8.500",
+    roundTripFareSummary: "Rp 10.000",
+    roundTripSafeBalanceLabel: "Rp 13.500",
     cards: ["e-Money", "Flazz", "Brizzi", "TapCash", "JakCard / JakLingko"],
     note: "Saldo minimum sistem gate Rp 8.500. Berlaku Tarif Integrasi JakLingko maks Rp 10.000 jika transit dengan MRT Jakarta / TransJakarta (≤180 mnt, kartu sudah diaktivasi).",
   },
@@ -3099,6 +3115,8 @@ export const FARE_INFO = {
     tapLabel: "Tidak perlu kartu untuk tap",
     minBalance: null,
     minBalanceLabel: "Tidak perlu kartu untuk tap",
+    roundTripFareSummary: "Rp 0 (Gratis)",
+    roundTripSafeBalanceLabel: "Tidak perlu kartu untuk tap",
     cards: [],
     note: "Tidak perlu kartu prepaid (e-Money/Brizzi) maupun scan aplikasi untuk naik. Langsung tunggu di halte resmi atau Terminal Intermoda BSD.",
   },
@@ -3115,6 +3133,8 @@ export const FARE_INFO = {
     tapLabel: "Tap-in & tap-out kartu prepaid",
     minBalance: 5000,
     minBalanceLabel: "Rp 5.000",
+    roundTripFareSummary: "Rp 7.000",
+    roundTripSafeBalanceLabel: "Rp 8.500",
     cards: ["e-Money", "Flazz", "Brizzi", "TapCash", "JakCard / JakLingko"],
     note: "Wajib 1 kartu untuk 1 penumpang serta tap-in & tap-out agar kartu tidak terblokir.",
   },
@@ -3452,21 +3472,88 @@ export function estimateRouteFare(route, departInfo = null) {
   const ticketOnlySegments = segments.filter((s) => s.info.tapPolicy === "ticket-only");
   const noTapSegments = segments.filter((s) => s.info.tapPolicy === "no-tap");
 
+  // Simulasi mundur & maju untuk menghitung saldo awal paling aman agar setiap gate tap-in
+  // (baik saat pindah moda maupun saat perjalanan pulang) berhasil tanpa top-up di tengah jalan.
+  const simulateCardPlan = (segEntries) => {
+    if (!segEntries.length) {
+      return { safeBalance: null, totalCardFare: 0, remainingAfter: 0, steps: [] };
+    }
+    let need = 0;
+    for (let i = segEntries.length - 1; i >= 0; i--) {
+      const { seg } = segEntries[i];
+      need = Math.max(seg.info.minBalance || 0, seg.fare + need);
+    }
+    let bal = need;
+    let totalCardFare = 0;
+    const steps = segEntries.map(({ phase, seg }) => {
+      const before = bal;
+      const after = Math.max(0, before - seg.fare);
+      bal = after;
+      totalCardFare += seg.fare;
+      return {
+        phase,
+        label: seg.info.label,
+        fare: seg.fare,
+        minTap: seg.info.minBalance || 0,
+        balanceBefore: before,
+        balanceAfter: after,
+        tapPolicy: seg.info.tapPolicy,
+      };
+    });
+    return { safeBalance: need, totalCardFare, remainingAfter: bal, steps };
+  };
+
+  const buildTripSummary = (isRoundTrip) => {
+    const mult = isRoundTrip ? 2 : 1;
+    const tripTotalFare = totalFare * mult;
+    const prepaidEntries = isRoundTrip
+      ? [
+          ...prepaidSegments.map((seg) => ({ phase: "Pergi", seg })),
+          ...[...prepaidSegments].reverse().map((seg) => ({ phase: "Pulang", seg })),
+        ]
+      : prepaidSegments.map((seg) => ({ phase: "Pergi", seg }));
+
+    const kmtEntries = isRoundTrip
+      ? [
+          ...kmtOrTicketSegments.map((seg) => ({ phase: "Pergi", seg })),
+          ...[...kmtOrTicketSegments].reverse().map((seg) => ({ phase: "Pulang", seg })),
+        ]
+      : kmtOrTicketSegments.map((seg) => ({ phase: "Pergi", seg }));
+
+    const prepaidPlan = simulateCardPlan(prepaidEntries);
+    const kmtPlan = simulateCardPlan(kmtEntries);
+    const ticketFare = ticketOnlySegments.reduce((acc, s) => acc + s.fare, 0) * mult;
+    const basoettaFare = kmtOrTicketSegments.reduce((acc, s) => acc + s.fare, 0) * mult;
+
+    return {
+      totalFare: tripTotalFare,
+      totalFareLabel:
+        tripTotalFare === 0
+          ? "Rp 0 (Gratis)"
+          : allExact
+          ? formatRupiah(tripTotalFare)
+          : `~${formatRupiah(tripTotalFare)}`,
+      prepaidFare: prepaidPlan.totalCardFare,
+      ticketFare,
+      basoettaFare,
+      safePrepaidBalance: prepaidPlan.safeBalance,
+      remainingAfterPrepaid: prepaidPlan.remainingAfter,
+      prepaidSteps: prepaidPlan.steps,
+      safeKmtBalance: kmtPlan.safeBalance,
+      remainingAfterKmt: kmtPlan.remainingAfter,
+      kmtSteps: kmtPlan.steps,
+    };
+  };
+
+  const oneWay = buildTripSummary(false);
+  const roundTrip = buildTripSummary(true);
+
   const minPrepaidBalance =
     prepaidSegments.length > 0
       ? Math.max(...prepaidSegments.map((s) => s.info.minBalance || 0))
       : null;
 
-  // Saldo awal yang aman agar tidak tertahan di gate segmen berikutnya tanpa top-up di tengah jalan
-  let recommendedPrepaidBalance = null;
-  if (prepaidSegments.length > 0) {
-    let need = 0;
-    for (let i = prepaidSegments.length - 1; i >= 0; i--) {
-      const seg = prepaidSegments[i];
-      need = Math.max(seg.info.minBalance || 0, seg.fare + need);
-    }
-    recommendedPrepaidBalance = need;
-  }
+  const recommendedPrepaidBalance = oneWay.safePrepaidBalance;
 
   const isFree = totalFare === 0;
   const allNoTap = prepaidSegments.length === 0 && kmtOrTicketSegments.length === 0;
@@ -3474,11 +3561,7 @@ export function estimateRouteFare(route, departInfo = null) {
 
   return {
     totalFare,
-    totalFareLabel: isFree
-      ? "Rp 0 (Gratis)"
-      : allExact
-      ? formatRupiah(totalFare)
-      : `~${formatRupiah(totalFare)}`,
+    totalFareLabel: oneWay.totalFareLabel,
     exact: allExact,
     isFree,
     hasPrepaidTap: prepaidSegments.length > 0,
@@ -3490,6 +3573,8 @@ export function estimateRouteFare(route, departInfo = null) {
     recommendedPrepaidBalance,
     kmtMinBalance: kmtOrTicketSegments.length > 0 ? 70000 : null,
     jakLingkoEligible,
+    oneWay,
+    roundTrip,
     segments,
     legFareByIndex,
   };
