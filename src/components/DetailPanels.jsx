@@ -1316,12 +1316,22 @@ export function StationDetailPanel({
                         <CardTitle className="min-w-0 break-words text-[13.5px] font-extrabold leading-snug text-foreground">
                           Arah {g.dest}
                         </CardTitle>
-                        <Badge
-                          variant="outline"
-                          className="h-5 max-w-[48%] shrink-0 truncate border-border bg-card px-2 text-[11px] font-semibold text-muted-foreground"
-                        >
-                          {firstVia}
-                        </Badge>
+                        <div className="flex max-w-[56%] shrink-0 flex-wrap items-center justify-end gap-1.5">
+                          {g.platform && (
+                            <Badge
+                              variant="secondary"
+                              className="h-5 shrink-0 whitespace-nowrap px-2 text-[11px] font-bold tabular-nums"
+                            >
+                              {g.platform}
+                            </Badge>
+                          )}
+                          <Badge
+                            variant="outline"
+                            className="h-5 max-w-full truncate whitespace-nowrap border-border bg-card px-2 text-[11px] font-semibold text-muted-foreground"
+                          >
+                            {firstVia}
+                          </Badge>
+                        </div>
                       </CardHeader>
 
                       <Separator />
@@ -1386,13 +1396,24 @@ export function StationDetailPanel({
                                     )}
                                   </div>
 
-                                  {(r.tid ? subText : subText && subText !== g.lineName) && (
-                                    <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+                                  {(r.dest || (r.tid ? subText : subText && subText !== g.lineName)) && (
+                                    <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
                                       <span
                                         className={`size-1.5 shrink-0 rounded-full ${vis.bgClass}`}
                                         aria-hidden="true"
                                       />
-                                      <span className="truncate">{subText}</span>
+                                      <span className="truncate">
+                                        {r.dest ? (
+                                          <>
+                                            <span className="font-semibold text-foreground/85">
+                                              Berakhir di {r.dest}
+                                            </span>
+                                            {subText && subText !== g.dest ? ` · ${subText}` : ""}
+                                          </>
+                                        ) : (
+                                          subText
+                                        )}
+                                      </span>
                                     </div>
                                   )}
 
@@ -1445,7 +1466,7 @@ export function StationDetailPanel({
                       {/* Footer tiket keberangkatan terakhir */}
                       <div className="flex items-center justify-between gap-2 border-t border-dashed border-border bg-muted/30 px-4 py-2.5 text-[11.5px]">
                         <span className="truncate text-muted-foreground">
-                          {vehicleWord} ke {g.dest}
+                          {vehicleWord} ke {g.lastDest || g.dest}
                           {g.lastTid ? ` · KA ${g.lastTid}` : ""}
                         </span>
                         <span className="shrink-0 font-extrabold tabular-nums text-foreground">
@@ -1495,13 +1516,25 @@ export function StationDetailPanel({
                         </p>
                       </div>
                     </div>
-                    {g.viaGroup && (
-                      <Badge
-                        variant="outline"
-                        className="h-5 shrink-0 border-border bg-card px-2 text-[11px] font-semibold text-muted-foreground"
-                      >
-                        {g.viaGroup}
-                      </Badge>
+                    {(g.platform || g.viaGroup) && (
+                      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                        {g.platform && (
+                          <Badge
+                            variant="secondary"
+                            className="h-5 shrink-0 whitespace-nowrap px-2 text-[11px] font-bold tabular-nums"
+                          >
+                            {g.platform}
+                          </Badge>
+                        )}
+                        {g.viaGroup && (
+                          <Badge
+                            variant="outline"
+                            className="h-5 shrink-0 whitespace-nowrap border-border bg-card px-2 text-[11px] font-semibold text-muted-foreground"
+                          >
+                            {g.viaGroup}
+                          </Badge>
+                        )}
+                      </div>
                     )}
                   </CardHeader>
 
@@ -1524,8 +1557,8 @@ export function StationDetailPanel({
                             aria-pressed={isPicked}
                             title={
                               r.tid
-                                ? `KA ${r.tid}${r.via ? ` · ${r.via}` : ""}`
-                                : `Berangkat ${formatDotClock(r.time)}`
+                                ? `KA ${r.tid}${r.dest ? ` · Berakhir di ${r.dest}` : ""}${r.via ? ` · ${r.via}` : ""}`
+                                : `Berangkat ${formatDotClock(r.time)}${r.dest ? ` · Berakhir di ${r.dest}` : ""}`
                             }
                             onClick={() => {
                               if (isPicked) {
@@ -1560,6 +1593,15 @@ export function StationDetailPanel({
                                 KA {r.tid}
                               </span>
                             )}
+                            {g.dests?.length > 1 && r.dest && (
+                              <span
+                                className={`max-w-full truncate text-[10.5px] leading-tight font-medium ${
+                                  isPicked ? "opacity-90" : "text-muted-foreground"
+                                }`}
+                              >
+                                {r.dest}
+                              </span>
+                            )}
                           </button>
                         );
                       })}
@@ -1569,7 +1611,7 @@ export function StationDetailPanel({
                       <div className="rounded-2xl bg-muted/40 px-3 py-2.5">
                         <div className="mb-1.5 space-y-1">
                           <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-foreground">
-                            <span>Ke {g.dest}</span>
+                            <span>Berakhir di {activeRow.dest || g.dest}</span>
                             {activeRow.tid && (
                               <span className="rounded-md bg-card px-1.5 py-0.5 text-[11px] font-bold tabular-nums text-foreground">
                                 KA {activeRow.tid}

@@ -485,9 +485,11 @@ test("findRouteOptions returns Manggarai + Full Racket Kampung Bandan options wi
 
   const prevWindow = globalThis.window;
   globalThis.window = {
+    TRANSIT_DATA: data,
     TRANSIT_GAPEKA: loadWin("../../js/gapeka.js", "window.TRANSIT_GAPEKA"),
     TRANSIT_RELASI: loadWin("../../js/relasi.js", "window.TRANSIT_RELASI"),
     TRANSIT_TIMETABLES: loadWin("../../js/timetables.js", "window.TRANSIT_TIMETABLES"),
+    TRANSIT_PLATFORMS: loadWin("../../js/platforms.js", "window.TRANSIT_PLATFORMS"),
   };
   try {
     const opts = findRouteOptions(data, byName("Tanah Abang").id, byName("Cikarang").id, {
@@ -559,9 +561,11 @@ test("getRouteDayDepartures lists practical same-day departures for advance plan
 
   const prevWindow = globalThis.window;
   globalThis.window = {
+    TRANSIT_DATA: data,
     TRANSIT_GAPEKA: loadWin("../../js/gapeka.js", "window.TRANSIT_GAPEKA"),
     TRANSIT_RELASI: loadWin("../../js/relasi.js", "window.TRANSIT_RELASI"),
     TRANSIT_TIMETABLES: loadWin("../../js/timetables.js", "window.TRANSIT_TIMETABLES"),
+    TRANSIT_PLATFORMS: loadWin("../../js/platforms.js", "window.TRANSIT_PLATFORMS"),
   };
   try {
     // Cikarang -> Karawang: semua 7 jadwal lokal harian (5 Walahar + 2 Jatiluhur)
@@ -1110,15 +1114,17 @@ test("getDepartureTripStops returns stop-by-stop times and route to terminus for
   const stById = Object.fromEntries(data.stations.map((s) => [s.id, s]));
   const prevWindow = globalThis.window;
   globalThis.window = {
+    TRANSIT_DATA: data,
     TRANSIT_GAPEKA: loadWin("../../js/gapeka.js", "window.TRANSIT_GAPEKA"),
     TRANSIT_RELASI: loadWin("../../js/relasi.js", "window.TRANSIT_RELASI"),
     TRANSIT_TIMETABLES: loadWin("../../js/timetables.js", "window.TRANSIT_TIMETABLES"),
+    TRANSIT_PLATFORMS: loadWin("../../js/platforms.js", "window.TRANSIT_PLATFORMS"),
   };
   try {
     // 1. KRL Gapeka: Sudirman 21:47 KA 5162 ke Bekasi
     const sudirman = data.stations.find((s) => s.mode === "krl" && s.name === "Sudirman");
     const board = getStationBoard(sudirman, lineById, { sec: 21 * 3600 + 47 * 60, dow: 2, d: 2, m: 12, y: 2026 });
-    const bekasiGrp = board.items.find((g) => g.dest === "Bekasi");
+    const bekasiGrp = board.items.find((g) => g.dest === "Bekasi" || g.dests?.includes("Bekasi"));
     assert.ok(bekasiGrp && bekasiGrp.rows.length > 0);
     const firstRow = bekasiGrp.rows[0];
     assert.equal(firstRow.isNow, true);
@@ -1169,9 +1175,11 @@ test("Basoetta Duri->Bogor option + fare and Blue Line branches, Pasar Senen one
   };
   const prevWindow = globalThis.window;
   globalThis.window = {
+    TRANSIT_DATA: data,
     TRANSIT_GAPEKA: loadWin("../../js/gapeka.js", "window.TRANSIT_GAPEKA"),
     TRANSIT_RELASI: loadWin("../../js/relasi.js", "window.TRANSIT_RELASI"),
     TRANSIT_TIMETABLES: loadWin("../../js/timetables.js", "window.TRANSIT_TIMETABLES"),
+    TRANSIT_PLATFORMS: loadWin("../../js/platforms.js", "window.TRANSIT_PLATFORMS"),
   };
 
   try {
@@ -1209,42 +1217,64 @@ test("Basoetta Duri->Bogor option + fare and Blue Line branches, Pasar Senen one
     assert.equal(pseBks[0].legs[1].stops[1].name, "Gang Sentiong");
     assert.ok(pseBks[0].legs[0].trainId && pseBks[0].legs[1].trainId);
 
-    // 4. Papan keberangkatan Jatinegara memisahkan Kampung Bandan & Bekasi/Cikarang via Manggarai vs via Pasar Senen + sertakan lastTid
+    // 4. Papan keberangkatan Jatinegara menggabungkan tujuan per jalur/peron dan mengurutkan sesuai nomor jalur
     const jng = byName("Jatinegara");
     const jngBoard = getStationBoard(jng, lineById, { sec: 8 * 3600, dow: 2, d: 3, m: 12, y: 2026 });
-    const kpbMriGrp = jngBoard.allItems.find(
-      (g) => g.lineId === "krl-C" && g.dest === "Kampung Bandan" && g.viaGroup === "via Manggarai"
+    assert.deepEqual(
+      jngBoard.allItems.map((g) => g.platform),
+      ["Jalur 1", "Jalur 2", "Jalur 5", "Jalur 6"]
     );
-    const kpbPseGrp = jngBoard.allItems.find(
-      (g) => g.lineId === "krl-C" && g.dest === "Kampung Bandan" && g.viaGroup === "via Pasar Senen"
+    const j1 = jngBoard.allItems[0];
+    const j2 = jngBoard.allItems[1];
+    const j5 = jngBoard.allItems[2];
+    const j6 = jngBoard.allItems[3];
+    assert.equal(j1.viaGroup, "via Manggarai");
+    assert.ok(j1.dests.includes("Bekasi") && j1.dests.includes("Cikarang"));
+    assert.ok(j1.allRows.some((r) => r.dest === "Bekasi") && j1.allRows.some((r) => r.dest === "Cikarang"));
+    assert.equal(j6.viaGroup, "via Pasar Senen");
+    assert.ok(j6.dests.includes("Bekasi") && j6.dests.includes("Cikarang"));
+    assert.ok(j6.allRows.some((r) => r.racket && r.dest === "Cikarang"));
+    assert.equal(j2.viaGroup, "via Manggarai");
+    assert.equal(j5.viaGroup, "via Pasar Senen");
+    assert.ok(j2.dests.includes("Kampung Bandan") && j5.dests.includes("Kampung Bandan"));
+    assert.ok(j2.lastTid && j5.lastTid);
+    const jngUpcomingJ5 = jngBoard.items.find((g) => g.platform === "Jalur 5");
+    assert.ok(jngUpcomingJ5 && jngUpcomingJ5.rows.every((r) => Boolean(r.dest)));
+    assert.deepEqual(
+      jngBoard.items.map((g) => g.platform),
+      ["Jalur 1", "Jalur 2", "Jalur 5", "Jalur 6"]
     );
-    assert.ok(kpbMriGrp && kpbPseGrp);
-    assert.ok(kpbMriGrp.lastTid && kpbPseGrp.lastTid);
-    for (const dest of ["Bekasi", "Cikarang"]) {
-      const mriGrp = jngBoard.allItems.find(
-        (g) => g.lineId === "krl-C" && g.dest === dest && g.viaGroup === "via Manggarai"
-      );
-      const pseGrp = jngBoard.allItems.find(
-        (g) => g.lineId === "krl-C" && g.dest === dest && g.viaGroup === "via Pasar Senen"
-      );
-      assert.ok(mriGrp && pseGrp, `expected Jatinegara -> ${dest} split by via Manggarai & via Pasar Senen`);
-      assert.ok(pseGrp.allRows.some((r) => r.racket), `expected Full Racket KA in Jatinegara -> ${dest} via Pasar Senen`);
-    }
+
+    // 4b. Tanah Abang: Jalur 1, Jalur 2, Jalur 5 (Rangkasbitung), Jalur 6 (Parung Panjang / Tigaraksa / Serpong)
+    const thb = byName("Tanah Abang");
+    const thbBoard = getStationBoard(thb, lineById, { sec: 8 * 3600, dow: 2, d: 3, m: 12, y: 2026 });
+    const thbPlats = thbBoard.allItems.map((g) => g.platform).filter(Boolean);
+    assert.deepEqual(thbPlats, ["Jalur 1", "Jalur 2", "Jalur 5", "Jalur 6"]);
+    const thbJ5 = thbBoard.allItems.find((g) => g.platform === "Jalur 5");
+    const thbJ6 = thbBoard.allItems.find((g) => g.platform === "Jalur 6");
+    assert.deepEqual(thbJ5.dests, ["Rangkasbitung"]);
+    assert.ok(thbJ6.dests.includes("Parung Panjang") && thbJ6.dests.includes("Tigaraksa"));
+    assert.deepEqual(
+      thbBoard.items.map((g) => g.platform).filter(Boolean),
+      ["Jalur 1", "Jalur 2", "Jalur 5", "Jalur 6"]
+    );
 
     // 5. Full Racket KA 5505 menyertakan info lanjut sebagai KA 5506 di papan & timeline
-    const r5505 = kpbMriGrp.allRows.find((r) => r.tid === "5505");
-    assert.ok(r5505 && r5505.contTid === "5506");
+    const r5505 = j2.allRows.find((r) => r.tid === "5505");
+    assert.ok(r5505 && r5505.contTid === "5506" && r5505.dest === "Kampung Bandan");
     assert.match(r5505.ket, /KA 5506/);
-    const trip5505 = getDepartureTripStops(jng, r5505, kpbMriGrp, { stationById: stById, lineById });
+    const trip5505 = getDepartureTripStops(jng, r5505, j2, { stationById: stById, lineById });
     assert.equal(trip5505?.continuation?.tid, "5506");
     assert.equal(trip5505?.continuation?.dest, "Cikarang");
 
     // 6. KA malam Blue Line (6089, 6091, 6093) lanjut dari Kampung Bandan ke Jakarta Kota (termasuk lewat tengah malam)
     const bksBoard = getStationBoard(bekasi, lineById, { sec: 21 * 3600, dow: 2, d: 3, m: 12, y: 2026 });
-    const jakkGrp = bksBoard.allItems.find((g) => g.lineId === "krl-C" && g.dest === "Jakarta Kota");
-    assert.ok(jakkGrp && jakkGrp.allRows.length === 3);
-    assert.equal(jakkGrp.lastTid, "6093");
-    const r6093 = jakkGrp.allRows.find((r) => r.tid === "6093");
+    const jakkGrp = bksBoard.allItems.find(
+      (g) => g.lineId === "krl-C" && (g.dest === "Jakarta Kota" || g.dests?.includes("Jakarta Kota"))
+    );
+    const jakkRows = (jakkGrp?.allRows || []).filter((r) => r.dest === "Jakarta Kota");
+    assert.ok(jakkGrp && jakkRows.length === 3);
+    const r6093 = jakkRows.find((r) => r.tid === "6093");
     const trip6093 = getDepartureTripStops(bekasi, r6093, jakkGrp, { stationById: stById, lineById });
     assert.equal(trip6093.stops.at(-2).station.name, "Kampung Bandan");
     assert.equal(trip6093.stops.at(-1).station.name, "Jakarta Kota");

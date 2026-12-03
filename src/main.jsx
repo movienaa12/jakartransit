@@ -9,6 +9,7 @@ import "../js/schedules.js";
 import "../js/gapeka.js";
 import "../js/relasi.js";
 import "../js/timetables.js";
+import "../js/platforms.js";
 
 import App from "./App.jsx";
 
