@@ -1209,7 +1209,7 @@ test("Basoetta Duri->Bogor option + fare and Blue Line branches, Pasar Senen one
     assert.equal(pseBks[0].legs[1].stops[1].name, "Gang Sentiong");
     assert.ok(pseBks[0].legs[0].trainId && pseBks[0].legs[1].trainId);
 
-    // 4. Papan keberangkatan Jatinegara memisahkan Kampung Bandan via Manggarai & via Pasar Senen + sertakan lastTid
+    // 4. Papan keberangkatan Jatinegara memisahkan Kampung Bandan & Bekasi/Cikarang via Manggarai vs via Pasar Senen + sertakan lastTid
     const jng = byName("Jatinegara");
     const jngBoard = getStationBoard(jng, lineById, { sec: 8 * 3600, dow: 2, d: 3, m: 12, y: 2026 });
     const kpbMriGrp = jngBoard.allItems.find(
@@ -1220,6 +1220,16 @@ test("Basoetta Duri->Bogor option + fare and Blue Line branches, Pasar Senen one
     );
     assert.ok(kpbMriGrp && kpbPseGrp);
     assert.ok(kpbMriGrp.lastTid && kpbPseGrp.lastTid);
+    for (const dest of ["Bekasi", "Cikarang"]) {
+      const mriGrp = jngBoard.allItems.find(
+        (g) => g.lineId === "krl-C" && g.dest === dest && g.viaGroup === "via Manggarai"
+      );
+      const pseGrp = jngBoard.allItems.find(
+        (g) => g.lineId === "krl-C" && g.dest === dest && g.viaGroup === "via Pasar Senen"
+      );
+      assert.ok(mriGrp && pseGrp, `expected Jatinegara -> ${dest} split by via Manggarai & via Pasar Senen`);
+      assert.ok(pseGrp.allRows.some((r) => r.racket), `expected Full Racket KA in Jatinegara -> ${dest} via Pasar Senen`);
+    }
 
     // 5. Full Racket KA 5505 menyertakan info lanjut sebagai KA 5506 di papan & timeline
     const r5505 = kpbMriGrp.allRows.find((r) => r.tid === "5505");

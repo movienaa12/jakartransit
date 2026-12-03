@@ -2599,11 +2599,11 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
       const rawLineId = (L && (L.line || L.name)) || g.l;
       const lineId = KRL_ALIAS_TO_ID[String(rawLineId).toLowerCase()] || rawLineId;
       // Pisahkan grup papan keberangkatan Blue Line (krl-C) saat cabang via Manggarai & via Pasar Senen
-      // benar-benar bercabang arah fisik dari stasiun ini (Cikarang..Jatinegara -> KPB, atau KPB -> Bekasi/Cikarang).
+      // bercabang/bertemu secara fisik di stasiun ini (Cikarang..Jatinegara -> KPB, atau KPB/Jatinegara -> Bekasi/Cikarang).
       const shouldSplitByVia =
         lineId === "krl-C" &&
         ((isEastCikarang && g.d === "Kampung Bandan") ||
-          (isKpbStation && (g.d === "Bekasi" || g.d === "Cikarang")));
+          ((isKpbStation || st.id === KRL_C_JNG_ID) && (g.d === "Bekasi" || g.d === "Cikarang")));
       for (const r of g.r) {
         const dep = r[0] * 60;
         const ent = RL && (RL[r[1]] || RL[r[1].toUpperCase()]);
