@@ -196,10 +196,10 @@ export default function TransitSearchBox({
                         {item.name}
                       </span>
                       <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
-                        {item.type === "station" && item.codes?.length > 1 && (
+                        {item.type === "station" && item.codes?.length > 0 && (
                           <StationExtraCodePills
-                            codes={item.codes.slice(1)}
-                            maxVisible={2}
+                            codes={item.codes}
+                            maxVisible={3}
                             className="shrink-0"
                           />
                         )}

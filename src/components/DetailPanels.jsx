@@ -437,61 +437,31 @@ export function StationExtraCodePills({ codes, maxVisible = 3, className = "" })
 
 /**
  * Slot kiri tunggal yang tenang & sejajar untuk daftar stasiun dan hasil pencarian.
- * Menampilkan 1 cincin kode utama yang mudah dibaca, plus lencana sudut "+N" bila stasiun
- * melayani lebih dari 1 jalur bernomor (tanpa menumpuk beberapa cincin kecil).
+ * Menampilkan simbol moda transportasi (MRT, Commuter, LRT, Kalayang, BSD Link)
+ * agar daftar stasiun bersih dan konsisten.
  */
-export function StationRingCluster({ station, codes: codesProp, size = "md", preferredMode, muted }) {
-  const codes = codesProp ?? getStationCodes(station);
+export function StationRingCluster({ station, size = "md", preferredMode, muted }) {
   const isMuted = muted ?? (station ? !isStationOperational(station) : false);
+  const modes = Array.from(new Set([station?.mode, ...(station?.modes || [])].filter(Boolean)));
+  const activeMode =
+    (preferredMode && preferredMode !== "all" && modes.includes(preferredMode) && preferredMode) ||
+    modes[0] ||
+    "krl";
+  const mm = MODE_META[activeMode] || MODE_META.krl;
 
-  if (codes.length > 0) {
-    const primary =
-      (preferredMode && preferredMode !== "all" && codes.find((c) => c.mode === preferredMode)) ||
-      codes[0];
-    const extraCount = codes.length - 1;
-
-    return (
-      <span className="relative inline-flex shrink-0" aria-hidden="true">
-        <ModeRingBadge
-          mode={primary.mode}
-          lineId={primary.lineId}
-          stationPrefix={primary.prefix}
-          stationNumber={primary.number}
-          size={size}
-          muted={isMuted}
-        />
-        {extraCount > 0 && (
-          <span className="absolute -right-1 -bottom-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-foreground px-1 text-[9px] font-extrabold tabular-nums text-background ring-2 ring-card">
-            +{extraCount}
-          </span>
-        )}
-      </span>
-    );
-  }
-
-  const krlLineIds = (station?.lines || [])
-    .filter((id) => KRL_LINE_META[id])
-    .sort((a, b) => KRL_LINE_META[a].order - KRL_LINE_META[b].order);
-  const bsdLineIds = (station?.lines || [])
-    .filter((id) => BSD_LINE_META[id])
-    .sort((a, b) => BSD_LINE_META[a].order - BSD_LINE_META[b].order);
-
-  const firstLineId = krlLineIds[0] || bsdLineIds[0] || station?.lines?.[0];
-  const extraBsdCount = krlLineIds.length === 0 ? Math.max(0, bsdLineIds.length - 1) : 0;
+  const boxSizeCls =
+    size === "xs" ? "size-8 rounded-lg" : size === "sm" ? "size-9 rounded-xl" : "size-10 rounded-xl";
+  const iconSizeCls = size === "xs" ? "size-4" : "size-4.5";
 
   return (
-    <span className="relative inline-flex shrink-0" aria-hidden="true">
-      <ModeRingBadge
-        mode={krlLineIds.length > 0 ? "krl" : bsdLineIds.length > 0 ? "bsd" : station?.mode}
-        lineId={firstLineId}
-        size={size === "md" ? "sm" : size}
-        muted={isMuted}
-      />
-      {extraBsdCount > 0 && (
-        <span className="absolute -right-1 -bottom-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-foreground px-1 text-[9px] font-extrabold tabular-nums text-background ring-2 ring-card">
-          +{extraBsdCount}
-        </span>
-      )}
+    <span
+      aria-hidden="true"
+      title={mm.label}
+      className={`flex shrink-0 items-center justify-center shadow-2xs ${boxSizeCls} ${
+        isMuted ? "bg-muted text-muted-foreground" : `${mm.bgClass} text-primary-foreground`
+      }`}
+    >
+      <ModeIcon mode={activeMode} className={iconSizeCls} />
     </span>
   );
 }

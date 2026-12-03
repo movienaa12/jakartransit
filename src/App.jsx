@@ -1290,22 +1290,16 @@ export default function App() {
                                       Belum beroperasi
                                     </Badge>
                                   )}
-                                  {extraCodes.length > 0 && (
+                                  {codes.length > 0 && (
                                     <StationExtraCodePills
-                                      codes={extraCodes}
-                                      maxVisible={2}
+                                      codes={codes}
+                                      maxVisible={3}
                                       className="shrink-0"
                                     />
                                   )}
                                 </span>
-                                <span className="mt-0.5 flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
-                                  <span
-                                    className={`size-1.5 shrink-0 rounded-full ${
-                                      isOperational ? primaryVis.bgClass : "bg-muted-foreground/50"
-                                    }`}
-                                    aria-hidden="true"
-                                  />
-                                  <span className="truncate">{subtitleText}</span>
+                                <span className="mt-0.5 block truncate text-[11.5px] text-muted-foreground">
+                                  {subtitleText}
                                 </span>
                               </span>
                               <ChevronRight
