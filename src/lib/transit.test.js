@@ -1020,13 +1020,26 @@ test("all rail lines include previously missing stations (Kebayoran, Cikoya, Jua
   const stById = Object.fromEntries(data.stations.map((s) => [s.id, s]));
   const namesOf = (lid) => lineById[lid].stations.map((id) => stById[id]?.name);
 
-  assert.equal(lineById["krl-R"].stations.length, 20);
+  assert.equal(lineById["krl-R"].stations.length, 22);
   assert.ok(namesOf("krl-R").includes("Kebayoran"));
   assert.ok(namesOf("krl-R").includes("Cikoya"));
+  assert.ok(namesOf("krl-R").includes("Lumpang Parayasa"));
+  assert.ok(namesOf("krl-R").includes("Tigaraksa Podomoro"));
   assert.equal(getStationLineCode(stById["11756936777"], "krl-R")?.code, "R03");
+  assert.equal(getStationLineCode(stById["g26-lmp"], "krl-R")?.code, "R13");
+  assert.equal(getStationLineCode(stById["g26-tgp"], "krl-R")?.code, "R17");
   assert.equal(getStationLineCode(stById["g26-cky"], "krl-R")?.code, "R19");
+  assert.equal(isStationOperational(stById["g26-lmp"]), false);
+  assert.equal(isStationOperational(stById["g26-tgp"]), false);
 
-  assert.equal(lineById["krl-B"].stations.length, 27);
+  assert.equal(lineById["krl-B"].stations.length, 29);
+  assert.ok(namesOf("krl-B").includes("Gambir"));
+  assert.ok(namesOf("krl-B").includes("Gunung Putri"));
+  assert.equal(getStationLineCode(stById["g26-gmr"], "krl-B")?.code, "B06");
+  assert.equal(getStationLineCode(stById["g26-gpr"], "krl-B")?.code, "b25");
+  assert.equal(isStationOperational(stById["g26-gmr"]), false);
+  assert.equal(isStationOperational(stById["g26-gpr"]), false);
+  assert.equal(findRoute(data, stById["g26-gpr"].id, byName("Nambo").id), null);
   assert.ok(namesOf("krl-B").includes("Juanda"));
   assert.ok(namesOf("krl-B").includes("Pondok Rajeg"));
   assert.equal(getStationLineCode(stById["11564612311"], "krl-B")?.code, "B05");
@@ -1196,6 +1209,17 @@ test("Basoetta Duri->Bogor option + fare and Blue Line branches, Pasar Senen one
     assert.equal(trip6093.stops.at(-1).station.name, "Jakarta Kota");
     assert.equal(trip6093.stops.at(-1).continuationStop, true);
     assert.equal(trip6093.stops.at(-1).time, "00:40");
+
+    // 7. Pink Line (krl-TP) Jakarta Kota -> Tanjung Priok tetap menyertakan stasiun akhir Tanjung Priuk (TP04)
+    const jakk = byName("Jakarta Kota");
+    const jakkBoard = getStationBoard(jakk, lineById, { sec: 16 * 3600 + 40 * 60, dow: 2, d: 3, m: 12, y: 2026 });
+    const tpGrp = jakkBoard.items.find((g) => g.lineId === "krl-TP");
+    assert.ok(tpGrp && tpGrp.rows.length > 0);
+    const tpTrip = getDepartureTripStops(jakk, tpGrp.rows[0], tpGrp, { stationById: stById, lineById });
+    assert.deepEqual(
+      tpTrip.stops.map((s) => s.station.name),
+      ["Jakarta Kota", "Kampung Bandan", "Ancol", "Tanjung Priuk"]
+    );
   } finally {
     globalThis.window = prevWindow;
   }

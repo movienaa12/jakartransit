@@ -2821,21 +2821,27 @@ function gapekaTrainIndex(G) {
   return G._trainIdx;
 }
 
+function canonicalStationKey(name) {
+  return normalize(name).replace(/\bpriok\b/g, "priuk");
+}
+
 function matchStationOnLine(name, line, stationById) {
-  const nq = normalize(name);
+  const nq = canonicalStationKey(name);
   if (!nq) return null;
   const matchIn = (candidates) => {
-    const exact = candidates.find((s) => normalize(s.name) === nq);
+    const exact = candidates.find((s) => canonicalStationKey(s.name) === nq);
     if (exact) return exact;
     const compact = nq.replace(/\s+/g, "");
     const bySub =
-      candidates.find((s) => normalize(s.name).replace(/\s+/g, "") === compact) ||
-      candidates.find((s) => normalize(s.name).includes(nq) || nq.includes(normalize(s.name)));
+      candidates.find((s) => canonicalStationKey(s.name).replace(/\s+/g, "") === compact) ||
+      candidates.find(
+        (s) => canonicalStationKey(s.name).includes(nq) || nq.includes(canonicalStationKey(s.name))
+      );
     if (bySub) return bySub;
     // Cocokkan 2 kata awal (mis. "Dukuh Atas BNI" <-> "Dukuh Atas Bank Syariah Indonesia")
     const prefix2 = nq.split(" ").slice(0, 2).join(" ");
     if (prefix2.length >= 6) {
-      return candidates.find((s) => normalize(s.name).startsWith(prefix2)) || null;
+      return candidates.find((s) => canonicalStationKey(s.name).startsWith(prefix2)) || null;
     }
     return null;
   };
