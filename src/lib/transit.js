@@ -850,10 +850,10 @@ export function getLineVisual(lineOrId, fallbackMode = "tj") {
     mode === "tj"
       ? (isObj && shortRef(lineOrId)) || "TJ"
       : mode === "mrt"
-      ? (isObj && shortRef(lineOrId)) || "M"
-      : mode === "lrt" || mode === "lrt-jabodebek" || mode === "lrt-jakarta"
-      ? (isObj && shortRef(lineOrId)) || "L"
-      : (isObj && lineOrId.ref) || "C";
+        ? (isObj && shortRef(lineOrId)) || "M"
+        : mode === "lrt" || mode === "lrt-jabodebek" || mode === "lrt-jakarta"
+          ? (isObj && shortRef(lineOrId)) || "L"
+          : (isObj && lineOrId.ref) || "C";
   return {
     code,
     name: isObj ? lineOrId.displayName : meta.label,
@@ -1077,8 +1077,7 @@ export function buildSearchIndex(data) {
       primaryLineId,
       codes,
       haystack: normalize(
-        `${s.name} ${codeTokens} ${modes.map((m) => MODE_META[m]?.label || m).join(" ")} ${
-          modes.includes("krl") ? "krl commuter" : ""
+        `${s.name} ${codeTokens} ${modes.map((m) => MODE_META[m]?.label || m).join(" ")} ${modes.includes("krl") ? "krl commuter" : ""
         } ${modes.includes("kalayang") ? "kalayang skytrain bandara soekarno hatta soetta cgk" : ""}`
       ),
     });
@@ -1097,14 +1096,10 @@ export function buildSearchIndex(data) {
       sub: routeLabel || MODE_META[l.mode]?.label || l.mode,
       mode: l.mode,
       haystack: normalize(
-        `${displayName} ${l.displayName || ""} ${l.ref || ""} ${
-          krl?.code || lrt?.code || kalayang?.code || bsd?.code || ""
-        } ${krl?.colorName || lrt?.colorName || kalayang?.colorName || bsd?.colorName || ""} ${
-          lrt?.operator || kalayang?.operator || bsd?.operator || ""
-        } ${routeLabel} ${l.from || ""} ${l.to || ""} ${MODE_META[l.mode]?.label || ""} ${
-          l.mode === "krl" ? "krl commuter" : ""
-        } ${l.mode === "kalayang" ? "kalayang skytrain apm bandara soekarno hatta soetta cgk" : ""} ${
-          l.mode === "bsd" ? "bsd link shuttle bus" : ""
+        `${displayName} ${l.displayName || ""} ${l.ref || ""} ${krl?.code || lrt?.code || kalayang?.code || bsd?.code || ""
+        } ${krl?.colorName || lrt?.colorName || kalayang?.colorName || bsd?.colorName || ""} ${lrt?.operator || kalayang?.operator || bsd?.operator || ""
+        } ${routeLabel} ${l.from || ""} ${l.to || ""} ${MODE_META[l.mode]?.label || ""} ${l.mode === "krl" ? "krl commuter" : ""
+        } ${l.mode === "kalayang" ? "kalayang skytrain apm bandara soekarno hatta soetta cgk" : ""} ${l.mode === "bsd" ? "bsd link shuttle bus" : ""
         } ${l.mode === "tj" ? "koridor busway transjakarta" : ""}`
       ),
     });
@@ -1304,7 +1299,7 @@ class MinHeap {
     if (a.length) {
       a[0] = last;
       let i = 0;
-      for (;;) {
+      for (; ;) {
         const l = i * 2 + 1;
         const r = l + 1;
         let s = i;
@@ -1360,10 +1355,10 @@ function runDijkstra(graph, fromId, toId, blockedNodes = null, blockedLines = nu
         cur.line === edge.lineId
           ? 0
           : basoettaNonAirport
-          ? 24
-          : bsdSwitch
-          ? 14
-          : BOARDING_PENALTY_MIN;
+            ? 24
+            : bsdSwitch
+              ? 14
+              : BOARDING_PENALTY_MIN;
       const nextCost = cur.cost + edge.cost + switchCost;
       const nextKey = `${edge.to}|${edge.lineId}`;
       if (nextCost < (dist.get(nextKey) ?? Infinity)) {
@@ -2037,8 +2032,8 @@ export function scheduleRoute(route, departInfo = null, allLines = null) {
       mappedMin > 3
         ? mappedMin
         : fallbackBufferMin > 3 && (!fallbackStationId || fallbackStationId === boardStationId)
-        ? fallbackBufferMin
-        : 3;
+          ? fallbackBufferMin
+          : 3;
     const applyCustomBuffer = firstBoardSec !== null && rawBufferMin > 3;
     const effectiveBufferMin = applyCustomBuffer ? rawBufferMin : 3;
 
@@ -2692,8 +2687,8 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
           ? ent && ent[3] & 1
             ? "via Pasar Senen"
             : ent && ent[3] & 2
-            ? "via Manggarai"
-            : ""
+              ? "via Manggarai"
+              : ""
           : "";
         const batalAkhirPekan = ket.indexOf("Sabtu/Minggu") >= 0;
         if (!(batalAkhirPekan && wknd(now.dow))) {
@@ -2808,7 +2803,7 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
     const sampleRl =
       sampleTid && window.TRANSIT_RELASI
         ? window.TRANSIT_RELASI[String(sampleTid)] ||
-          window.TRANSIT_RELASI[String(sampleTid).toUpperCase()]
+        window.TRANSIT_RELASI[String(sampleTid).toUpperCase()]
         : null;
     const inferredVia =
       g.viaKey ||
@@ -2816,8 +2811,8 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
         ? sampleRl[3] & 1
           ? "via Pasar Senen"
           : sampleRl[3] & 2
-          ? "via Manggarai"
-          : ""
+            ? "via Manggarai"
+            : ""
         : "");
     const platform = resolveStationPlatform(st.id, g.lineId, g.dest, inferredVia, lineById);
     const keepViaSplit = isEastCikarang && st.id !== KRL_C_JNG_ID ? g.viaKey : "";
@@ -2888,18 +2883,17 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
     const via = !rl
       ? ""
       : rl[3] & 1
-      ? "via Pasar Senen"
-      : rl[3] & 2
-      ? "via Manggarai"
-      : rl[0] === "Kpb" || rl[0] === "Jakk"
-      ? "via Kp. Bandan"
-      : "";
+        ? "via Pasar Senen"
+        : rl[3] & 2
+          ? "via Manggarai"
+          : rl[0] === "Kpb" || rl[0] === "Jakk"
+            ? "via Kp. Bandan"
+            : "";
     const cont = tidStr && contMap ? contMap.get(tidStr) || null : null;
     let ket = rl && rl[2] ? rl[2] : "";
     if (!ket && cont && cont.contTid && dest === "Kampung Bandan" && lineId === "krl-C") {
-      ket = `Lanjut dari Kp. Bandan sebagai KA ${cont.contTid} tujuan ${cont.contDest}${
-        cont.contVia ? ` (${cont.contVia})` : ""
-      }`;
+      ket = `Lanjut dari Kp. Bandan sebagai KA ${cont.contTid} tujuan ${cont.contDest}${cont.contVia ? ` (${cont.contVia})` : ""
+        }`;
     } else if (ket === "Lanjut ke Stasiun Jakarta Kota") {
       ket = "Dari Kp. Bandan lanjut ke Stasiun Jakarta Kota (tidak berhenti akhir di Kp. Bandan)";
     }
@@ -3206,16 +3200,15 @@ export function getDepartureTripStops(station, row, group, { stationById = {}, l
         const continuation =
           contRaw && contRaw.contTid
             ? {
-                tid: contRaw.contTid,
-                dest: contRaw.contDest || "",
-                via: contRaw.contVia || "",
-                time: contRaw.contTime || "",
-                note:
-                  contRaw.explicitNote ||
-                  `Lanjut dari Kampung Bandan sebagai KA ${contRaw.contTid} tujuan ${contRaw.contDest}${
-                    contRaw.contVia ? ` (${contRaw.contVia})` : ""
-                  }`,
-              }
+              tid: contRaw.contTid,
+              dest: contRaw.contDest || "",
+              via: contRaw.contVia || "",
+              time: contRaw.contTime || "",
+              note:
+                contRaw.explicitNote ||
+                `Lanjut dari Kampung Bandan sebagai KA ${contRaw.contTid} tujuan ${contRaw.contDest}${contRaw.contVia ? ` (${contRaw.contVia})` : ""
+                }`,
+            }
             : null;
 
         if (stops.length >= 2) {
@@ -3888,16 +3881,16 @@ export function estimateRouteFare(route, departInfo = null) {
     const tripTotalFare = totalFare * mult;
     const prepaidEntries = isRoundTrip
       ? [
-          ...prepaidSegments.map((seg) => ({ phase: "Pergi", seg })),
-          ...[...prepaidSegments].reverse().map((seg) => ({ phase: "Pulang", seg })),
-        ]
+        ...prepaidSegments.map((seg) => ({ phase: "Pergi", seg })),
+        ...[...prepaidSegments].reverse().map((seg) => ({ phase: "Pulang", seg })),
+      ]
       : prepaidSegments.map((seg) => ({ phase: "Pergi", seg }));
 
     const kmtEntries = isRoundTrip
       ? [
-          ...kmtOrTicketSegments.map((seg) => ({ phase: "Pergi", seg })),
-          ...[...kmtOrTicketSegments].reverse().map((seg) => ({ phase: "Pulang", seg })),
-        ]
+        ...kmtOrTicketSegments.map((seg) => ({ phase: "Pergi", seg })),
+        ...[...kmtOrTicketSegments].reverse().map((seg) => ({ phase: "Pulang", seg })),
+      ]
       : kmtOrTicketSegments.map((seg) => ({ phase: "Pergi", seg }));
 
     const prepaidPlan = simulateCardPlan(prepaidEntries);
@@ -3911,8 +3904,8 @@ export function estimateRouteFare(route, departInfo = null) {
         tripTotalFare === 0
           ? "Rp 0 (Gratis)"
           : allExact
-          ? formatRupiah(tripTotalFare)
-          : `~${formatRupiah(tripTotalFare)}`,
+            ? formatRupiah(tripTotalFare)
+            : `~${formatRupiah(tripTotalFare)}`,
       prepaidFare: prepaidPlan.totalCardFare,
       ticketFare,
       basoettaFare,
