@@ -6,9 +6,11 @@ import {
   ChevronRight,
   ChevronUp,
   Clock,
+  CreditCard,
   Flag,
   MapPin,
   Navigation,
+  Ticket,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,12 +19,14 @@ import { Separator } from "@/components/ui/separator";
 import {
   BSD_LINE_META,
   getLineDisplayName,
+  getLineFareInfo,
   getLineRouteLabel,
   getLineSchedule,
   getLineVisual,
   getModeIconPath,
   getStationBoard,
   getStationCodes,
+  getStationFareGroups,
   getStationLineCode,
   isStationOperational,
   KRL_LINE_META,
@@ -31,6 +35,102 @@ import {
 
 function formatDotClock(timeStr) {
   return String(timeStr || "").replace(":", ".");
+}
+
+export function FareInfoCard({ fareInfo, className = "" }) {
+  if (!fareInfo) return null;
+
+  const tapBadgeLabel =
+    fareInfo.tapPolicy === "no-tap"
+      ? "Tanpa kartu tap"
+      : fareInfo.tapPolicy === "ticket-only"
+      ? "Tiket Access by KAI"
+      : fareInfo.tapPolicy === "kmt-or-ticket"
+      ? "KMT / Tiket QR"
+      : "Kartu prepaid";
+
+  const minBalanceSub =
+    fareInfo.tapPolicy === "prepaid"
+      ? "Saldo minimal saat tap-in"
+      : fareInfo.tapPolicy === "kmt-or-ticket"
+      ? "Kartu bank beli tiket di mesin/app"
+      : fareInfo.tapPolicy === "ticket-only"
+      ? "Beli tiket via Access by KAI / loket"
+      : "Langsung naik di halte resmi";
+
+  return (
+    <Card
+      size="sm"
+      className={`gap-0 rounded-3xl border border-border/80 bg-card py-0 shadow-xs ring-0 ${className}`}
+    >
+      <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pt-4 pb-2.5">
+        <CardTitle className="inline-flex items-center gap-2 text-[13.5px] font-bold text-foreground">
+          <span className="flex size-7 items-center justify-center rounded-full bg-accent text-accent-foreground">
+            <Ticket className="size-3.5" aria-hidden="true" />
+          </span>
+          Tarif &amp; saldo tap
+        </CardTitle>
+        <Badge
+          variant={fareInfo.isFree ? "default" : "secondary"}
+          className="h-5 px-2 text-[10.5px] font-semibold"
+        >
+          {fareInfo.isFree ? "Gratis" : tapBadgeLabel}
+        </Badge>
+      </CardHeader>
+
+      <CardContent className="space-y-3 px-4 pb-4">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <div className="rounded-2xl border border-border/70 bg-muted/35 px-3 py-2.5">
+            <p className="text-[10.5px] font-bold tracking-wide text-muted-foreground uppercase">
+              Tarif
+            </p>
+            <p className="mt-0.5 text-sm font-extrabold tabular-nums text-foreground">
+              {fareInfo.fareSummary}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-border/70 bg-muted/35 px-3 py-2.5">
+            <p className="text-[10.5px] font-bold tracking-wide text-muted-foreground uppercase">
+              Saldo min. tap-in
+            </p>
+            <p className="mt-0.5 text-sm font-extrabold tabular-nums text-foreground">
+              {fareInfo.minBalanceLabel}
+            </p>
+            <p className="mt-0.5 text-[10.5px] leading-snug text-muted-foreground">
+              {minBalanceSub}
+            </p>
+          </div>
+        </div>
+
+        <p className="text-xs leading-relaxed text-muted-foreground">{fareInfo.fareDetail}</p>
+
+        {fareInfo.cards.length > 0 && (
+          <div className="space-y-1.5">
+            <p className="inline-flex items-center gap-1.5 text-[10.5px] font-bold tracking-wide text-muted-foreground uppercase">
+              <CreditCard className="size-3" aria-hidden="true" />
+              Kartu / metode bayar
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {fareInfo.cards.map((card) => (
+                <Badge
+                  key={card}
+                  variant="outline"
+                  className="h-5 rounded-full border-border/80 bg-card px-2 text-[10.5px] font-semibold text-foreground"
+                >
+                  {card}
+                </Badge>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {fareInfo.note && (
+          <p className="break-words border-t border-dashed border-border pt-2.5 text-[11px] leading-relaxed text-muted-foreground">
+            {fareInfo.note}
+          </p>
+        )}
+      </CardContent>
+    </Card>
+  );
 }
 
 export function BsdLinkNotice({ compact = false, className = "" }) {
@@ -294,6 +394,7 @@ export function LineDetailPanel({
   const routeLabel = getLineRouteLabel(line);
   const stations = (line.stations || []).map((id) => stationById[id]).filter(Boolean);
   const sched = getLineSchedule(line.id);
+  const fareInfo = getLineFareInfo(line, line.mode);
 
   return (
     <div className="space-y-3.5">
@@ -350,6 +451,8 @@ export function LineDetailPanel({
       </Card>
 
       {line.mode === "bsd" && <BsdLinkNotice />}
+
+      <FareInfoCard fareInfo={fareInfo} />
 
       {/* Kartu Jadwal Operasi */}
       {sched && (
@@ -687,6 +790,7 @@ export function StationDetailPanel({
   const stationCodes = getStationCodes(station);
   const modes = Array.from(new Set([station.mode, ...(station.modes || [])]));
   const board = getStationBoard(station, lineById);
+  const fareGroups = getStationFareGroups(station, lineById);
 
   const visibleCodes =
     showAllCodes || stationCodes.length <= 4 ? stationCodes : stationCodes.slice(0, 3);
@@ -863,6 +967,53 @@ export function StationDetailPanel({
       </Card>
 
       {station.mode === "bsd" && <BsdLinkNotice />}
+
+      {/* Ringkasan Tarif & Saldo Minimum Tap-In Moda di Stasiun/Halte */}
+      {fareGroups.length > 0 && (
+        <Card
+          size="sm"
+          className="gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card py-0 shadow-xs ring-0"
+        >
+          <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pt-3.5 pb-2">
+            <CardTitle className="inline-flex items-center gap-2 text-[13px] font-bold text-foreground">
+              <span className="flex size-6 items-center justify-center rounded-full bg-accent text-accent-foreground">
+                <Ticket className="size-3.5" aria-hidden="true" />
+              </span>
+              Tarif &amp; saldo tap
+            </CardTitle>
+            <span className="text-[10.5px] font-semibold text-muted-foreground">
+              Kartu prepaid / tiket
+            </span>
+          </CardHeader>
+          <CardContent className="divide-y divide-border/60 px-4 pb-3">
+            {fareGroups.map((fg) => (
+              <div key={fg.id} className="space-y-1 py-2.5 first:pt-1 last:pb-0.5">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <span className="text-xs font-bold text-foreground">{fg.label}</span>
+                  <Badge
+                    variant={fg.isFree ? "default" : "secondary"}
+                    className="h-5 px-2 text-[10.5px] font-bold tabular-nums"
+                  >
+                    {fg.fareSummary}
+                  </Badge>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
+                  <span className="inline-flex items-center gap-1 font-semibold text-foreground/85 tabular-nums">
+                    <CreditCard className="size-3 text-muted-foreground" aria-hidden="true" />
+                    {fg.tapPolicy === "prepaid"
+                      ? `Min. tap-in ${fg.minBalanceLabel}`
+                      : fg.tapPolicy === "kmt-or-ticket"
+                      ? `Min. tap ${fg.minBalanceLabel} · kartu bank beli tiket`
+                      : fg.tapPolicy === "ticket-only"
+                      ? "Tidak perlu kartu tap · tiket Access by KAI"
+                      : "Tidak perlu kartu untuk tap"}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
 
       {/* Papan Keberangkatan Bergaya Tiket */}
       {!isOperational ? (

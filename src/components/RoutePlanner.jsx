@@ -6,10 +6,12 @@ import {
   ChevronRight,
   ChevronUp,
   Clock,
+  CreditCard,
   Crosshair,
   Footprints,
   Navigation,
   RotateCcw,
+  Ticket,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,7 +19,13 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { BsdLinkNotice, ModeIcon, ModeRingBadge } from "@/components/DetailPanels.jsx";
 import TransitSearchBox from "@/components/TransitSearchBox.jsx";
-import { getLineDisplayName, getLineVisual, getStationLineCode } from "@/lib/transit.js";
+import {
+  estimateRouteFare,
+  formatRupiah,
+  getLineDisplayName,
+  getLineVisual,
+  getStationLineCode,
+} from "@/lib/transit.js";
 
 const SPEED_TAG_META = {
   fastest: {
@@ -74,7 +82,7 @@ function StopRing({ line, stop, size = "xs" }) {
   );
 }
 
-function RouteLegItem({ leg, onSelectStation, onSelectLine }) {
+function RouteLegItem({ leg, legFare, onSelectStation, onSelectLine }) {
   const [expanded, setExpanded] = useState(false);
 
   if (leg.type === "walk") {
@@ -171,6 +179,41 @@ function RouteLegItem({ leg, onSelectStation, onSelectLine }) {
               <span className="ml-auto shrink-0 font-semibold tabular-nums text-muted-foreground">
                 tunggu {leg.waitMinutes} mnt
               </span>
+            )}
+          </div>
+        )}
+
+        {/* Info Tarif & Ketentuan Tap Segmen */}
+        {legFare && (
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+            {legFare.isContinuation ? (
+              <Badge
+                variant="outline"
+                className="h-5 border-border/80 bg-muted/40 px-2 text-[10.5px] font-semibold text-muted-foreground"
+              >
+                Lanjutan 1 tarif KRL (tanpa keluar gate)
+              </Badge>
+            ) : (
+              <>
+                <Badge
+                  variant={legFare.info.isFree ? "default" : "secondary"}
+                  className="h-5 gap-1 px-2 text-[10.5px] font-bold tabular-nums"
+                >
+                  <Ticket className="size-3" aria-hidden="true" />
+                  {legFare.fareLabel}
+                  {legFare.periodTag ? ` · ${legFare.periodTag}` : ""}
+                </Badge>
+                <span className="inline-flex items-center gap-1 font-medium tabular-nums">
+                  <CreditCard className="size-3 shrink-0" aria-hidden="true" />
+                  {legFare.info.tapPolicy === "prepaid"
+                    ? `Min. tap ${legFare.info.minBalanceLabel}`
+                    : legFare.info.tapPolicy === "kmt-or-ticket"
+                    ? `KMT min. ${legFare.info.minBalanceLabel} / tiket QR`
+                    : legFare.info.tapPolicy === "ticket-only"
+                    ? "Tanpa tap kartu · tiket Access by KAI"
+                    : "Tidak perlu kartu untuk tap"}
+                </span>
+              </>
             )}
           </div>
         )}
@@ -286,6 +329,7 @@ export default function RoutePlanner({
   todayIso = "",
   tomorrowIso = "",
   departTime = "",
+  departInfo = null,
   defaultTimeLabel = "",
   locatingOrigin,
   onSetOrigin,
@@ -359,6 +403,7 @@ export default function RoutePlanner({
   };
 
   const primaryRideMode = route?.legs?.find((l) => l.type !== "walk")?.line?.mode || "mrt";
+  const routeFare = useMemo(() => estimateRouteFare(route, departInfo), [route, departInfo]);
 
   const showDayDepartures =
     route && !route.sameStation && dayDepartures.length > (isPlanAhead ? 0 : 1);
@@ -736,6 +781,7 @@ export default function RoutePlanner({
                     {routeOptions.map((opt, idx) => {
                       const active = idx === selectedRouteIdx;
                       const firstRide = opt.legs.find((l) => l.type === "ride");
+                      const optFare = estimateRouteFare(opt, departInfo);
                       const totalWalkMin = opt.legs
                         .filter((l) => l.type === "walk")
                         .reduce((acc, l) => acc + (l.minutes || 0), 0);
@@ -835,6 +881,12 @@ export default function RoutePlanner({
                                   {totalWalkMin} mnt
                                 </span>
                               )}
+                              {optFare && (
+                                <span className="inline-flex items-center gap-1 font-bold tabular-nums text-foreground">
+                                  · <Ticket className="size-3 text-muted-foreground" aria-hidden="true" />
+                                  {optFare.totalFareLabel}
+                                </span>
+                              )}
                             </div>
                           </div>
                         </button>
@@ -879,6 +931,11 @@ export default function RoutePlanner({
                         <span className="rounded-full bg-primary-foreground/15 px-2.5 py-0.5 text-[11px] font-bold tabular-nums">
                           {formatDuration(route.totalMinutes)}
                         </span>
+                        {routeFare && (
+                          <span className="rounded-full bg-primary-foreground/20 px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums">
+                            {routeFare.totalFareLabel}
+                          </span>
+                        )}
                       </div>
                       <p className="mt-1 text-[11px] font-medium opacity-85 tabular-nums">
                         {route.transfers === 0 ? "Langsung" : `${route.transfers}× transit`} ·{" "}
@@ -936,12 +993,84 @@ export default function RoutePlanner({
                   <span className="-mr-2.5 size-5 shrink-0 rounded-full border border-border/80 bg-background" />
                 </div>
 
+                {/* Strip Ringkasan Tarif & Saldo Minimum Tap Kartu Prepaid */}
+                {routeFare && (
+                  <div className="space-y-1.5 border-b border-dashed border-border bg-muted/35 px-4 py-3 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 font-bold text-foreground">
+                        <Ticket className="size-3.5 text-primary" aria-hidden="true" />
+                        Estimasi tarif
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[13px] font-extrabold tabular-nums text-foreground">
+                          {routeFare.totalFareLabel}
+                        </span>
+                        {routeFare.jakLingkoEligible && (
+                          <Badge
+                            variant="secondary"
+                            className="h-5 px-2 text-[10px] font-bold text-foreground"
+                          >
+                            Integrasi maks Rp 10.000
+                          </Badge>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-start gap-1.5 text-[11px] leading-relaxed text-muted-foreground">
+                      <CreditCard className="mt-0.5 size-3.5 shrink-0 text-foreground/75" aria-hidden="true" />
+                      <p className="min-w-0">
+                        {routeFare.hasNoTapOnly ? (
+                          <>
+                            <span className="font-bold text-foreground">Tidak perlu kartu untuk tap.</span>{" "}
+                            Layanan ini gratis (Rp 0) dan langsung naik di halte.
+                          </>
+                        ) : routeFare.allNoTap && routeFare.hasTicketOnly ? (
+                          <>
+                            <span className="font-bold text-foreground">Tidak perlu kartu untuk tap.</span>{" "}
+                            KA Lokal wajib beli tiket lewat aplikasi Access by KAI / loket go-show.
+                          </>
+                        ) : routeFare.hasPrepaidTap ? (
+                          <>
+                            Saldo min. tap-in kartu prepaid (e-Money, Brizzi, Flazz, TapCash):{" "}
+                            <span className="font-bold tabular-nums text-foreground">
+                              {formatRupiah(routeFare.minPrepaidBalance)}
+                            </span>
+                            {routeFare.recommendedPrepaidBalance > routeFare.minPrepaidBalance && (
+                              <>
+                                {" "}
+                                (disarankan{" "}
+                                <span className="font-bold tabular-nums text-foreground">
+                                  {formatRupiah(routeFare.recommendedPrepaidBalance)}
+                                </span>{" "}
+                                agar lancar semua gate)
+                              </>
+                            )}
+                            {routeFare.hasTicketOnly &&
+                              " · Segmen KA Lokal tetap perlu tiket Access by KAI (tanpa tap)."}
+                            {routeFare.hasKmtOrTicket &&
+                              " · Segmen Basoetta pakai tiket QR atau KMT min. Rp 70.000."}
+                          </>
+                        ) : (
+                          <>
+                            <span className="font-bold text-foreground">
+                              Tap KMT min. {formatRupiah(routeFare.kmtMinBalance)}
+                            </span>{" "}
+                            atau beli tiket QR via Access by KAI / vending machine (kartu prepaid bank
+                            tidak untuk tap langsung di gate).
+                          </>
+                        )}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
                 {/* Daftar Segmen Rute */}
                 <CardContent className="divide-y divide-border/60 px-4 py-1">
                   {route.legs.map((leg, idx) => (
                     <RouteLegItem
                       key={`${leg.type}-${idx}-${route.viaLabel || ""}`}
                       leg={leg}
+                      legFare={routeFare?.legFareByIndex?.get(idx) || null}
                       onSelectStation={onSelectStation}
                       onSelectLine={onSelectLine}
                     />

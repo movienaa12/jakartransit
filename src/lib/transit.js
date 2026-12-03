@@ -2408,3 +2408,535 @@ export function getLineSchedule(lineId) {
     disclaimer: (SCHED._meta && SCHED._meta.disclaimer) || "Jadwal rencana, bukan realtime.",
   };
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Tarif & ketentuan saldo minimum tap-in kartu prepaid tiap moda / layanan
+// ─────────────────────────────────────────────────────────────────────────────
+
+export const FARE_INFO = {
+  mrt: {
+    id: "mrt",
+    label: "MRT Jakarta",
+    fareSummary: "Rp 3.000 – Rp 14.000",
+    fareDetail: "Tarif berbasis jarak antarstasiun (Lebak Bulus – Bundaran HI maks Rp 14.000).",
+    minFare: 3000,
+    maxFare: 14000,
+    isFree: false,
+    tapPolicy: "prepaid", // "prepaid" | "kmt-or-ticket" | "ticket-only" | "no-tap"
+    requiresCardTap: true,
+    tapLabel: "Tap-in & tap-out kartu prepaid",
+    minBalance: 14000,
+    minBalanceLabel: "Rp 14.000",
+    cards: ["e-Money", "Flazz", "Brizzi", "TapCash", "JakCard / JakLingko"],
+    note: "Gate menolak tap-in jika saldo di bawah Rp 14.000 meski perjalanan dekat. Berlaku Tarif Integrasi JakLingko maks Rp 10.000 jika transit dengan LRT Jakarta / TransJakarta (≤180 mnt, kartu sudah diaktivasi).",
+  },
+  krl: {
+    id: "krl",
+    label: "Commuter Line Jabodetabek",
+    fareSummary: "Mulai Rp 3.000",
+    fareDetail: "Rp 3.000 untuk 25 km pertama + Rp 1.000 tiap kelipatan 10 km berikutnya.",
+    minFare: 3000,
+    maxFare: null,
+    isFree: false,
+    tapPolicy: "prepaid",
+    requiresCardTap: true,
+    tapLabel: "Tap-in & tap-out kartu prepaid / KMT",
+    minBalance: 5000,
+    minBalanceLabel: "Rp 5.000",
+    cards: ["KMT", "e-Money", "Flazz", "Brizzi", "TapCash"],
+    note: "Saldo minimum Rp 5.000 untuk buka gate tap-in. Transit antar lin KRL Jabodetabek di dalam area berbayar (tanpa keluar gate) dihitung 1 tarif perjalanan.",
+  },
+  "krl-A": {
+    id: "krl-A",
+    label: "Commuter Line Basoetta",
+    fareSummary: "Rp 10.000 – Rp 70.000",
+    fareDetail:
+      "Dalam kota (Manggarai/BNI City/Duri) Rp 10.000 · Batu Ceper–Bandara Rp 35.000 · Rawa Buaya–Bandara Rp 40.000 · Manggarai/BNI City/Duri–Bandara Rp 70.000 (promo Bogor/Depok–Bandara Rp 85.000).",
+    minFare: 10000,
+    maxFare: 70000,
+    isFree: false,
+    tapPolicy: "kmt-or-ticket",
+    requiresCardTap: false,
+    tapLabel: "KMT Tap & Go atau tiket QR (tanpa tap kartu bank)",
+    minBalance: 70000,
+    minBalanceLabel: "Rp 70.000 (khusus KMT)",
+    cards: ["KMT (Tap & Go)", "Tiket Access by KAI / C-Access / Vending Machine"],
+    note: "Kartu prepaid bank (e-Money, Brizzi, Flazz, TapCash) tidak dipakai tap langsung di gate—beli tiket lewat Access by KAI, C-Access, atau vending machine stasiun. Tap langsung di gate khusus KMT dengan saldo min Rp 70.000.",
+  },
+  "krl-LM": {
+    id: "krl-LM",
+    label: "Commuter Line Merak",
+    fareSummary: "Rp 3.000",
+    fareDetail: "Tarif flat KA Lokal Ekonomi (Rangkasbitung – Merak).",
+    minFare: 3000,
+    maxFare: 3000,
+    isFree: false,
+    tapPolicy: "ticket-only",
+    requiresCardTap: false,
+    tapLabel: "Tidak perlu kartu untuk tap",
+    minBalance: null,
+    minBalanceLabel: "Tidak perlu kartu untuk tap",
+    cards: [],
+    note: "KA Lokal tidak menerima tap KMT maupun kartu prepaid bank (e-Money, Brizzi, Flazz, TapCash). Wajib pesan tiket di aplikasi Access by KAI (menu Local Train, mulai H-7) atau loket go-show.",
+  },
+  "krl-LJ": {
+    id: "krl-LJ",
+    label: "Commuter Line Jatiluhur",
+    fareSummary: "Rp 3.000",
+    fareDetail: "Tarif flat KA Lokal Ekonomi (Cikarang – Cikampek).",
+    minFare: 3000,
+    maxFare: 3000,
+    isFree: false,
+    tapPolicy: "ticket-only",
+    requiresCardTap: false,
+    tapLabel: "Tidak perlu kartu untuk tap",
+    minBalance: null,
+    minBalanceLabel: "Tidak perlu kartu untuk tap",
+    cards: [],
+    note: "KA Lokal tidak menerima tap KMT maupun kartu prepaid bank (e-Money, Brizzi, Flazz, TapCash). Wajib pesan tiket di aplikasi Access by KAI (menu Local Train, mulai H-7) atau loket go-show.",
+  },
+  "krl-LW": {
+    id: "krl-LW",
+    label: "Commuter Line Walahar",
+    fareSummary: "Rp 4.000",
+    fareDetail: "Tarif flat KA Lokal Ekonomi (Cikarang – Purwakarta).",
+    minFare: 4000,
+    maxFare: 4000,
+    isFree: false,
+    tapPolicy: "ticket-only",
+    requiresCardTap: false,
+    tapLabel: "Tidak perlu kartu untuk tap",
+    minBalance: null,
+    minBalanceLabel: "Tidak perlu kartu untuk tap",
+    cards: [],
+    note: "KA Lokal tidak menerima tap KMT maupun kartu prepaid bank (e-Money, Brizzi, Flazz, TapCash). Wajib pesan tiket di aplikasi Access by KAI (menu Local Train, mulai H-7) atau loket go-show.",
+  },
+  "lrt-jabodebek": {
+    id: "lrt-jabodebek",
+    label: "LRT Jabodebek",
+    fareSummary: "Rp 5.000 – Rp 20.000",
+    fareDetail:
+      "Rp 5.000 (1 km pertama) + Rp 700/km · Maks Rp 20.000 jam sibuk hari kerja (06.00–08.59 & 16.00–19.59), maks Rp 10.000 di luar jam sibuk & akhir pekan/libur.",
+    minFare: 5000,
+    maxFare: 20000,
+    isFree: false,
+    tapPolicy: "prepaid",
+    requiresCardTap: true,
+    tapLabel: "Tap-in & tap-out kartu prepaid / KMT",
+    minBalance: 10000,
+    minBalanceLabel: "Rp 10.000",
+    cards: ["KMT", "e-Money", "Flazz", "Brizzi", "TapCash", "JakCard"],
+    note: "Saldo minimum tap-in Rp 10.000 untuk kartu prepaid/KMT (Rp 20.000 untuk LinkAja). Untuk jarak jauh saat jam sibuk, disarankan saldo ≥ Rp 20.000 agar lancar saat tap-out.",
+  },
+  "lrt-jakarta": {
+    id: "lrt-jakarta",
+    label: "LRT Jakarta",
+    fareSummary: "Rp 5.000",
+    fareDetail: "Tarif flat satu kali perjalanan sepanjang rute operasional.",
+    minFare: 5000,
+    maxFare: 5000,
+    isFree: false,
+    tapPolicy: "prepaid",
+    requiresCardTap: true,
+    tapLabel: "Tap-in & tap-out kartu prepaid",
+    minBalance: 8500,
+    minBalanceLabel: "Rp 8.500",
+    cards: ["e-Money", "Flazz", "Brizzi", "TapCash", "JakCard / JakLingko"],
+    note: "Saldo minimum sistem gate Rp 8.500. Berlaku Tarif Integrasi JakLingko maks Rp 10.000 jika transit dengan MRT Jakarta / TransJakarta (≤180 mnt, kartu sudah diaktivasi).",
+  },
+  bsd: {
+    id: "bsd",
+    label: "BSD Link",
+    fareSummary: "Rp 0 (Gratis)",
+    fareDetail: "Gratis sepenuhnya (Rp 0) untuk seluruh koridor shuttle BSD Link.",
+    minFare: 0,
+    maxFare: 0,
+    isFree: true,
+    tapPolicy: "no-tap",
+    requiresCardTap: false,
+    tapLabel: "Tidak perlu kartu untuk tap",
+    minBalance: null,
+    minBalanceLabel: "Tidak perlu kartu untuk tap",
+    cards: [],
+    note: "Tidak perlu kartu prepaid (e-Money/Brizzi) maupun scan aplikasi untuk naik. Langsung tunggu di halte resmi atau Terminal Intermoda BSD.",
+  },
+  tj: {
+    id: "tj",
+    label: "TransJakarta",
+    fareSummary: "Rp 3.500 (Rp 2.000 pagi)",
+    fareDetail: "Rp 3.500 reguler (07.01–04.59 WIB) · Rp 2.000 tarif pagi (05.00–07.00 WIB). Mikrotrans Rp 0 (wajib tap).",
+    minFare: 2000,
+    maxFare: 3500,
+    isFree: false,
+    tapPolicy: "prepaid",
+    requiresCardTap: true,
+    tapLabel: "Tap-in & tap-out kartu prepaid",
+    minBalance: 5000,
+    minBalanceLabel: "Rp 5.000",
+    cards: ["e-Money", "Flazz", "Brizzi", "TapCash", "JakCard / JakLingko"],
+    note: "Wajib 1 kartu untuk 1 penumpang serta tap-in & tap-out agar kartu tidak terblokir.",
+  },
+};
+
+// Matriks tarif resmi MRT Jakarta (13 stasiun Lin Utara–Selatan, dalam Rupiah)
+const MRT_STATION_KEYS = [
+  "lebak bulus",
+  "fatmawati",
+  "cipete raya",
+  "haji nawi",
+  "blok a",
+  "blok m",
+  "asean",
+  "senayan",
+  "istora",
+  "bendungan hilir",
+  "setiabudi",
+  "dukuh atas",
+  "bundaran hi",
+];
+
+const MRT_FARE_MATRIX = [
+  [0, 4000, 5000, 6000, 7000, 8000, 9000, 10000, 11000, 12000, 13000, 14000, 14000],
+  [4000, 0, 4000, 5000, 6000, 7000, 7000, 9000, 9000, 10000, 11000, 12000, 13000],
+  [5000, 4000, 0, 4000, 5000, 6000, 7000, 8000, 8000, 9000, 10000, 11000, 12000],
+  [6000, 5000, 4000, 0, 4000, 5000, 6000, 7000, 8000, 9000, 9000, 10000, 11000],
+  [7000, 6000, 5000, 4000, 0, 4000, 5000, 6000, 7000, 8000, 9000, 9000, 10000],
+  [8000, 7000, 6000, 5000, 4000, 0, 4000, 5000, 6000, 7000, 8000, 9000, 9000],
+  [9000, 7000, 7000, 6000, 5000, 4000, 0, 4000, 5000, 6000, 7000, 8000, 8000],
+  [10000, 9000, 8000, 7000, 6000, 5000, 4000, 0, 4000, 5000, 6000, 7000, 7000],
+  [11000, 9000, 8000, 8000, 7000, 6000, 5000, 4000, 0, 4000, 5000, 6000, 6000],
+  [12000, 10000, 9000, 9000, 8000, 7000, 6000, 5000, 4000, 0, 4000, 5000, 5000],
+  [13000, 11000, 10000, 9000, 9000, 8000, 7000, 6000, 5000, 4000, 0, 4000, 4000],
+  [14000, 12000, 11000, 10000, 9000, 9000, 8000, 7000, 6000, 5000, 4000, 0, 3000],
+  [14000, 13000, 12000, 11000, 10000, 9000, 8000, 7000, 6000, 5000, 4000, 3000, 0],
+];
+
+export function formatRupiah(amount) {
+  if (amount == null || Number.isNaN(Number(amount))) return "";
+  const n = Math.max(0, Math.round(Number(amount)));
+  if (n === 0) return "Rp 0";
+  return `Rp ${n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".")}`;
+}
+
+export function getLineFareInfo(lineOrId, fallbackMode = null) {
+  const line = typeof lineOrId === "object" && lineOrId ? lineOrId : null;
+  const id = line ? line.id : typeof lineOrId === "string" ? lineOrId : "";
+  if (id && FARE_INFO[id]) return FARE_INFO[id];
+  if (id && LRT_LINE_META[id]) return FARE_INFO[LRT_LINE_META[id].mode];
+  if (id && BSD_LINE_META[id]) return FARE_INFO.bsd;
+  const mode = line?.mode || fallbackMode;
+  if (mode && FARE_INFO[mode]) return FARE_INFO[mode];
+  if (id.startsWith("krl-")) return FARE_INFO.krl;
+  if (id.startsWith("mrt-")) return FARE_INFO.mrt;
+  if (id.startsWith("bsd-")) return FARE_INFO.bsd;
+  if (id.startsWith("tj-")) return FARE_INFO.tj;
+  return FARE_INFO.krl;
+}
+
+export function getStationFareGroups(station, lineById = {}) {
+  if (!station) return [];
+  const seen = new Set();
+  const out = [];
+  const lines = (station.lines || []).map((id) => lineById[id] || { id, mode: station.mode });
+  if (lines.length === 0 && station.mode) {
+    lines.push({ id: "", mode: station.mode });
+  }
+  for (const l of lines) {
+    const info = getLineFareInfo(l, station.mode);
+    if (info && !seen.has(info.id)) {
+      seen.add(info.id);
+      out.push(info);
+    }
+  }
+  return out;
+}
+
+function findMrtStationIdx(name) {
+  const n = normalize(name);
+  if (!n) return -1;
+  return MRT_STATION_KEYS.findIndex((k) => n.includes(k));
+}
+
+function legDistanceKm(leg) {
+  const stops = leg?.stops || [];
+  if (stops.length < 2) return 0;
+  let meters = 0;
+  for (let i = 1; i < stops.length; i++) {
+    const a = stops[i - 1];
+    const b = stops[i];
+    if (a && b && a.lat != null && b.lat != null) {
+      meters += haversineMeters(a, b);
+    }
+  }
+  // Faktor kelokan rel rata-rata ~1.12 dari garis lurus antarstasiun
+  return (meters * 1.12) / 1000;
+}
+
+function isLrtJabodebekPeak(departSec, dow) {
+  // Akhir pekan (0=Minggu, 6=Sabtu) selalu off-peak (maks Rp 10.000)
+  if (dow === 0 || dow === 6) return false;
+  if (departSec == null) return true;
+  const h = Math.floor(((departSec % 86400) + 86400) % 86400 / 3600);
+  return (h >= 6 && h <= 8) || (h >= 16 && h <= 19);
+}
+
+function estimateBasoettaFare(fromName, toName) {
+  const a = normalize(fromName);
+  const b = normalize(toName);
+  const hasAirport = a.includes("bandara") || a.includes("soekarno") || b.includes("bandara") || b.includes("soekarno");
+  if (hasAirport) {
+    const other = a.includes("bandara") || a.includes("soekarno") ? b : a;
+    if (other.includes("batu ceper") || other.includes("batuceper")) return 35000;
+    if (other.includes("rawa buaya")) return 40000;
+    if (other.includes("bogor") || other.includes("depok")) return 85000;
+    return 70000; // Manggarai / BNI City / Sudirman / Duri -> Bandara Soetta
+  }
+  // Relasi antarstasiun dalam kota (Manggarai <-> BNI City <-> Duri)
+  const touchesWest =
+    a.includes("batu ceper") ||
+    b.includes("batu ceper") ||
+    a.includes("rawa buaya") ||
+    b.includes("rawa buaya");
+  return touchesWest ? 25000 : 10000;
+}
+
+function isKrlJabodetabekFare(info) {
+  return info?.id === "krl";
+}
+
+export function estimateLegFare(leg, departInfo = null) {
+  if (!leg || leg.type !== "ride") return null;
+  const info = getLineFareInfo(leg.line, leg.line?.mode);
+  const first = leg.stops?.[0];
+  const last = leg.stops?.[leg.stops.length - 1];
+
+  if (info.isFree) {
+    return {
+      fare: 0,
+      exact: true,
+      info,
+      fareLabel: "Rp 0 (Gratis)",
+      periodTag: null,
+    };
+  }
+
+  if (info.id === "lrt-jakarta" || info.id === "krl-LM" || info.id === "krl-LJ" || info.id === "krl-LW") {
+    return {
+      fare: info.minFare,
+      exact: true,
+      info,
+      fareLabel: formatRupiah(info.minFare),
+      periodTag: null,
+    };
+  }
+
+  if (info.id === "mrt") {
+    const i = findMrtStationIdx(first?.name);
+    const j = findMrtStationIdx(last?.name);
+    if (i >= 0 && j >= 0 && i !== j) {
+      const fare = MRT_FARE_MATRIX[i][j];
+      return {
+        fare,
+        exact: true,
+        info,
+        fareLabel: formatRupiah(fare),
+        periodTag: null,
+      };
+    }
+    const hops = Math.max(1, (leg.stops?.length || 2) - 1);
+    const fare = Math.min(14000, 3000 + hops * 1000);
+    return {
+      fare,
+      exact: false,
+      info,
+      fareLabel: `~${formatRupiah(fare)}`,
+      periodTag: null,
+    };
+  }
+
+  if (info.id === "krl-A") {
+    const fare = estimateBasoettaFare(first?.name, last?.name);
+    return {
+      fare,
+      exact: true,
+      info,
+      fareLabel: formatRupiah(fare),
+      periodTag: null,
+    };
+  }
+
+  if (info.id === "lrt-jabodebek") {
+    const km = legDistanceKm(leg);
+    const refSec = leg.departSec ?? departInfo?.sec ?? nowWIB().sec;
+    const refDow = departInfo?.dow ?? nowWIB().dow;
+    const peak = isLrtJabodebekPeak(refSec, refDow);
+    const cap = peak ? 20000 : 10000;
+    const raw = 5000 + Math.max(0, Math.ceil(km - 1)) * 700;
+    const fare = Math.min(cap, Math.round(raw / 100) * 100);
+    return {
+      fare,
+      exact: false,
+      info,
+      fareLabel: `~${formatRupiah(fare)}`,
+      periodTag: peak ? "Jam sibuk" : "Non-sibuk",
+    };
+  }
+
+  if (info.id === "tj") {
+    const refSec = leg.departSec ?? departInfo?.sec ?? nowWIB().sec;
+    const h = Math.floor(((refSec % 86400) + 86400) % 86400 / 3600);
+    const isMorning = h >= 5 && h < 7;
+    const fare = isMorning ? 2000 : 3500;
+    return {
+      fare,
+      exact: true,
+      info,
+      fareLabel: formatRupiah(fare),
+      periodTag: isMorning ? "Tarif pagi" : null,
+    };
+  }
+
+  // KRL Commuter Line Jabodetabek: Rp 3.000 (25 km pertama) + Rp 1.000 tiap 10 km berikutnya
+  const km = legDistanceKm(leg);
+  const extraSteps = km > 25 ? Math.ceil((km - 25) / 10) : 0;
+  const fare = 3000 + extraSteps * 1000;
+  return {
+    fare,
+    exact: km <= 20, // jarak pendek <20 km pasti Rp 3.000
+    info,
+    fareLabel: km <= 20 ? formatRupiah(fare) : `~${formatRupiah(fare)}`,
+    periodTag: null,
+  };
+}
+
+export function estimateRouteFare(route, departInfo = null) {
+  if (!route || route.sameStation || !Array.isArray(route.legs) || route.legs.length === 0) {
+    return null;
+  }
+
+  // Kelompokkan segmen bayar: transit antar lin KRL Jabodetabek tanpa jalan keluar gate dihitung 1 tarif
+  const groups = [];
+  const legFareByIndex = new Map();
+  let currentKrlGroup = null;
+
+  route.legs.forEach((leg, idx) => {
+    if (leg.type === "walk") {
+      // Jalan kaki antar stasiun keluar gate -> putus grup KRL Jabodetabek
+      currentKrlGroup = null;
+      return;
+    }
+    const info = getLineFareInfo(leg.line, leg.line?.mode);
+    if (isKrlJabodetabekFare(info)) {
+      if (currentKrlGroup) {
+        currentKrlGroup.legs.push({ leg, idx });
+        currentKrlGroup.km += legDistanceKm(leg);
+      } else {
+        currentKrlGroup = {
+          info,
+          legs: [{ leg, idx }],
+          km: legDistanceKm(leg),
+        };
+        groups.push(currentKrlGroup);
+      }
+    } else {
+      currentKrlGroup = null;
+      groups.push({
+        info,
+        legs: [{ leg, idx }],
+        km: legDistanceKm(leg),
+      });
+    }
+  });
+
+  if (groups.length === 0) return null;
+
+  const segments = [];
+  let totalFare = 0;
+  let allExact = true;
+  const jakLingkoModes = new Set();
+
+  for (const g of groups) {
+    let est;
+    if (isKrlJabodetabekFare(g.info) && g.legs.length > 1) {
+      const extraSteps = g.km > 25 ? Math.ceil((g.km - 25) / 10) : 0;
+      const fare = 3000 + extraSteps * 1000;
+      const exact = g.km <= 20;
+      est = {
+        fare,
+        exact,
+        info: g.info,
+        fareLabel: exact ? formatRupiah(fare) : `~${formatRupiah(fare)}`,
+        periodTag: null,
+        combinedKrl: true,
+      };
+    } else {
+      est = estimateLegFare(g.legs[0].leg, departInfo);
+    }
+
+    totalFare += est.fare;
+    if (!est.exact) allExact = false;
+
+    if (g.info.id === "mrt" || g.info.id === "lrt-jakarta" || g.info.id === "tj") {
+      jakLingkoModes.add(g.info.id);
+    }
+
+    segments.push({
+      ...est,
+      legIndices: g.legs.map((x) => x.idx),
+    });
+
+    g.legs.forEach((item, subIdx) => {
+      legFareByIndex.set(item.idx, {
+        ...est,
+        isContinuation: subIdx > 0 && isKrlJabodetabekFare(g.info),
+      });
+    });
+  }
+
+  const prepaidSegments = segments.filter((s) => s.info.tapPolicy === "prepaid");
+  const kmtOrTicketSegments = segments.filter((s) => s.info.tapPolicy === "kmt-or-ticket");
+  const ticketOnlySegments = segments.filter((s) => s.info.tapPolicy === "ticket-only");
+  const noTapSegments = segments.filter((s) => s.info.tapPolicy === "no-tap");
+
+  const minPrepaidBalance =
+    prepaidSegments.length > 0
+      ? Math.max(...prepaidSegments.map((s) => s.info.minBalance || 0))
+      : null;
+
+  // Saldo awal yang aman agar tidak tertahan di gate segmen berikutnya tanpa top-up di tengah jalan
+  let recommendedPrepaidBalance = null;
+  if (prepaidSegments.length > 0) {
+    let need = 0;
+    for (let i = prepaidSegments.length - 1; i >= 0; i--) {
+      const seg = prepaidSegments[i];
+      need = Math.max(seg.info.minBalance || 0, seg.fare + need);
+    }
+    recommendedPrepaidBalance = need;
+  }
+
+  const isFree = totalFare === 0;
+  const allNoTap = prepaidSegments.length === 0 && kmtOrTicketSegments.length === 0;
+  const jakLingkoEligible = jakLingkoModes.size >= 2;
+
+  return {
+    totalFare,
+    totalFareLabel: isFree
+      ? "Rp 0 (Gratis)"
+      : allExact
+      ? formatRupiah(totalFare)
+      : `~${formatRupiah(totalFare)}`,
+    exact: allExact,
+    isFree,
+    hasPrepaidTap: prepaidSegments.length > 0,
+    hasKmtOrTicket: kmtOrTicketSegments.length > 0,
+    hasTicketOnly: ticketOnlySegments.length > 0,
+    hasNoTapOnly: noTapSegments.length === segments.length,
+    allNoTap,
+    minPrepaidBalance,
+    recommendedPrepaidBalance,
+    kmtMinBalance: kmtOrTicketSegments.length > 0 ? 70000 : null,
+    jakLingkoEligible,
+    segments,
+    legFareByIndex,
+  };
+}

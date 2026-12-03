@@ -58,6 +58,7 @@ import {
   findNearestStation,
   findRouteOptions,
   getLineDisplayName,
+  getLineFareInfo,
   getLineRouteLabel,
   getLineVisual,
   getRouteDayDepartures,
@@ -937,6 +938,7 @@ export default function App() {
                     todayIso={todayIso}
                     tomorrowIso={tomorrowIso}
                     departTime={departTime}
+                    departInfo={departInfo}
                     defaultTimeLabel={defaultTimeLabel}
                     locatingOrigin={locatingOrigin}
                     onSetOrigin={setOriginId}
@@ -1068,6 +1070,7 @@ export default function App() {
                               const displayName = getLineDisplayName(l);
                               const routeLabel = getLineRouteLabel(l);
                               const vis = getLineVisual(l, l.mode);
+                              const fareInfo = getLineFareInfo(l, l.mode);
                               return (
                                 <button
                                   key={l.id}
@@ -1093,6 +1096,20 @@ export default function App() {
                                           meta.kind === "halte" ? "halte" : "stasiun"
                                         }`}
                                     </span>
+                                    {fareInfo && (
+                                      <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px] font-semibold text-muted-foreground tabular-nums">
+                                        <span className="rounded-md bg-muted px-1.5 py-0.5 text-foreground">
+                                          {fareInfo.fareSummary}
+                                        </span>
+                                        <span>
+                                          {fareInfo.tapPolicy === "prepaid"
+                                            ? `· Min. tap ${fareInfo.minBalanceLabel}`
+                                            : fareInfo.tapPolicy === "kmt-or-ticket"
+                                            ? `· ${fareInfo.minBalanceLabel}`
+                                            : "· Tanpa kartu tap"}
+                                        </span>
+                                      </span>
+                                    )}
                                   </span>
                                   <ChevronRight
                                     className="size-4 shrink-0 text-muted-foreground/75 transition-transform group-hover:translate-x-0.5"

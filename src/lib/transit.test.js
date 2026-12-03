@@ -3,17 +3,22 @@ import fs from "node:fs";
 import test from "node:test";
 import {
   buildSearchIndex,
+  estimateRouteFare,
   extractLegPath,
+  FARE_INFO,
   filterTransitData,
   findNearestStation,
   findRoute,
   findRouteOptions,
+  formatRupiah,
   getLineDisplayName,
+  getLineFareInfo,
   getLineVisual,
   getMapTopologyMeta,
   getRouteDayDepartures,
   getStationBoard,
   getStationCodes,
+  getStationFareGroups,
   getStationLineCode,
   haversineMeters,
   isStationOperational,
@@ -894,4 +899,100 @@ test("BSD Link corridors from OSM connect to Stasiun Cisauk via Intermoda walkin
   } finally {
     globalThis.window = prevWindow;
   }
+});
+
+test("FARE_INFO and getLineFareInfo provide accurate fares and minimum prepaid balances", () => {
+  assert.equal(formatRupiah(0), "Rp 0");
+  assert.equal(formatRupiah(8500), "Rp 8.500");
+  assert.equal(formatRupiah(14000), "Rp 14.000");
+
+  assert.equal(getLineFareInfo("mrt-M").minBalance, 14000);
+  assert.equal(getLineFareInfo("krl-B").minBalance, 5000);
+  assert.equal(getLineFareInfo("krl-A").minBalance, 70000);
+  assert.equal(getLineFareInfo("krl-A").tapPolicy, "kmt-or-ticket");
+  assert.equal(getLineFareInfo("krl-LM").minFare, 3000);
+  assert.equal(getLineFareInfo("krl-LM").tapPolicy, "ticket-only");
+  assert.equal(getLineFareInfo("krl-LM").minBalance, null);
+  assert.equal(getLineFareInfo("krl-LJ").minFare, 3000);
+  assert.equal(getLineFareInfo("krl-LW").minFare, 4000);
+  assert.equal(getLineFareInfo("lrt-BK").minBalance, 10000);
+  assert.equal(getLineFareInfo("lrt-S").minBalance, 8500);
+  assert.equal(getLineFareInfo("lrt-S").minFare, 5000);
+  assert.equal(getLineFareInfo("bsd-AS").isFree, true);
+  assert.equal(getLineFareInfo("bsd-AS").minFare, 0);
+  assert.equal(getLineFareInfo("bsd-AS").tapPolicy, "no-tap");
+  assert.equal(getLineFareInfo("tj-1").minBalance, 5000);
+  assert.ok(FARE_INFO.mrt && FARE_INFO.bsd);
+
+  // Stasiun hub Cikarang melayani KRL Jabodetabek + Jatiluhur + Walahar
+  const cikarang = byName("Cikarang");
+  const groups = getStationFareGroups(cikarang, lineById);
+  assert.ok(groups.some((g) => g.id === "krl"));
+  assert.ok(groups.some((g) => g.id === "krl-LJ"));
+  assert.ok(groups.some((g) => g.id === "krl-LW"));
+});
+
+test("estimateRouteFare calculates exact MRT matrix, free BSD Link, KA Lokal, LRT peak/off-peak, and combined KRL trips", () => {
+  // 1. MRT Jakarta penuh (Lebak Bulus -> Bundaran HI) = Rp 14.000, min tap Rp 14.000
+  const mrtFull = findRoute(data, byName("Lebak Bulus").id, byName("Bundaran HI").id);
+  const mrtFullFare = estimateRouteFare(mrtFull);
+  assert.equal(mrtFullFare.totalFare, 14000);
+  assert.equal(mrtFullFare.exact, true);
+  assert.equal(mrtFullFare.minPrepaidBalance, 14000);
+  assert.equal(mrtFullFare.recommendedPrepaidBalance, 14000);
+
+  // 2. MRT Jakarta pendek (Dukuh Atas -> Bundaran HI) = Rp 3.000, tapi min tap tetap Rp 14.000
+  const mrtShort = findRoute(
+    data,
+    data.stations.find((s) => s.mode === "mrt" && s.name.includes("Dukuh Atas")).id,
+    byName("Bundaran HI").id
+  );
+  const mrtShortFare = estimateRouteFare(mrtShort);
+  assert.equal(mrtShortFare.totalFare, 3000);
+  assert.equal(mrtShortFare.minPrepaidBalance, 14000);
+
+  // 3. BSD Link = Rp 0 gratis dan tidak perlu kartu untuk tap
+  const bsdIntermoda = data.stations.find((s) => s.mode === "bsd" && s.name === "Terminal Intermoda BSD");
+  const bsdAeon = data.stations.find((s) => s.mode === "bsd" && s.name === "AEON Mall 1");
+  const bsdRoute = findRoute(data, bsdIntermoda.id, bsdAeon.id);
+  const bsdFare = estimateRouteFare(bsdRoute);
+  assert.equal(bsdFare.totalFare, 0);
+  assert.equal(bsdFare.isFree, true);
+  assert.equal(bsdFare.allNoTap, true);
+  assert.equal(bsdFare.hasNoTapOnly, true);
+  assert.equal(bsdFare.minPrepaidBalance, null);
+
+  // 4. KA Lokal Merak = Rp 3.000, tidak perlu kartu untuk tap (wajib tiket Access by KAI)
+  const merakRoute = findRoute(data, byName("Rangkasbitung").id, byName("Merak").id);
+  const merakFare = estimateRouteFare(merakRoute);
+  assert.equal(merakFare.totalFare, 3000);
+  assert.equal(merakFare.allNoTap, true);
+  assert.equal(merakFare.hasTicketOnly, true);
+  assert.equal(merakFare.minPrepaidBalance, null);
+
+  // 5. Transit 2 lin KRL Jabodetabek (Cikarang + Bogor) dihitung 1 tarif KRL
+  const krlMulti = findRoute(data, byName("Bekasi").id, byName("Bogor").id);
+  const krlMultiFare = estimateRouteFare(krlMulti);
+  assert.equal(krlMultiFare.segments.length, 1);
+  assert.equal(krlMultiFare.minPrepaidBalance, 5000);
+  assert.ok(krlMultiFare.totalFare >= 5000);
+
+  // 6. LRT Jabodebek peak vs off-peak cap
+  const lrtStart = data.stations.find((s) => s.mode === "lrt-jabodebek" && s.name.includes("Dukuh Atas"));
+  const lrtEnd = data.stations.find((s) => s.mode === "lrt-jabodebek" && /jati\s?mulya/i.test(s.name));
+  const lrtRoute = findRoute(data, lrtStart.id, lrtEnd.id);
+  const lrtPeak = estimateRouteFare(lrtRoute, { sec: 8 * 3600, dow: 2 });
+  const lrtOffPeak = estimateRouteFare(lrtRoute, { sec: 12 * 3600, dow: 2 });
+  const lrtWeekend = estimateRouteFare(lrtRoute, { sec: 8 * 3600, dow: 0 });
+  assert.ok(lrtPeak.totalFare > 10000 && lrtPeak.totalFare <= 20000);
+  assert.equal(lrtOffPeak.totalFare, 10000);
+  assert.equal(lrtWeekend.totalFare, 10000);
+  assert.equal(lrtPeak.minPrepaidBalance, 10000);
+
+  // 7. KA Bandara Basoetta (Manggarai -> Bandara Soekarno-Hatta) = Rp 70.000
+  const basoettaRoute = findRoute(data, byName("Manggarai").id, byName("Bandara Soekarno-Hatta").id);
+  const basoettaFare = estimateRouteFare(basoettaRoute);
+  assert.equal(basoettaFare.totalFare, 70000);
+  assert.equal(basoettaFare.hasKmtOrTicket, true);
+  assert.equal(basoettaFare.kmtMinBalance, 70000);
 });
