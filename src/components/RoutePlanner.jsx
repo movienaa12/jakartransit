@@ -338,6 +338,13 @@ const DEP_PERIODS = [
   { id: "sore", label: "Sore", range: "15–19", icon: Sunset, match: (sec) => sec >= 15 * 3600 && sec < 19 * 3600 },
   { id: "malam", label: "Malam", range: "19–24", icon: Moon, match: (sec) => sec >= 19 * 3600 },
 ];
+const TRANSFER_BUFFERS = [
+  { min: 3, label: "Normal" },
+  { min: 15, label: "15 mnt" },
+  { min: 30, label: "30 mnt" },
+  { min: 60, label: "1 jam" },
+  { min: 120, label: "2 jam" },
+];
 
 function formatPlanDate(iso, todayIso, tomorrowIso) {
   if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
@@ -367,6 +374,7 @@ export default function RoutePlanner({
   tomorrowIso = "",
   departTime = "",
   departInfo = null,
+  transferBuffers = {},
   defaultTimeLabel = "",
   locatingOrigin,
   onSetOrigin,
@@ -374,6 +382,7 @@ export default function RoutePlanner({
   onSelectRouteIdx,
   onChangeDepartDate,
   onChangeDepartTime,
+  onChangeTransferBuffer,
   onPickDeparture,
   onSwap,
   onClear,
@@ -388,6 +397,7 @@ export default function RoutePlanner({
   const [showGateSim, setShowGateSim] = useState(false);
   const [showTimePicker, setShowTimePicker] = useState(false);
   const [showDateInput, setShowDateInput] = useState(false);
+  const [selectedBufferStationId, setSelectedBufferStationId] = useState(null);
   const [depPeriod, setDepPeriod] = useState("pagi");
   const [depLimit, setDepLimit] = useState(8);
   const dateInputRef = useRef(null);
@@ -454,6 +464,27 @@ export default function RoutePlanner({
   };
 
   const primaryRideMode = route?.legs?.find((l) => l.type !== "walk")?.line?.mode || "mrt";
+  const transferStations = useMemo(() => {
+    if (!route || route.sameStation || !route.legs?.length) return [];
+    const list = [];
+    let seenRide = false;
+    for (const leg of route.legs) {
+      if (leg.type !== "ride") continue;
+      if (seenRide && leg.stops?.[0]) {
+        const st = leg.stops[0];
+        if (!list.some((x) => x.id === st.id)) list.push(st);
+      }
+      seenRide = true;
+    }
+    return list;
+  }, [route]);
+  const activeBufferStation =
+    transferStations.find((s) => s.id === selectedBufferStationId) ||
+    transferStations[transferStations.length - 1] ||
+    null;
+  const activeStationBufferMin =
+    (activeBufferStation && transferBuffers[activeBufferStation.id]) || 3;
+  const customBufferCount = Object.keys(transferBuffers).length;
   const routeFare = useMemo(() => estimateRouteFare(route, departInfo), [route, departInfo]);
   const activeTripFare = routeFare ? (isRoundTrip ? routeFare.roundTrip : routeFare.oneWay) : null;
   const activeGateSteps = routeFare
@@ -625,7 +656,7 @@ export default function RoutePlanner({
               Pilih titik awal, tujuan &amp; jam berangkat
             </p>
           </div>
-          {(originId || destId || departTime || !isToday) && (
+          {(originId || destId || departTime || !isToday || customBufferCount > 0) && (
             <Button
               type="button"
               variant="ghost"
@@ -932,6 +963,102 @@ export default function RoutePlanner({
             </Card>
           ) : (
             <div className="space-y-3">
+              {/* Pengaturan Jeda Transit Kontekstual per Stasiun Transit */}
+              {(transferStations.length > 0 || customBufferCount > 0) && (
+                <Card
+                  size="sm"
+                  className="gap-2 rounded-3xl border border-border/80 bg-card px-3.5 py-3 shadow-xs ring-0"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-bold text-foreground">
+                      <Clock className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                      <span className="truncate">
+                        Jeda transit
+                        {transferStations.length === 1 && activeBufferStation
+                          ? ` di ${activeBufferStation.name}`
+                          : ""}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-[11px] font-medium text-muted-foreground">
+                      {customBufferCount === 0
+                        ? "Normal (3 mnt)"
+                        : transferStations.length === 1
+                        ? `Min. ${formatDuration(activeStationBufferMin)}`
+                        : `${customBufferCount} stasiun diatur`}
+                    </span>
+                  </div>
+
+                  {transferStations.length > 1 && (
+                    <div
+                      role="group"
+                      aria-label="Pilih stasiun untuk atur jeda transit"
+                      className="flex flex-wrap items-center gap-1.5"
+                    >
+                      <span className="text-[11px] font-semibold text-muted-foreground">
+                        Stasiun:
+                      </span>
+                      {transferStations.map((st) => {
+                        const picked = activeBufferStation?.id === st.id;
+                        const stMin = transferBuffers[st.id] || 3;
+                        return (
+                          <button
+                            key={st.id}
+                            type="button"
+                            aria-pressed={picked}
+                            onClick={() => setSelectedBufferStationId(st.id)}
+                            className={`inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full border px-2.5 text-xs font-bold transition-colors ${
+                              picked
+                                ? "border-primary bg-primary text-primary-foreground shadow-2xs"
+                                : "border-border/80 bg-muted/40 text-foreground hover:bg-muted"
+                            }`}
+                          >
+                            <span>{st.name}</span>
+                            {stMin > 3 && (
+                              <span
+                                className={`text-[11px] font-semibold tabular-nums ${
+                                  picked ? "opacity-90" : "text-primary"
+                                }`}
+                              >
+                                · {formatDuration(stMin)}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {activeBufferStation && (
+                    <div
+                      role="group"
+                      aria-label={`Pilih minimal jeda tunggu di ${activeBufferStation.name}`}
+                      className="grid grid-cols-5 gap-1 rounded-xl bg-muted p-1"
+                    >
+                      {TRANSFER_BUFFERS.map((b) => {
+                        const active = activeStationBufferMin === b.min;
+                        return (
+                          <button
+                            key={b.min}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() =>
+                              onChangeTransferBuffer?.(activeBufferStation.id, b.min)
+                            }
+                            className={`min-h-9 cursor-pointer rounded-lg px-1 text-[11px] font-bold transition-all md:h-8 md:min-h-0 ${
+                              active
+                                ? "bg-card text-foreground shadow-2xs"
+                                : "text-muted-foreground hover:text-foreground"
+                            }`}
+                          >
+                            {b.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </Card>
+              )}
+
               {/* Daftar Opsi Rute bergaya Google Maps (Tercepat / Paling lambat + rantai jalur) */}
               {routeOptions.length > 1 && (
                 <Card

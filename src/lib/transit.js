@@ -2006,6 +2006,9 @@ export function scheduleRoute(route, departInfo = null, allLines = null) {
   const baseNow = nowWIB();
   const baseSec = departInfo?.sec ?? baseNow.sec;
   const dow = departInfo?.dow ?? baseNow.dow;
+  const transferBuffers = departInfo?.transferBuffers || null;
+  const fallbackBufferMin = Math.max(3, Number(departInfo?.transferBufferMin) || 3);
+  const fallbackStationId = departInfo?.transferBufferStationId || null;
 
   let cursor = baseSec;
   let firstBoardSec = null;
@@ -2026,7 +2029,24 @@ export function scheduleRoute(route, departInfo = null, allLines = null) {
       };
     }
 
-    if (prevWasRide) cursor += 3 * 60; // jeda pindah peron di stasiun transit sama
+    const waitOriginSec = cursor;
+    const boardStationId = leg.stops?.[0]?.id || null;
+    const mappedMin =
+      boardStationId && transferBuffers ? Number(transferBuffers[boardStationId]) || 0 : 0;
+    const rawBufferMin =
+      mappedMin > 3
+        ? mappedMin
+        : fallbackBufferMin > 3 && (!fallbackStationId || fallbackStationId === boardStationId)
+        ? fallbackBufferMin
+        : 3;
+    const applyCustomBuffer = firstBoardSec !== null && rawBufferMin > 3;
+    const effectiveBufferMin = applyCustomBuffer ? rawBufferMin : 3;
+
+    if (prevWasRide) {
+      cursor += effectiveBufferMin * 60; // jeda pindah peron / tunggu di stasiun transit
+    } else if (applyCustomBuffer) {
+      cursor += (effectiveBufferMin - 3) * 60;
+    }
 
     // Pada koridor bersama (mis. Cikarang–Cikampek dilayani Walahar & Jatiluhur,
     // atau Dukuh Atas–Cawang dilayani LRT Bekasi & Cibubur), pilih lin dengan kereta tiba paling awal.
@@ -2047,7 +2067,8 @@ export function scheduleRoute(route, departInfo = null, allLines = null) {
       }
     }
 
-    const waitMinutes = Math.max(0, Math.round((res.departSec - cursor) / 60));
+    const waitBaseSec = applyCustomBuffer ? waitOriginSec : cursor;
+    const waitMinutes = Math.max(0, Math.round((res.departSec - waitBaseSec) / 60));
     if (firstBoardSec === null) firstBoardSec = res.departSec;
     cursor = res.arriveSec;
     prevWasRide = true;
@@ -2265,7 +2286,18 @@ export function findRouteOptions(data, fromId, toId, departInfo = null) {
 
 // Kumpulkan daftar jadwal keberangkatan yang tersedia dalam 1 hari untuk rute terpilih
 // (untuk perencanaan jauh-jauh hari: mis. besok ke Karawang bisa naik 08.05, 11.03, 13.25, 15.34, dst).
-export function getRouteDayDepartures(data, route, dow, { afterSec = 0, limit = 8 } = {}) {
+export function getRouteDayDepartures(
+  data,
+  route,
+  dow,
+  {
+    afterSec = 0,
+    limit = 8,
+    transferBuffers = null,
+    transferBufferMin = 3,
+    transferBufferStationId = null,
+  } = {}
+) {
   if (!data || !route || route.sameStation || !route.legs?.length) return [];
   const baseLines = data.lines || [];
   const byArrival = new Map(); // arriveSec -> best scheduled route (berangkat paling akhir agar minim tunggu)
@@ -2276,7 +2308,11 @@ export function getRouteDayDepartures(data, route, dow, { afterSec = 0, limit = 
 
   while (probe <= maxProbe && guard < maxGuard) {
     guard++;
-    const sched = scheduleRoute(route, { sec: probe, dow }, baseLines);
+    const sched = scheduleRoute(
+      route,
+      { sec: probe, dow, transferBuffers, transferBufferMin, transferBufferStationId },
+      baseLines
+    );
     if (!sched || sched.nextDay || !sched.hasRealSchedule) break;
     // Buang jadwal yang terjebak menginap di stasiun transit sampai kereta pertama esok pagi.
     if (sched.arriveSec >= 86400 && sched.arriveSec - sched.departSec > 5 * 3600) break;

@@ -603,6 +603,37 @@ test("getRouteDayDepartures lists practical same-day departures for advance plan
     // Akhir pekan (dow: 6) tetap berjalan bersih
     const cskWe = getRouteDayDepartures(data, cskKw, 6, { afterSec: 4 * 3600, limit: 8 });
     assert.ok(cskWe.length >= 5);
+
+    // Cisauk -> Karawang (2 transit: Tanah Abang + Cikarang) dengan jeda berbeda tiap stasiun (15 mnt & 60 mnt)
+    const tanahAbangId = byName("Tanah Abang").id;
+    const cikarangId = byName("Cikarang").id;
+    const multiBuffers = { [tanahAbangId]: 15, [cikarangId]: 60 };
+    const cskBuf = findRouteOptions(data, byName("Cisauk").id, byName("Karawang").id, {
+      sec: 4 * 3600,
+      dow: 2,
+      transferBuffers: multiBuffers,
+    })[0];
+    const cskBufSlots = getRouteDayDepartures(data, cskBuf, 2, {
+      afterSec: 4 * 3600,
+      limit: 20,
+      transferBuffers: multiBuffers,
+    });
+    assert.ok(cskBufSlots.length >= 4, "finds multiple Cisauk -> Karawang slots with per-station buffers");
+    for (const s of cskBufSlots) {
+      const rides = s.legs.filter((l) => l.type === "ride");
+      const firstTransferLeg = rides[1]; // Tanah Abang (15 mnt)
+      const cikarangLeg = rides[rides.length - 1]; // Cikarang (60 mnt)
+      const prevCikarangLeg = rides[rides.length - 2];
+      assert.ok(
+        firstTransferLeg.waitMinutes >= 15 && firstTransferLeg.waitMinutes < 60,
+        `expected Tanah Abang wait 15..59m, got ${firstTransferLeg.waitMinutes}m`
+      );
+      assert.ok(
+        cikarangLeg.departSec - prevCikarangLeg.arriveSec >= 60 * 60,
+        `expected >= 60m wait at Cikarang, got ${cikarangLeg.departSec - prevCikarangLeg.arriveSec}s`
+      );
+      assert.ok(cikarangLeg.waitMinutes >= 60, `expected Cikarang waitMinutes >= 60`);
+    }
   } finally {
     globalThis.window = prevWindow;
   }

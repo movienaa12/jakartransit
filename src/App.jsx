@@ -199,6 +199,7 @@ export default function App() {
   const [destId, setDestId] = useState(null);
   const [departDate, setDepartDate] = useState(""); // "" = hari ini (WIB), atau "YYYY-MM-DD"
   const [departTime, setDepartTime] = useState(""); // "" = sekarang (WIB), "any" = kapan saja, atau "HH:MM"
+  const [transferBuffers, setTransferBuffers] = useState({}); // { [stationId]: menit }
   const [selectedRouteVia, setSelectedRouteVia] = useState(null);
   const [clockTick, setClockTick] = useState(0);
 
@@ -210,7 +211,18 @@ export default function App() {
 
   useEffect(() => {
     setSelectedRouteVia(null);
+    setTransferBuffers({});
   }, [originId, destId]);
+
+  const handleChangeTransferBuffer = useCallback((stationId, minutes) => {
+    if (!stationId) return;
+    setTransferBuffers((prev) => {
+      const next = { ...prev };
+      if (!minutes || minutes <= 3) delete next[stationId];
+      else next[stationId] = minutes;
+      return next;
+    });
+  }, []);
 
   const [sheetOpen, setSheetOpen] = useState(false);
   const [showLegendLines, setShowLegendLines] = useState(false);
@@ -276,13 +288,13 @@ export default function App() {
     }
 
     return {
-      departInfo: { ...parsed, sec },
+      departInfo: { ...parsed, sec, transferBuffers },
       todayIso: tIso,
       tomorrowIso: tmIso,
       activeDateIso: effIso,
       defaultTimeLabel: liveLabel,
     };
-  }, [departDate, departTime, clockTick]);
+  }, [departDate, departTime, transferBuffers, clockTick]);
 
   const routeOptions = useMemo(() => {
     if (!data || !originId || !destId) return [];
@@ -304,8 +316,9 @@ export default function App() {
     return getRouteDayDepartures(data, route, departInfo.dow, {
       afterSec: scanFrom,
       limit: isAnytime ? 200 : 8,
+      transferBuffers,
     });
-  }, [data, route, departTime, departInfo]);
+  }, [data, route, departTime, departInfo, transferBuffers]);
 
   const groupedLines = useMemo(() => {
     if (!data) return [];
@@ -966,6 +979,7 @@ export default function App() {
                     tomorrowIso={tomorrowIso}
                     departTime={departTime}
                     departInfo={departInfo}
+                    transferBuffers={transferBuffers}
                     defaultTimeLabel={defaultTimeLabel}
                     locatingOrigin={locatingOrigin}
                     onSetOrigin={setOriginId}
@@ -973,6 +987,7 @@ export default function App() {
                     onSelectRouteIdx={(idx) =>
                       setSelectedRouteVia(routeOptions[idx]?.viaLabel || null)
                     }
+                    onChangeTransferBuffer={handleChangeTransferBuffer}
                     onChangeDepartDate={(nextIso) => {
                       const next = !nextIso || nextIso === todayIso ? "" : nextIso;
                       setDepartDate(next);
@@ -998,6 +1013,7 @@ export default function App() {
                       setDestId(null);
                       setDepartDate("");
                       setDepartTime("");
+                      setTransferBuffers({});
                       setSelectedRouteVia(null);
                       mapApiRef.current?.clearHighlights();
                     }}
