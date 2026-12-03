@@ -1094,24 +1094,10 @@ export function StationDetailPanel({
 
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-1.5">
-                {modes.map((m) => {
-                  const mm = MODE_META[m] || MODE_META.tj;
-                  return (
-                    <Badge
-                      key={m}
-                      variant="secondary"
-                      className="h-5 gap-1 px-2 text-[10.5px] font-semibold text-foreground"
-                    >
-                      <span
-                        className={`size-2 rounded-full ${
-                          isOperational ? mm.bgClass : "bg-muted-foreground/60"
-                        }`}
-                        aria-hidden="true"
-                      />
-                      {mm.short}
-                    </Badge>
-                  );
-                })}
+                <span className="text-[11px] font-medium text-muted-foreground">
+                  {meta.kind === "halte" ? "Halte" : "Stasiun"}
+                  {lines.length ? ` · ${lines.length} jalur` : ""}
+                </span>
                 {!isOperational && (
                   <Badge
                     variant="secondary"
@@ -1120,14 +1106,30 @@ export function StationDetailPanel({
                     Belum beroperasi
                   </Badge>
                 )}
-                <span className="text-[11px] font-medium text-muted-foreground">
-                  {meta.kind === "halte" ? "Halte" : "Stasiun"}
-                  {lines.length ? ` · ${lines.length} jalur` : ""}
-                </span>
               </div>
-              <h2 className="mt-1 break-words text-lg font-extrabold leading-tight tracking-tight text-foreground">
+              <h2 className="mt-0.5 break-words text-lg font-extrabold leading-tight tracking-tight text-foreground">
                 {station.name}
               </h2>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1.5 pt-0.5">
+              {modes.map((m) => {
+                const mm = MODE_META[m] || MODE_META.tj;
+                return (
+                  <span
+                    key={m}
+                    title={mm.label}
+                    aria-label={mm.label}
+                    className={`flex size-8 items-center justify-center rounded-xl shadow-2xs ${
+                      isOperational
+                        ? `${mm.bgClass} text-primary-foreground`
+                        : "bg-muted text-muted-foreground"
+                    }`}
+                  >
+                    <ModeIcon mode={m} className="size-4" />
+                  </span>
+                );
+              })}
             </div>
           </div>
 
