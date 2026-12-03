@@ -88,12 +88,13 @@ test("search index filters stations vs lines and finds nearest station", () => {
   assert.ok(nearest && nearest.meters < 500);
 });
 
-test("filterTransitData hides TransJakarta, renames KRL to Commuter, separates LRT Jabodebek & Jakarta, includes BSD Link, and scrubs cross-mode refs", () => {
-  assert.deepEqual(MODE_ORDER, ["mrt", "krl", "lrt-jabodebek", "lrt-jakarta", "bsd"]);
+test("filterTransitData hides TransJakarta, renames KRL to Commuter, separates LRT Jabodebek & Jakarta, includes Kalayang & BSD Link, and scrubs cross-mode refs", () => {
+  assert.deepEqual(MODE_ORDER, ["mrt", "krl", "lrt-jabodebek", "lrt-jakarta", "kalayang", "bsd"]);
   assert.equal(MODE_META.krl.short, "Commuter");
   assert.equal(MODE_META.krl.label, "Commuter Line");
   assert.equal(MODE_META["lrt-jabodebek"].label, "LRT Jabodebek");
   assert.equal(MODE_META["lrt-jakarta"].label, "LRT Jakarta");
+  assert.equal(MODE_META.kalayang.label, "Kalayang Bandara");
   assert.equal(MODE_META.bsd.label, "BSD Link");
   assert.equal(data.lines.some((l) => l.mode === "tj"), false);
   assert.equal(data.stations.some((s) => s.mode === "tj"), false);
@@ -1259,4 +1260,82 @@ test("estimateRouteFare computes optimal gate-by-gate safe card balances for one
   const bsdPp = estimateRouteFare(findRoute(data, bsdA.id, bsdB.id));
   assert.equal(bsdPp.roundTrip.totalFare, 0);
   assert.equal(bsdPp.roundTrip.safePrepaidBalance, null);
+});
+
+test("Kalayang Bandara Soekarno-Hatta includes OSM route, KL01-KL04 codes, free Rp 0 fare, schedule, board, and Basoetta transfer", () => {
+  const kLine = lineById["kalayang-CGK"];
+  assert.ok(kLine, "expected kalayang-CGK line");
+  assert.equal(kLine.mode, "kalayang");
+  assert.equal(kLine.stations.length, 4);
+  assert.ok(kLine.paths?.[0]?.length >= 50, "expected curved OSM track geometry for Kalayang");
+
+  const stById = Object.fromEntries(data.stations.map((s) => [s.id, s]));
+  const t1 = stById["kalayang-t1"];
+  const kSt = stById["kalayang-st"];
+  const t2 = stById["kalayang-t2"];
+  const t3 = stById["kalayang-t3"];
+  assert.ok(t1 && kSt && t2 && t3);
+  assert.equal(getStationLineCode(t1, "kalayang-CGK")?.code, "KL01");
+  assert.equal(getStationLineCode(kSt, "kalayang-CGK")?.code, "KL02");
+  assert.equal(getStationLineCode(t2, "kalayang-CGK")?.code, "KL03");
+  assert.equal(getStationLineCode(t3, "kalayang-CGK")?.code, "KL04");
+
+  // Tarif Kalayang: Rp 0 gratis & tidak perlu kartu tap
+  const kFareInfo = getLineFareInfo("kalayang-CGK");
+  assert.equal(kFareInfo.isFree, true);
+  assert.equal(kFareInfo.minFare, 0);
+  assert.equal(kFareInfo.tapPolicy, "no-tap");
+  assert.equal(kFareInfo.minBalance, null);
+
+  const kOnlyRoute = findRoute(data, t1.id, t3.id);
+  assert.ok(kOnlyRoute && kOnlyRoute.transfers === 0);
+  const kOnlyFare = estimateRouteFare(kOnlyRoute);
+  assert.equal(kOnlyFare.totalFare, 0);
+  assert.equal(kOnlyFare.allNoTap, true);
+  assert.equal(kOnlyFare.roundTrip.totalFare, 0);
+
+  // Rute lintas moda: Manggarai -> Terminal 3 Bandara Soetta (Basoetta + jalan kaki Integrated Building + Kalayang)
+  const mriToT3 = findRoute(data, byName("Manggarai").id, t3.id);
+  assert.ok(mriToT3);
+  assert.ok(mriToT3.legs.some((l) => l.type === "ride" && l.line.id === "krl-A"));
+  assert.ok(mriToT3.legs.some((l) => l.type === "walk" && l.meters <= 120));
+  assert.ok(mriToT3.legs.some((l) => l.type === "ride" && l.line.id === "kalayang-CGK"));
+  const mriToT3Fare = estimateRouteFare(mriToT3);
+  assert.equal(mriToT3Fare.oneWay.totalFare, 70000);
+  assert.equal(mriToT3Fare.roundTrip.totalFare, 140000);
+
+  // Pencarian dengan alias "skytrain" & "kalayang"
+  const idx = buildSearchIndex(data);
+  assert.ok(runSearch(idx, "skytrain").some((it) => it.mode === "kalayang"));
+  assert.ok(runSearch(idx, "terminal 3").some((it) => it.id === "kalayang-t3"));
+
+  // Jadwal operasi & papan keberangkatan Kalayang
+  const loadWin = (rel, marker) => {
+    const txt = fs.readFileSync(new URL(rel, import.meta.url), "utf8");
+    const pos = txt.lastIndexOf(marker);
+    const eq = txt.indexOf("=", pos);
+    return JSON.parse(txt.slice(eq + 1).replace(/;?\s*$/, ""));
+  };
+  const sched = loadWin("../../js/schedules.js", "window.TRANSIT_SCHEDULES");
+  assert.ok(sched["kalayang-CGK"]?.groups?.[0]?.dirs?.length === 2);
+  assert.equal(sched["kalayang-CGK"].groups[0].dirs[0].hw, "±13 mnt");
+
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    TRANSIT_TIMETABLES: loadWin("../../js/timetables.js", "window.TRANSIT_TIMETABLES"),
+  };
+  try {
+    const board = getStationBoard(kSt, lineById, { sec: 8 * 3600, dow: 2, d: 3, m: 12, y: 2026 });
+    assert.equal(board.hasData, true);
+    assert.equal(board.items.length, 2);
+    assert.match(board.srcText, /Kalayang/);
+    const toT3 = board.items.find((g) => g.dest.includes("Terminal 3"));
+    assert.ok(toT3 && toT3.rows.length > 0);
+    const trip = getDepartureTripStops(kSt, toT3.rows[0], toT3, { stationById: stById, lineById });
+    assert.ok(trip && trip.stops.length === 3);
+    assert.equal(trip.stops[0].station.id, "kalayang-st");
+    assert.equal(trip.stops.at(-1).station.id, "kalayang-t3");
+  } finally {
+    globalThis.window = prevWindow;
+  }
 });

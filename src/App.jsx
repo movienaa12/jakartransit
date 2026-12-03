@@ -64,6 +64,7 @@ import {
   getRouteDayDepartures,
   getStationCodes,
   isStationOperational,
+  KALAYANG_LINE_META,
   KRL_LINE_META,
   LRT_LINE_META,
   MODE_META,
@@ -303,15 +304,18 @@ export default function App() {
         if (!nq) return true;
         const krl = KRL_LINE_META[l.id];
         const lrt = LRT_LINE_META[l.id];
+        const kalayang = KALAYANG_LINE_META[l.id];
         const bsd = BSD_LINE_META[l.id];
         const hay = normalize(
           `${getLineDisplayName(l)} ${l.displayName || ""} ${l.ref || ""} ${
-            krl?.code || lrt?.code || bsd?.code || ""
-          } ${krl?.colorName || lrt?.colorName || bsd?.colorName || ""} ${
-            lrt?.operator || bsd?.operator || ""
+            krl?.code || lrt?.code || kalayang?.code || bsd?.code || ""
+          } ${krl?.colorName || lrt?.colorName || kalayang?.colorName || bsd?.colorName || ""} ${
+            lrt?.operator || kalayang?.operator || bsd?.operator || ""
           } ${getLineRouteLabel(l)} ${l.from || ""} ${l.to || ""} ${MODE_META[l.mode]?.label || ""} ${
             l.mode === "krl" ? "krl commuter" : ""
-          } ${l.mode === "bsd" ? "bsd link shuttle bus" : ""}`
+          } ${l.mode === "kalayang" ? "kalayang skytrain apm bandara soekarno hatta soetta cgk" : ""} ${
+            l.mode === "bsd" ? "bsd link shuttle bus" : ""
+          }`
         );
         return hay.includes(nq);
       })
@@ -817,7 +821,7 @@ export default function App() {
                   </Badge>
                 </div>
                 <p className="truncate text-[11px] font-medium text-muted-foreground">
-                  MRT · Commuter · LRT · BSD Link
+                  MRT · Commuter · LRT · Kalayang · BSD Link
                 </p>
               </div>
             </div>

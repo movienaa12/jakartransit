@@ -1,8 +1,8 @@
 // Utilitas data transit, pencarian, papan jadwal (Gapeka 2026 / GTFS TJ / KCI / MRT-LRT),
 // dan perencana rute Dari -> Tujuan (Dijkstra lintas moda + jalan kaki transfer).
 
-// Fokus rail-based + shuttle BSD Link; TransJakarta ("tj") disembunyikan untuk dikembangkan nanti.
-export const MODE_ORDER = ["mrt", "krl", "lrt-jabodebek", "lrt-jakarta", "bsd"];
+// Fokus rail-based + Kalayang Bandara Soetta + shuttle BSD Link; TransJakarta ("tj") disembunyikan untuk dikembangkan nanti.
+export const MODE_ORDER = ["mrt", "krl", "lrt-jabodebek", "lrt-jakarta", "kalayang", "bsd"];
 
 // Ikon transportasi umum mengacu pada Material Icons Google Maps (viewBox 0 0 24 24)
 export const MODE_ICON_PATH = {
@@ -14,6 +14,8 @@ export const MODE_ICON_PATH = {
   krl: "M4 15.5C4 17.43 5.57 19 7.5 19L6 20.5v.5h12v-.5L16.5 19c1.93 0 3.5-1.57 3.5-3.5V5c0-3.5-3.58-4-8-4s-8 .5-8 4v10.5zm8 1.5c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm6-7H6V5h12v5z",
   // tram (LRT Jabodebek & LRT Jakarta)
   lrt: "M19 16.94V8.5c0-2.79-2.61-3.4-6.01-3.49l.76-1.51H17V2H7v1.5h4.75l-.76 1.52C7.86 5.11 5 5.73 5 8.5v8.44c0 1.45 1.19 2.66 2.59 2.97L6 21.5v.5h2.23l2-2H14l2 2h2v-.5L16.5 20h-.08c1.69 0 2.58-1.37 2.58-3.06zm-7 1.56c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm5-4.5H7V9h10v5z",
+  // Kalayang (Skytrain / APM Bandara Soekarno-Hatta)
+  kalayang: "M12 2c-4 0-8 .5-8 4v9.5C4 17.43 5.57 19 7.5 19L6 20.5v.5h12v-.5L16.5 19c1.93 0 3.5-1.57 3.5-3.5V6c0-3.5-3.58-4-8-4zM7.5 17c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm9 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zM18 11H6V6h12v5z",
   // directions_bus (TransJakarta & BSD Link)
   tj: "M4 16c0 .88.39 1.67 1 2.22V20c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h8v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1.78c.61-.55 1-1.34 1-2.22V6c0-3.5-3.58-4-8-4s-8 .5-8 4v10zm3.5 1c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm9 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm1.5-6H6V6h12v5z",
   bsd: "M4 16c0 .88.39 1.67 1 2.22V20c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h8v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1.78c.61-.55 1-1.34 1-2.22V6c0-3.5-3.58-4-8-4s-8 .5-8 4v10zm3.5 1c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm9 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm1.5-6H6V6h12v5z",
@@ -69,6 +71,15 @@ export const MODE_META = {
     bgClass: "bg-chart-3",
     textClass: "text-chart-3",
     borderClass: "border-chart-3",
+  },
+  kalayang: {
+    label: "Kalayang Bandara",
+    short: "Kalayang",
+    kind: "rail",
+    varName: "--line-kalayang",
+    bgClass: "bg-line-kalayang",
+    textClass: "text-line-kalayang",
+    borderClass: "border-line-kalayang",
   },
   bsd: {
     label: "BSD Link",
@@ -188,6 +199,23 @@ export const BSD_LINE_META = {
     textClass: "text-line-bsd-vp",
     borderClass: "border-line-bsd-vp",
     order: 7,
+  },
+};
+
+export const KALAYANG_LINE_META = {
+  "kalayang-CGK": {
+    code: "KL",
+    mode: "kalayang",
+    operator: "InJourney Airports",
+    name: "Kalayang Bandara Soekarno-Hatta",
+    routeLabel: "Terminal 1 – Stasiun KA Bandara – Terminal 2 – Terminal 3",
+    colorName: "Biru Langit",
+    shape: "circle",
+    varName: "--line-kalayang",
+    bgClass: "bg-line-kalayang",
+    textClass: "text-line-kalayang",
+    borderClass: "border-line-kalayang",
+    order: 1,
   },
 };
 
@@ -636,6 +664,12 @@ export const STATION_NUMBERING = {
     proklamasi: ["S", "10"],
     manggarai: ["S", "11"],
   },
+  "kalayang-CGK": {
+    "terminal 1 bandara soetta": ["KL", "01"],
+    "stasiun ka bandara kalayang": ["KL", "02"],
+    "terminal 2 bandara soetta": ["KL", "03"],
+    "terminal 3 bandara soetta": ["KL", "04"],
+  },
 };
 
 const LINE_ORDER_RANK = {
@@ -652,6 +686,7 @@ const LINE_ORDER_RANK = {
   "lrt-BK": 11,
   "lrt-CB": 12,
   "lrt-S": 13,
+  "kalayang-CGK": 14,
   "bsd-AS": 20,
   "bsd-GS": 21,
   "bsd-D1": 22,
@@ -664,6 +699,7 @@ const LINE_ORDER_RANK = {
 function inferModeFromLineId(lineId, fallbackMode = "krl") {
   if (!lineId) return fallbackMode;
   if (LRT_LINE_META[lineId]) return LRT_LINE_META[lineId].mode;
+  if (KALAYANG_LINE_META[lineId] || lineId.startsWith("kalayang-")) return "kalayang";
   if (BSD_LINE_META[lineId] || lineId.startsWith("bsd-")) return "bsd";
   if (lineId.startsWith("mrt-")) return "mrt";
   if (lineId.startsWith("lrt-")) return "lrt-jabodebek";
@@ -728,6 +764,7 @@ export function getLineDisplayName(line) {
   return (
     resolveKrlMeta(line.id)?.name ||
     LRT_LINE_META[line.id]?.name ||
+    KALAYANG_LINE_META[line.id]?.name ||
     BSD_LINE_META[line.id]?.name ||
     line.displayName ||
     line.id
@@ -740,6 +777,8 @@ export function getLineRouteLabel(line) {
   if (krl?.routeLabel) return krl.routeLabel;
   const lrt = LRT_LINE_META[line.id];
   if (lrt?.routeLabel) return lrt.routeLabel;
+  const kalayang = KALAYANG_LINE_META[line.id];
+  if (kalayang?.routeLabel) return kalayang.routeLabel;
   const bsd = BSD_LINE_META[line.id];
   if (bsd?.routeLabel) return bsd.routeLabel;
   if (line.from && line.to) return `${line.from} → ${line.to}`;
@@ -775,6 +814,20 @@ export function getLineVisual(lineOrId, fallbackMode = "tj") {
       bgClass: lrt.bgClass,
       textClass: lrt.textClass,
       borderClass: lrt.borderClass,
+    };
+  }
+  const kalayang = id ? KALAYANG_LINE_META[id] : null;
+  if (kalayang) {
+    return {
+      code: kalayang.code,
+      name: kalayang.name,
+      routeLabel: kalayang.routeLabel,
+      colorName: kalayang.colorName,
+      shape: kalayang.shape || "circle",
+      varName: kalayang.varName,
+      bgClass: kalayang.bgClass,
+      textClass: kalayang.textClass,
+      borderClass: kalayang.borderClass,
     };
   }
   const bsd = id ? BSD_LINE_META[id] : null;
@@ -1026,13 +1079,14 @@ export function buildSearchIndex(data) {
       haystack: normalize(
         `${s.name} ${codeTokens} ${modes.map((m) => MODE_META[m]?.label || m).join(" ")} ${
           modes.includes("krl") ? "krl commuter" : ""
-        }`
+        } ${modes.includes("kalayang") ? "kalayang skytrain bandara soekarno hatta soetta cgk" : ""}`
       ),
     });
   }
   for (const l of data.lines || []) {
     const krl = KRL_LINE_META[l.id];
     const lrt = LRT_LINE_META[l.id];
+    const kalayang = KALAYANG_LINE_META[l.id];
     const bsd = BSD_LINE_META[l.id];
     const displayName = getLineDisplayName(l);
     const routeLabel = getLineRouteLabel(l);
@@ -1044,14 +1098,14 @@ export function buildSearchIndex(data) {
       mode: l.mode,
       haystack: normalize(
         `${displayName} ${l.displayName || ""} ${l.ref || ""} ${
-          krl?.code || lrt?.code || bsd?.code || ""
-        } ${krl?.colorName || lrt?.colorName || bsd?.colorName || ""} ${
-          lrt?.operator || bsd?.operator || ""
+          krl?.code || lrt?.code || kalayang?.code || bsd?.code || ""
+        } ${krl?.colorName || lrt?.colorName || kalayang?.colorName || bsd?.colorName || ""} ${
+          lrt?.operator || kalayang?.operator || bsd?.operator || ""
         } ${routeLabel} ${l.from || ""} ${l.to || ""} ${MODE_META[l.mode]?.label || ""} ${
           l.mode === "krl" ? "krl commuter" : ""
-        } ${l.mode === "bsd" ? "bsd link shuttle bus" : ""} ${
-          l.mode === "tj" ? "koridor busway transjakarta" : ""
-        }`
+        } ${l.mode === "kalayang" ? "kalayang skytrain apm bandara soekarno hatta soetta cgk" : ""} ${
+          l.mode === "bsd" ? "bsd link shuttle bus" : ""
+        } ${l.mode === "tj" ? "koridor busway transjakarta" : ""}`
       ),
     });
   }
@@ -1105,6 +1159,7 @@ function hopMinutes(mode, meters) {
   if (mode === "mrt" || mode === "lrt" || mode === "lrt-jabodebek" || mode === "lrt-jakarta") {
     return Math.max(1.5, meters / 700 + 0.5);
   }
+  if (mode === "kalayang") return Math.max(2, meters / 500 + 0.6);
   if (mode === "krl") return Math.max(2, meters / 620 + 0.7);
   return Math.max(1.5, meters / 350 + 0.5);
 }
@@ -1269,9 +1324,13 @@ class MinHeap {
 
 const KRL_A_AIRPORT_ID = "12035137991"; // Bandara Soekarno-Hatta
 
+function isAirportStationId(id) {
+  return id === KRL_A_AIRPORT_ID || String(id || "").startsWith("kalayang-");
+}
+
 function runDijkstra(graph, fromId, toId, blockedNodes = null, blockedLines = null) {
   const { stationById, lineById, rideAdj, walkAdj } = graph;
-  const isAirportTrip = fromId === KRL_A_AIRPORT_ID || toId === KRL_A_AIRPORT_ID;
+  const isAirportTrip = isAirportStationId(fromId) || isAirportStationId(toId);
   const startKey = `${fromId}|`;
   const dist = new Map([[startKey, 0]]);
   const prev = new Map();
@@ -2061,7 +2120,7 @@ export function findRouteOptions(data, fromId, toId, departInfo = null) {
 
   const rawOptions = [primary];
   const seen = new Set([routeSignature(primary)]);
-  const isAirportTrip = fromId === KRL_A_AIRPORT_ID || toId === KRL_A_AIRPORT_ID;
+  const isAirportTrip = isAirportStationId(fromId) || isAirportStationId(toId);
   const primaryUsesBasoetta = primary.legs.some((l) => l.type === "ride" && l.line.id === "krl-A");
 
   // Jika rute utama memakai Basoetta padahal bukan perjalanan ke/dari Bandara,
@@ -2618,6 +2677,7 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
           addNext(lid, dir.to, dep, null, d);
         }
         if (lid.startsWith("bsd-")) srcs.add("bsd");
+        else if (lid.startsWith("kalayang-")) srcs.add("kalayang");
         else anySynth = true;
       }
     }
@@ -2728,6 +2788,8 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
     srcBits.push("jadwal resmi LRT Jakarta (lrtjakarta.co.id/schedule)");
   if (srcs.has("bsd"))
     srcBits.push("jadwal rencana BSD Link (bsdcity.com · estimasi antar-halte)");
+  if (srcs.has("kalayang"))
+    srcBits.push("jadwal operasional Kalayang / Skytrain Bandara Soekarno-Hatta (InJourney Airports · ±13 mnt)");
   if (srcs.has("synth")) srcBits.push("jam operasi resmi MRT Jakarta (estimasi)");
 
   return {
@@ -3102,6 +3164,25 @@ export const FARE_INFO = {
     cards: ["e-Money", "Flazz", "Brizzi", "TapCash", "JakCard / JakLingko"],
     note: "Saldo minimum sistem gate Rp 8.500. Berlaku Tarif Integrasi JakLingko maks Rp 10.000 jika transit dengan MRT Jakarta / TransJakarta (≤180 mnt, kartu sudah diaktivasi).",
   },
+  kalayang: {
+    id: "kalayang",
+    label: "Kalayang Bandara Soetta",
+    fareSummary: "Rp 0 (Gratis)",
+    fareDetail:
+      "Gratis sepenuhnya (Rp 0) untuk penumpang dan pengunjung Bandara Internasional Soekarno-Hatta.",
+    minFare: 0,
+    maxFare: 0,
+    isFree: true,
+    tapPolicy: "no-tap",
+    requiresCardTap: false,
+    tapLabel: "Tidak perlu kartu untuk tap",
+    minBalance: null,
+    minBalanceLabel: "Tidak perlu kartu untuk tap",
+    roundTripFareSummary: "Rp 0 (Gratis)",
+    roundTripSafeBalanceLabel: "Tidak perlu kartu untuk tap",
+    cards: [],
+    note: "Tidak perlu tiket maupun kartu prepaid (e-Money/Brizzi). Langsung naik di peron lantai 2 (Jalur A / Jalur B) di Terminal 1, Stasiun KA Bandara, Terminal 2, atau Terminal 3.",
+  },
   bsd: {
     id: "bsd",
     label: "BSD Link",
@@ -3185,11 +3266,13 @@ export function getLineFareInfo(lineOrId, fallbackMode = null) {
   const id = line ? line.id : typeof lineOrId === "string" ? lineOrId : "";
   if (id && FARE_INFO[id]) return FARE_INFO[id];
   if (id && LRT_LINE_META[id]) return FARE_INFO[LRT_LINE_META[id].mode];
+  if (id && KALAYANG_LINE_META[id]) return FARE_INFO.kalayang;
   if (id && BSD_LINE_META[id]) return FARE_INFO.bsd;
   const mode = line?.mode || fallbackMode;
   if (mode && FARE_INFO[mode]) return FARE_INFO[mode];
   if (id.startsWith("krl-")) return FARE_INFO.krl;
   if (id.startsWith("mrt-")) return FARE_INFO.mrt;
+  if (id.startsWith("kalayang-")) return FARE_INFO.kalayang;
   if (id.startsWith("bsd-")) return FARE_INFO.bsd;
   if (id.startsWith("tj-")) return FARE_INFO.tj;
   return FARE_INFO.krl;
