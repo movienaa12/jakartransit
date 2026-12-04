@@ -846,7 +846,7 @@ test("BSD Link corridors from OSM connect to Stasiun Cisauk via Intermoda walkin
   const bsdLines = data.lines.filter((l) => l.mode === "bsd");
   assert.deepEqual(
     bsdLines.map((l) => l.id).sort(),
-    ["bsd-AS", "bsd-BA", "bsd-D1", "bsd-D2", "bsd-GS", "bsd-TB", "bsd-VP"]
+    ["bsd-AS", "bsd-BA", "bsd-D1", "bsd-D2", "bsd-E1", "bsd-E2", "bsd-GS", "bsd-TB"]
   );
 
   for (const l of bsdLines) {
@@ -914,20 +914,40 @@ test("BSD Link corridors from OSM connect to Stasiun Cisauk via Intermoda walkin
   // Jadwal operasi & keberangkatan BSD Link tersedia di js/schedules.js dan js/timetables.js
   const schedTxt = fs.readFileSync(new URL("../../js/schedules.js", import.meta.url), "utf8");
   const sched = JSON.parse(schedTxt.slice(schedTxt.indexOf("{"), schedTxt.lastIndexOf("}") + 1));
-  for (const id of ["bsd-AS", "bsd-GS", "bsd-D1", "bsd-D2", "bsd-BA", "bsd-TB", "bsd-VP"]) {
+  for (const id of ["bsd-AS", "bsd-GS", "bsd-D1", "bsd-D2", "bsd-BA", "bsd-TB", "bsd-E1", "bsd-E2"]) {
     assert.ok(sched[id]?.groups?.length > 0, `expected schedule entry for ${id}`);
   }
+  // Sesuai papan jadwal resmi Terminal Intermoda BSD
   assert.equal(sched["bsd-AS"].groups[0].dirs.length, 2);
-  assert.equal(sched["bsd-AS"].groups[0].dirs[0].times.length, 14);
-  assert.equal(sched["bsd-AS"].groups[0].dirs[1].times.length, 13);
+  assert.equal(sched["bsd-AS"].groups[0].dirs[0].first, "06:00");
+  assert.equal(sched["bsd-AS"].groups[0].dirs[0].last, "19:50");
+  assert.equal(sched["bsd-AS"].groups[0].dirs[0].hw, "70 mnt");
+  assert.equal(sched["bsd-AS"].groups[0].dirs[0].noDep, "17:30–18:38 WIB");
+  assert.equal(sched["bsd-AS"].groups[0].dirs[1].first, "07:00");
+  assert.equal(sched["bsd-AS"].groups[0].dirs[1].last, "19:50");
+  assert.equal(sched["bsd-AS"].groups[0].dirs[1].noDep, "08:10–09:19 WIB");
   assert.equal(sched["bsd-GS"].groups[0].dirs.length, 2);
   assert.equal(sched["bsd-GS"].groups[0].dirs[0].times.length, 14);
   assert.equal(sched["bsd-GS"].groups[0].dirs[1].times.length, 13);
-  assert.equal(sched["bsd-D1"].groups[0].dirs[0].times.length, 17);
-  assert.equal(sched["bsd-D2"].groups[0].dirs[0].times.length, 16);
+  assert.equal(sched["bsd-D1"].groups[0].dirs[0].first, "06:00");
+  assert.equal(sched["bsd-D1"].groups[0].dirs[0].last, "20:00");
+  assert.equal(sched["bsd-D1"].groups[0].dirs[0].hw, "75 mnt");
+  assert.equal(sched["bsd-D1"].groups[0].dirs[0].noDep, "07:40–08:19 WIB");
+  assert.equal(sched["bsd-D2"].groups[0].dirs[0].first, "06:00");
+  assert.equal(sched["bsd-D2"].groups[0].dirs[0].last, "19:45");
+  assert.equal(sched["bsd-D2"].groups[0].dirs[0].hw, "75 mnt");
+  assert.equal(sched["bsd-D2"].groups[0].dirs[0].noDep, "07:45–08:29 WIB");
   assert.equal(sched["bsd-BA"].groups[0].dirs[0].times.length, 22);
-  assert.equal(sched["bsd-TB"].groups[0].dirs[0].times.length, 12);
-  assert.equal(sched["bsd-VP"].groups[0].dirs[0].times.length, 17);
+  assert.equal(sched["bsd-TB"].groups[0].dirs[0].first, "06:00");
+  assert.equal(sched["bsd-TB"].groups[0].dirs[0].last, "20:00");
+  assert.equal(sched["bsd-TB"].groups[0].dirs[0].hw, "80 mnt");
+  assert.equal(sched["bsd-TB"].groups[0].dirs[0].noDep, "17:40–18:49 WIB");
+  assert.equal(sched["bsd-E1"].groups[0].dirs[0].first, "06:00");
+  assert.equal(sched["bsd-E1"].groups[0].dirs[0].last, "20:15");
+  assert.equal(sched["bsd-E1"].groups[0].dirs[0].hw, "80 mnt");
+  assert.equal(sched["bsd-E2"].groups[0].dirs[0].first, "06:15");
+  assert.equal(sched["bsd-E2"].groups[0].dirs[0].last, "19:55");
+  assert.equal(sched["bsd-E2"].groups[0].dirs[0].hw, "80 mnt");
 
   const ttTxt = fs.readFileSync(new URL("../../js/timetables.js", import.meta.url), "utf8");
   const tt = JSON.parse(ttTxt.slice(ttTxt.indexOf("{"), ttTxt.lastIndexOf("}") + 1));
@@ -937,31 +957,38 @@ test("BSD Link corridors from OSM connect to Stasiun Cisauk via Intermoda walkin
     const interBoard = getStationBoard(intermoda, lineById, {
       sec: 5 * 3600 + 55 * 60,
       dow: 2,
-      d: 2,
+      d: 4,
       m: 12,
       y: 2026,
     });
     assert.ok(interBoard.hasData);
-    assert.ok(interBoard.items.length >= 4);
+    assert.ok(interBoard.items.length >= 6);
     assert.ok(interBoard.items.some((it) => it.lineId === "bsd-AS" && it.rows[0].time === "06:00"));
     assert.ok(interBoard.items.some((it) => it.lineId === "bsd-D1" && it.rows[0].time === "06:00"));
-    assert.ok(interBoard.items.some((it) => it.lineId === "bsd-VP" && it.rows[0].time === "06:00"));
+    assert.ok(interBoard.items.some((it) => it.lineId === "bsd-TB" && it.rows[0].time === "06:00"));
+    assert.ok(interBoard.items.some((it) => it.lineId === "bsd-E1" && it.rows[0].time === "06:00"));
+    assert.ok(interBoard.items.some((it) => it.lineId === "bsd-E2" && it.rows[0].time === "06:15"));
     assert.match(interBoard.srcText, /BSD Link/);
 
-    const interBoard7 = getStationBoard(intermoda, lineById, {
-      sec: 6 * 3600 + 55 * 60,
+    // Verifikasi jeda tidak ada keberangkatan bsd-AS (17:30–18:38 WIB -> berangkat lagi 18:40)
+    const interBoardBreak = getStationBoard(intermoda, lineById, {
+      sec: 18 * 3600 + 5 * 60,
       dow: 2,
-      d: 2,
+      d: 4,
       m: 12,
       y: 2026,
     });
-    assert.ok(interBoard7.items.some((it) => it.lineId === "bsd-TB" && it.rows[0].time === "07:00"));
+    assert.ok(
+      interBoardBreak.items.some(
+        (it) => it.lineId === "bsd-AS" && it.dest.includes("Sektor 1.3") && it.rows[0].time === "18:40"
+      )
+    );
 
     // Verifikasi offset menit presisi pada bsd-BA di AEON Mall BSD (+9 mnt dari The Breeze 09:00 -> 09:09)
     const aeonBoard = getStationBoard(aeon, lineById, {
       sec: 9 * 3600,
       dow: 2,
-      d: 2,
+      d: 4,
       m: 12,
       y: 2026,
     });

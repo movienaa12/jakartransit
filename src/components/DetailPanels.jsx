@@ -175,9 +175,9 @@ export function BsdLinkNotice({ compact = false, className = "" }) {
       >
         <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-foreground/75" aria-hidden="true" />
         <p className="min-w-0">
-          <span className="font-bold text-foreground">Data BSD Link masih estimasi:</span> rute dan
-          jadwal belum sepenuhnya akurat. Cek pembaruan di aplikasi OneSmile atau papan jadwal
-          Terminal Intermoda BSD.
+          <span className="font-bold text-foreground">Jadwal BSD Link berbasis interval:</span> sesuai
+          papan informasi Terminal Intermoda BSD (tarif gratis). Untuk estimasi kedatangan &amp; live
+          tracking, cek aplikasi OneSmile.
         </p>
       </div>
     );
@@ -194,10 +194,10 @@ export function BsdLinkNotice({ compact = false, className = "" }) {
           <AlertTriangle className="size-3.5" aria-hidden="true" />
         </span>
         <div className="min-w-0 space-y-0.5">
-          <p className="font-bold text-foreground">Rute &amp; jadwal BSD Link belum sepenuhnya akurat</p>
+          <p className="font-bold text-foreground">Jadwal BSD Link berbasis interval (Gratis)</p>
           <p className="text-[11.5px] leading-relaxed text-muted-foreground">
-            Rute dan jam keberangkatan BSD Link masih berupa estimasi dan dapat berubah sewaktu-waktu.
-            Pastikan kembali di aplikasi OneSmile atau papan informasi Terminal Intermoda BSD.
+            Rute &amp; jam operasional mengacu pada papan informasi Terminal Intermoda BSD dan dapat
+            berubah sewaktu-waktu. Cek estimasi kedatangan &amp; live tracking di aplikasi OneSmile.
           </p>
         </div>
       </CardContent>
@@ -596,12 +596,17 @@ export function LineDetailPanel({
                             <div className="flex items-center justify-between gap-3">
                               <div className="min-w-0 flex-1">
                                 <p className="truncate font-bold text-foreground">{dirLabel}</p>
-                                {(freqText || d.peak || canToggle) && (
+                                {(freqText || d.peak || d.noDep || canToggle) && (
                                   <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
                                     {freqText && <span>{freqText}</span>}
                                     {d.peak && (
                                       <span className="rounded-md bg-accent px-1.5 py-0.5 text-[11px] font-semibold text-accent-foreground">
                                         Sibuk {d.peak}
+                                      </span>
+                                    )}
+                                    {d.noDep && (
+                                      <span className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-semibold text-muted-foreground">
+                                        Jeda {d.noDep}
                                       </span>
                                     )}
                                     {canToggle && (

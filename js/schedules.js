@@ -13,7 +13,7 @@ window.TRANSIT_SCHEDULES = {
   ]
  },
  "bsd-AS": {
-  "src": "Jadwal & rute publik BSD Link (bsdcity.com · arsip jadwal resmi BSD Link R1–R8) · 2026-12-02",
+  "src": "Papan Jadwal & Rute Resmi Terminal Intermoda BSD (Sinarmas Land / OneSmile) · 2026-12-04",
   "srcUrl": "https://www.bsdcity.com/access/shuttle-bus-bus-station/",
   "groups": [
    {
@@ -21,60 +21,27 @@ window.TRANSIT_SCHEDULES = {
     "dirs": [
      {
       "from": "Terminal Intermoda BSD",
-      "to": "Sektor 1.3 (Griya Loka)",
+      "to": "Sektor 1.3 (Halte 1.3)",
       "first": "06:00",
-      "last": "19:25",
-      "hw": "±90 mnt",
-      "peak": "±30 mnt",
-      "n": 14,
-      "times": [
-       "06:00",
-       "06:30",
-       "08:10",
-       "08:50",
-       "10:25",
-       "10:55",
-       "12:35",
-       "13:05",
-       "14:45",
-       "15:15",
-       "16:50",
-       "17:20",
-       "18:45",
-       "19:25"
-      ]
+      "last": "19:50",
+      "hw": "70 mnt",
+      "noDep": "17:30–18:38 WIB"
      },
      {
-      "from": "Sektor 1.3 (Griya Loka)",
+      "from": "Sektor 1.3 (Halte 1.3)",
       "to": "Terminal Intermoda BSD (via The Avani)",
       "first": "07:00",
-      "last": "19:45",
-      "hw": "±90 mnt",
-      "peak": "±30 mnt",
-      "n": 13,
-      "times": [
-       "07:00",
-       "07:40",
-       "09:20",
-       "09:50",
-       "11:25",
-       "11:55",
-       "13:35",
-       "14:05",
-       "15:45",
-       "16:15",
-       "17:50",
-       "18:30",
-       "19:45"
-      ]
+      "last": "19:50",
+      "hw": "70 mnt",
+      "noDep": "08:10–09:19 WIB"
      }
     ]
    }
   ],
-  "note": "Tarif gratis · Rute R1/R2 (Bus 1 & Bus 2): 14 trip Intermoda → Sektor 1.3 (06:00–20:10 WIB) & 13 trip Sektor 1.3 → Intermoda via The Avani/Atma Jaya (07:00–20:35 WIB)."
+  "note": "Tarif gratis · Jadwal resmi papan Terminal Intermoda BSD: Intermoda – Halte 1.3 (06:00–19:50 WIB, tiap 70 mnt, tidak ada keberangkatan 17:30–18:38 WIB) & Halte 1.3 – Intermoda (07:00–19:50 WIB, tiap 70 mnt, tidak ada keberangkatan 08:10–09:19 WIB). Cek live tracking di aplikasi OneSmile."
  },
  "bsd-BA": {
-  "src": "Jadwal & rute publik BSD Link (bsdcity.com · arsip jadwal resmi BSD Link R1–R8) · 2026-12-02",
+  "src": "Papan Jadwal & Rute Resmi Terminal Intermoda BSD (Sinarmas Land / OneSmile) · 2026-12-04",
   "srcUrl": "https://www.bsdcity.com/access/shuttle-bus-bus-station/",
   "groups": [
    {
@@ -116,10 +83,10 @@ window.TRANSIT_SCHEDULES = {
     ]
    }
   ],
-  "note": "Tarif gratis · Rute R7 (Bus 7 & Bus 8): 22 trip loop tepat tiap 30 mnt (09:00–20:15 WIB) menghubungkan The Breeze, AEON Mall BSD, ICE BSD, Navapark 1, dan Green Cove."
+  "note": "Tarif gratis · Rute non-Intermoda (The Breeze – AEON Mall BSD – ICE BSD – The Breeze): 22 trip loop tiap 30 menit (09:00–20:15 WIB). Cek live tracking di aplikasi OneSmile."
  },
  "bsd-D1": {
-  "src": "Jadwal & rute publik BSD Link (bsdcity.com · arsip jadwal resmi BSD Link R1–R8) · 2026-12-02",
+  "src": "Papan Jadwal & Rute Resmi Terminal Intermoda BSD (Sinarmas Land / OneSmile) · 2026-12-04",
   "srcUrl": "https://www.bsdcity.com/access/shuttle-bus-bus-station/",
   "groups": [
    {
@@ -127,78 +94,77 @@ window.TRANSIT_SCHEDULES = {
     "dirs": [
      {
       "from": "Terminal Intermoda BSD",
-      "to": "De Park / The Breeze (Rute 1 Loop)",
-      "first": "06:00",
-      "last": "19:45",
-      "hw": "±60 mnt",
-      "peak": "±30 mnt",
-      "n": 17,
-      "times": [
-       "06:00",
-       "06:30",
-       "07:00",
-       "07:30",
-       "08:00",
-       "08:30",
-       "09:30",
-       "10:00",
-       "11:30",
-       "12:00",
-       "13:30",
-       "14:30",
-       "15:00",
-       "16:30",
-       "17:00",
-       "18:40",
-       "19:45"
-      ]
-     }
-    ]
-   }
-  ],
-  "note": "Tarif gratis · Rute R5 (Bus 5 & Bus 7): 17 trip loop Intermoda → ICE → Q-Big → Greenwich → De Park → The Breeze → Digital Hub → Intermoda (06:00–20:35 WIB, durasi putaran ±45 mnt)."
- },
- "bsd-D2": {
-  "src": "Jadwal & rute publik BSD Link (bsdcity.com · arsip jadwal resmi BSD Link R1–R8) · 2026-12-02",
-  "srcUrl": "https://www.bsdcity.com/access/shuttle-bus-bus-station/",
-  "groups": [
-   {
-    "day": "Setiap hari",
-    "dirs": [
-     {
-      "from": "Terminal Intermoda BSD",
-      "to": "De Park / Q-Big / ICE (Rute 2 Loop)",
+      "to": "De Park – Intermoda (Rute 1)",
       "first": "06:00",
       "last": "20:00",
-      "hw": "±60 mnt",
-      "peak": "±35 mnt",
-      "n": 16,
-      "times": [
-       "06:00",
-       "06:25",
-       "07:00",
-       "07:35",
-       "08:05",
-       "08:40",
-       "09:45",
-       "10:55",
-       "12:00",
-       "13:05",
-       "14:15",
-       "15:20",
-       "16:30",
-       "17:40",
-       "18:55",
-       "20:00"
-      ]
+      "hw": "75 mnt",
+      "noDep": "07:40–08:19 WIB"
      }
     ]
    }
   ],
-  "note": "Tarif gratis · Rute R6 (Bus 6): 16–17 trip loop Intermoda → The Breeze → Foresta → De Park → Q-Big → BCA → FBL → ICE → Intermoda (06:00–20:13 WIB)."
+  "note": "Tarif gratis · Jadwal resmi papan Terminal Intermoda BSD: Intermoda – De Park – Intermoda (Rute 1), 06:00–20:00 WIB tiap 75 menit. Tidak ada keberangkatan pukul 07:40–08:19 WIB. Cek live tracking di aplikasi OneSmile."
+ },
+ "bsd-D2": {
+  "src": "Papan Jadwal & Rute Resmi Terminal Intermoda BSD (Sinarmas Land / OneSmile) · 2026-12-04",
+  "srcUrl": "https://www.bsdcity.com/access/shuttle-bus-bus-station/",
+  "groups": [
+   {
+    "day": "Setiap hari",
+    "dirs": [
+     {
+      "from": "Terminal Intermoda BSD",
+      "to": "De Park – Intermoda (Rute 2)",
+      "first": "06:00",
+      "last": "19:45",
+      "hw": "75 mnt",
+      "noDep": "07:45–08:29 WIB"
+     }
+    ]
+   }
+  ],
+  "note": "Tarif gratis · Jadwal resmi papan Terminal Intermoda BSD: Intermoda – De Park – Intermoda (Rute 2), 06:00–19:45 WIB tiap 75 menit. Tidak ada keberangkatan pukul 07:45–08:29 WIB. Cek live tracking di aplikasi OneSmile."
+ },
+ "bsd-E1": {
+  "src": "Papan Jadwal & Rute Resmi Terminal Intermoda BSD (Sinarmas Land / OneSmile) · 2026-12-04",
+  "srcUrl": "https://www.bsdcity.com/access/shuttle-bus-bus-station/",
+  "groups": [
+   {
+    "day": "Setiap hari",
+    "dirs": [
+     {
+      "from": "Terminal Intermoda BSD",
+      "to": "Eastvara – Vanya Park – Intermoda (Rute 1)",
+      "first": "06:00",
+      "last": "20:15",
+      "hw": "80 mnt"
+     }
+    ]
+   }
+  ],
+  "note": "Tarif gratis · Jadwal resmi papan Terminal Intermoda BSD: Intermoda – Eastvara – Vanya Park – Intermoda (Rute 1), 06:00–20:15 WIB tiap 80 menit. Tetap beroperasional normal tanpa jeda keberangkatan. Cek live tracking di aplikasi OneSmile."
+ },
+ "bsd-E2": {
+  "src": "Papan Jadwal & Rute Resmi Terminal Intermoda BSD (Sinarmas Land / OneSmile) · 2026-12-04",
+  "srcUrl": "https://www.bsdcity.com/access/shuttle-bus-bus-station/",
+  "groups": [
+   {
+    "day": "Setiap hari",
+    "dirs": [
+     {
+      "from": "Terminal Intermoda BSD",
+      "to": "Eastvara – Vanya Park – Intermoda (Rute 2)",
+      "first": "06:15",
+      "last": "19:55",
+      "hw": "80 mnt"
+     }
+    ]
+   }
+  ],
+  "note": "Tarif gratis · Jadwal resmi papan Terminal Intermoda BSD: Intermoda – Eastvara – Vanya Park – Intermoda (Rute 2), 06:15–19:55 WIB tiap 80 menit. Tetap beroperasional normal tanpa jeda keberangkatan. Cek live tracking di aplikasi OneSmile."
  },
  "bsd-GS": {
-  "src": "Jadwal & rute publik BSD Link (bsdcity.com · arsip jadwal resmi BSD Link R1–R8) · 2026-12-02",
+  "src": "Papan Jadwal & Rute Resmi Terminal Intermoda BSD (Sinarmas Land / OneSmile) · 2026-12-04",
   "srcUrl": "https://www.bsdcity.com/access/shuttle-bus-bus-station/",
   "groups": [
    {
@@ -256,10 +222,10 @@ window.TRANSIT_SCHEDULES = {
     ]
    }
   ],
-  "note": "Tarif gratis · Rute R3/R4 (Bus 3 & Bus 4): 14 trip Greenwich Park → Sektor 1.3 (06:00–19:53 WIB) & 13 trip Sektor 1.3 → Greenwich Park (07:05–20:13 WIB)."
+  "note": "Tarif gratis · Rute non-Intermoda (Greenwich Park – Sektor 1.3 PP): 14 trip berangkat (06:00–19:53 WIB) & 13 trip kembali (07:05–20:13 WIB). Cek estimasi kedatangan & live tracking di aplikasi OneSmile."
  },
  "bsd-TB": {
-  "src": "Jadwal & rute publik BSD Link (bsdcity.com · arsip jadwal resmi BSD Link R1–R8) · 2026-12-02",
+  "src": "Papan Jadwal & Rute Resmi Terminal Intermoda BSD (Sinarmas Land / OneSmile) · 2026-12-04",
   "srcUrl": "https://www.bsdcity.com/access/shuttle-bus-bus-station/",
   "groups": [
    {
@@ -267,71 +233,232 @@ window.TRANSIT_SCHEDULES = {
     "dirs": [
      {
       "from": "Terminal Intermoda BSD",
-      "to": "The Breeze – AEON Mall BSD – Intermoda (Loop)",
-      "first": "07:00",
-      "last": "19:45",
-      "hw": "±70 mnt",
-      "peak": null,
-      "n": 12,
-      "times": [
-       "07:00",
-       "08:10",
-       "09:20",
-       "10:30",
-       "11:40",
-       "12:50",
-       "14:00",
-       "15:10",
-       "16:20",
-       "17:30",
-       "18:45",
-       "19:45"
-      ]
-     }
-    ]
-   }
-  ],
-  "note": "Tarif gratis · Rute R8 (Bus 10): 12 trip loop (07:00–20:42 WIB, durasi putaran ±53 mnt) menghubungkan Intermoda, ICE BSD, Q-Big, BCA, GOP, The Breeze, Digital Hub, dan AEON Mall BSD."
- },
- "bsd-VP": {
-  "src": "Jadwal & rute publik BSD Link (bsdcity.com · arsip jadwal resmi BSD Link R1–R8) · 2026-12-02",
-  "srcUrl": "https://www.bsdcity.com/access/shuttle-bus-bus-station/",
-  "groups": [
-   {
-    "day": "Setiap hari",
-    "dirs": [
-     {
-      "from": "Terminal Intermoda BSD",
-      "to": "Vanya Park",
+      "to": "ICE – The Breeze – AEON Mall – Intermoda (Electric Bus)",
       "first": "06:00",
-      "last": "19:25",
-      "hw": "±50 mnt",
-      "peak": null,
-      "n": 17,
+      "last": "20:00",
+      "hw": "80 mnt",
+      "noDep": "17:40–18:49 WIB"
+     }
+    ]
+   }
+  ],
+  "note": "Tarif gratis · Electric Bus (jadwal resmi papan Terminal Intermoda BSD): Intermoda – ICE – The Breeze – AEON Mall – Intermoda, 06:00–20:00 WIB tiap 80 menit. Tidak ada keberangkatan pukul 17:40–18:49 WIB. Cek live tracking di aplikasi OneSmile."
+ },
+ "kalayang-CGK": {
+  "src": "InJourney Airports / Bandara Soekarno-Hatta (jadwal operasional Kalayang / Skytrain)",
+  "srcUrl": "https://soekarnohatta-airport.co.id/",
+  "groups": [
+   {
+    "day": "Setiap hari",
+    "dirs": [
+     {
+      "from": "Terminal 1",
+      "to": "Terminal 3",
+      "first": "04:30",
+      "last": "00:13+1",
+      "hw": "±13 mnt",
+      "n": 92,
       "times": [
-       "06:00",
-       "06:50",
-       "07:40",
-       "08:30",
-       "09:15",
-       "10:05",
-       "10:55",
-       "11:45",
-       "12:35",
-       "13:25",
+       "04:30",
+       "04:43",
+       "04:56",
+       "05:09",
+       "05:22",
+       "05:35",
+       "05:48",
+       "06:01",
+       "06:14",
+       "06:27",
+       "06:40",
+       "06:53",
+       "07:06",
+       "07:19",
+       "07:32",
+       "07:45",
+       "07:58",
+       "08:11",
+       "08:24",
+       "08:37",
+       "08:50",
+       "09:03",
+       "09:16",
+       "09:29",
+       "09:42",
+       "09:55",
+       "10:08",
+       "10:21",
+       "10:34",
+       "10:47",
+       "11:00",
+       "11:13",
+       "11:26",
+       "11:39",
+       "11:52",
+       "12:05",
+       "12:18",
+       "12:31",
+       "12:44",
+       "12:57",
+       "13:10",
+       "13:23",
+       "13:36",
+       "13:49",
+       "14:02",
        "14:15",
-       "15:05",
-       "15:55",
-       "16:45",
-       "17:35",
-       "18:30",
-       "19:25"
+       "14:28",
+       "14:41",
+       "14:54",
+       "15:07",
+       "15:20",
+       "15:33",
+       "15:46",
+       "15:59",
+       "16:12",
+       "16:25",
+       "16:38",
+       "16:51",
+       "17:04",
+       "17:17",
+       "17:30",
+       "17:43",
+       "17:56",
+       "18:09",
+       "18:22",
+       "18:35",
+       "18:48",
+       "19:01",
+       "19:14",
+       "19:27",
+       "19:40",
+       "19:53",
+       "20:06",
+       "20:19",
+       "20:32",
+       "20:45",
+       "20:58",
+       "21:11",
+       "21:24",
+       "21:37",
+       "21:50",
+       "22:03",
+       "22:16",
+       "22:29",
+       "22:42",
+       "22:55",
+       "23:08",
+       "23:21",
+       "23:34",
+       "23:47",
+       "00:00+1",
+       "00:13+1"
+      ]
+     },
+     {
+      "from": "Terminal 3",
+      "to": "Terminal 1",
+      "first": "04:30",
+      "last": "00:13+1",
+      "hw": "±13 mnt",
+      "n": 92,
+      "times": [
+       "04:30",
+       "04:43",
+       "04:56",
+       "05:09",
+       "05:22",
+       "05:35",
+       "05:48",
+       "06:01",
+       "06:14",
+       "06:27",
+       "06:40",
+       "06:53",
+       "07:06",
+       "07:19",
+       "07:32",
+       "07:45",
+       "07:58",
+       "08:11",
+       "08:24",
+       "08:37",
+       "08:50",
+       "09:03",
+       "09:16",
+       "09:29",
+       "09:42",
+       "09:55",
+       "10:08",
+       "10:21",
+       "10:34",
+       "10:47",
+       "11:00",
+       "11:13",
+       "11:26",
+       "11:39",
+       "11:52",
+       "12:05",
+       "12:18",
+       "12:31",
+       "12:44",
+       "12:57",
+       "13:10",
+       "13:23",
+       "13:36",
+       "13:49",
+       "14:02",
+       "14:15",
+       "14:28",
+       "14:41",
+       "14:54",
+       "15:07",
+       "15:20",
+       "15:33",
+       "15:46",
+       "15:59",
+       "16:12",
+       "16:25",
+       "16:38",
+       "16:51",
+       "17:04",
+       "17:17",
+       "17:30",
+       "17:43",
+       "17:56",
+       "18:09",
+       "18:22",
+       "18:35",
+       "18:48",
+       "19:01",
+       "19:14",
+       "19:27",
+       "19:40",
+       "19:53",
+       "20:06",
+       "20:19",
+       "20:32",
+       "20:45",
+       "20:58",
+       "21:11",
+       "21:24",
+       "21:37",
+       "21:50",
+       "22:03",
+       "22:16",
+       "22:29",
+       "22:42",
+       "22:55",
+       "23:08",
+       "23:21",
+       "23:34",
+       "23:47",
+       "00:00+1",
+       "00:13+1"
       ]
      }
     ]
    }
   ],
-  "note": "Tarif gratis · Koridor Intermoda – ICE BSD – The Mozia – Vanya Park (17 trip, interval ±50 mnt; estimasi waktu tempuh ±20–22 mnt)."
+  "note": "Gratis (Rp 0) & tidak perlu kartu tap. Beroperasi bergantian di Jalur A dan Jalur B (waktu tempuh T1–T3 ±9–10 mnt). Di luar jam Kalayang tersedia shuttle bus bandara gratis."
  },
  "krl-A": {
   "src": "Gapeka 2026 — SK KP-DJKA No. 116 Tahun 2026 (berlaku 1 Des 2026) · via 168railway.com · diunduh 17 Nov 2026",
@@ -5432,221 +5559,5 @@ window.TRANSIT_SCHEDULES = {
     ]
    }
   ]
- },
- "kalayang-CGK": {
-  "src": "InJourney Airports / Bandara Soekarno-Hatta (jadwal operasional Kalayang / Skytrain)",
-  "srcUrl": "https://soekarnohatta-airport.co.id/",
-  "groups": [
-   {
-    "day": "Setiap hari",
-    "dirs": [
-     {
-      "from": "Terminal 1",
-      "to": "Terminal 3",
-      "first": "04:30",
-      "last": "00:13+1",
-      "hw": "±13 mnt",
-      "n": 92,
-      "times": [
-       "04:30",
-       "04:43",
-       "04:56",
-       "05:09",
-       "05:22",
-       "05:35",
-       "05:48",
-       "06:01",
-       "06:14",
-       "06:27",
-       "06:40",
-       "06:53",
-       "07:06",
-       "07:19",
-       "07:32",
-       "07:45",
-       "07:58",
-       "08:11",
-       "08:24",
-       "08:37",
-       "08:50",
-       "09:03",
-       "09:16",
-       "09:29",
-       "09:42",
-       "09:55",
-       "10:08",
-       "10:21",
-       "10:34",
-       "10:47",
-       "11:00",
-       "11:13",
-       "11:26",
-       "11:39",
-       "11:52",
-       "12:05",
-       "12:18",
-       "12:31",
-       "12:44",
-       "12:57",
-       "13:10",
-       "13:23",
-       "13:36",
-       "13:49",
-       "14:02",
-       "14:15",
-       "14:28",
-       "14:41",
-       "14:54",
-       "15:07",
-       "15:20",
-       "15:33",
-       "15:46",
-       "15:59",
-       "16:12",
-       "16:25",
-       "16:38",
-       "16:51",
-       "17:04",
-       "17:17",
-       "17:30",
-       "17:43",
-       "17:56",
-       "18:09",
-       "18:22",
-       "18:35",
-       "18:48",
-       "19:01",
-       "19:14",
-       "19:27",
-       "19:40",
-       "19:53",
-       "20:06",
-       "20:19",
-       "20:32",
-       "20:45",
-       "20:58",
-       "21:11",
-       "21:24",
-       "21:37",
-       "21:50",
-       "22:03",
-       "22:16",
-       "22:29",
-       "22:42",
-       "22:55",
-       "23:08",
-       "23:21",
-       "23:34",
-       "23:47",
-       "00:00+1",
-       "00:13+1"
-      ]
-     },
-     {
-      "from": "Terminal 3",
-      "to": "Terminal 1",
-      "first": "04:30",
-      "last": "00:13+1",
-      "hw": "±13 mnt",
-      "n": 92,
-      "times": [
-       "04:30",
-       "04:43",
-       "04:56",
-       "05:09",
-       "05:22",
-       "05:35",
-       "05:48",
-       "06:01",
-       "06:14",
-       "06:27",
-       "06:40",
-       "06:53",
-       "07:06",
-       "07:19",
-       "07:32",
-       "07:45",
-       "07:58",
-       "08:11",
-       "08:24",
-       "08:37",
-       "08:50",
-       "09:03",
-       "09:16",
-       "09:29",
-       "09:42",
-       "09:55",
-       "10:08",
-       "10:21",
-       "10:34",
-       "10:47",
-       "11:00",
-       "11:13",
-       "11:26",
-       "11:39",
-       "11:52",
-       "12:05",
-       "12:18",
-       "12:31",
-       "12:44",
-       "12:57",
-       "13:10",
-       "13:23",
-       "13:36",
-       "13:49",
-       "14:02",
-       "14:15",
-       "14:28",
-       "14:41",
-       "14:54",
-       "15:07",
-       "15:20",
-       "15:33",
-       "15:46",
-       "15:59",
-       "16:12",
-       "16:25",
-       "16:38",
-       "16:51",
-       "17:04",
-       "17:17",
-       "17:30",
-       "17:43",
-       "17:56",
-       "18:09",
-       "18:22",
-       "18:35",
-       "18:48",
-       "19:01",
-       "19:14",
-       "19:27",
-       "19:40",
-       "19:53",
-       "20:06",
-       "20:19",
-       "20:32",
-       "20:45",
-       "20:58",
-       "21:11",
-       "21:24",
-       "21:37",
-       "21:50",
-       "22:03",
-       "22:16",
-       "22:29",
-       "22:42",
-       "22:55",
-       "23:08",
-       "23:21",
-       "23:34",
-       "23:47",
-       "00:00+1",
-       "00:13+1"
-      ]
-     }
-    ]
-   }
-  ],
-  "note": "Gratis (Rp 0) & tidak perlu kartu tap. Beroperasi bergantian di Jalur A dan Jalur B (waktu tempuh T1–T3 ±9–10 mnt). Di luar jam Kalayang tersedia shuttle bus bandara gratis."
  }
 };

@@ -34,21 +34,18 @@ def hhmm_to_sec(s: str) -> int:
     h, m = (int(x) for x in s.strip().split(":"))
     return h * 3600 + m * 60
 
-# Rute uji coba Intermoda <-> Eastvara (mulai 1 Okt 2026) disembunyikan sampai jadwal resmi terbit.
-INCLUDE_EASTVARA_TRIAL = False
-
-# Definisi 7 koridor resmi BSD Link yang aktif ditampilkan.
+# Definisi 8 koridor resmi BSD Link yang aktif beroperasi (sesuai papan informasi Terminal Intermoda BSD).
 # Setiap koridor menggunakan geometri jalan asli OpenStreetMap (ODbL).
 CORRIDORS = [
     {
         "id": "bsd-AS",
         "ref": "AS",
-        "displayName": "Intermoda – Sektor 1.3",
+        "displayName": "Intermoda – Halte 1.3 (Sektor 1.3)",
         "from": "Terminal Intermoda BSD",
-        "to": "Sektor 1.3 (Griya Loka)",
+        "to": "Sektor 1.3 (Halte 1.3)",
         "relIds": [13154332, 13154333],
         "loop": False,
-        "hours": "06:00 – 20:35 WIB",
+        "hours": "06:00 – 19:50 WIB",
     },
     {
         "id": "bsd-GS",
@@ -65,20 +62,20 @@ CORRIDORS = [
         "ref": "D1",
         "displayName": "Intermoda – De Park (Rute 1)",
         "from": "Terminal Intermoda BSD",
-        "to": "De Park / The Breeze",
+        "to": "De Park – Intermoda (Rute 1)",
         "relIds": [13154339, 13154338],
         "loop": True,
-        "hours": "06:00 – 20:35 WIB",
+        "hours": "06:00 – 20:00 WIB",
     },
     {
         "id": "bsd-D2",
         "ref": "D2",
         "displayName": "Intermoda – De Park (Rute 2)",
-        "from": "De Park (De Frangipani)",
-        "to": "Terminal Intermoda BSD",
+        "from": "Terminal Intermoda BSD",
+        "to": "De Park – Intermoda (Rute 2)",
         "relIds": [13154336],
-        "loop": False,
-        "hours": "06:00 – 20:13 WIB",
+        "loop": True,
+        "hours": "06:00 – 19:45 WIB",
     },
     {
         "id": "bsd-BA",
@@ -94,53 +91,37 @@ CORRIDORS = [
     {
         "id": "bsd-TB",
         "ref": "TB",
-        "displayName": "Intermoda – The Breeze",
+        "displayName": "Electric Bus: Intermoda – ICE – The Breeze – AEON Mall",
         "from": "Terminal Intermoda BSD",
-        "to": "The Breeze / AEON Mall BSD",
+        "to": "ICE – The Breeze – AEON Mall – Intermoda",
         "relIds": [],
         "customRoute": "intermoda-the-breeze",
         "loop": True,
-        "hours": "07:00 – 20:42 WIB",
+        "hours": "06:00 – 20:00 WIB",
     },
-    {
-        "id": "bsd-VP",
-        "ref": "VP",
-        "displayName": "Intermoda – Vanya Park",
-        "from": "Terminal Intermoda BSD",
-        "to": "Vanya Park",
-        "relIds": [13154340, 13154341],
-        "loop": False,
-        "hours": "06:00 – 19:25 WIB",
-    },
-]
-
-TRIAL_EASTVARA_CORRIDORS = [
     {
         "id": "bsd-E1",
         "ref": "E1",
-        "displayName": "Intermoda – Eastvara (Loop 1)",
+        "displayName": "Intermoda – Eastvara – Vanya Park (Rute 1)",
         "from": "Terminal Intermoda BSD",
-        "to": "Eastvara Mall (via ICE / Vanya Park)",
+        "to": "Eastvara – Vanya Park – Intermoda (Rute 1)",
         "relIds": [],
         "customRoute": "eastvara-loop-1",
         "loop": True,
-        "hours": "06:00 – 19:30 WIB",
+        "hours": "06:00 – 20:15 WIB",
     },
     {
         "id": "bsd-E2",
         "ref": "E2",
-        "displayName": "Intermoda – Eastvara (Loop 2)",
+        "displayName": "Intermoda – Eastvara – Vanya Park (Rute 2)",
         "from": "Terminal Intermoda BSD",
-        "to": "Eastvara Mall (via Tabebuya / Tanakayu)",
+        "to": "Eastvara – Vanya Park – Intermoda (Rute 2)",
         "relIds": [],
         "customRoute": "eastvara-loop-2",
         "loop": True,
-        "hours": "06:00 – 19:30 WIB",
+        "hours": "06:15 – 19:55 WIB",
     },
 ]
-
-if INCLUDE_EASTVARA_TRIAL:
-    CORRIDORS = CORRIDORS + TRIAL_EASTVARA_CORRIDORS
 
 # Penamaan 1-ke-1 agar setiap titik halte OSM (termasuk pasangan sisi berlawanan seperti
 # Simplicity 1/2, AEON 1/2, Q-Big 1/2/3, Digital Hub 1/2, GOP 1/2, ICE 1/2/5/6, Eka Hospital 1/2)
@@ -640,7 +621,7 @@ def build_eastvara_loop(loop_num, canonical_stops, nodes, ways, rels, west_graph
             "ICE Business Park",
             "OCBC",
             "ICE 5",
-            "Epicon (Froggy)",
+            "Froggy",
             "Gramedia",
             "Astra",
             "Astra 2",
@@ -676,7 +657,7 @@ def build_eastvara_loop(loop_num, canonical_stops, nodes, ways, rels, west_graph
             (-6.30570, 106.63370),  # putar balik ujung selatan ICE Business Park
             pt("OCBC"),
             pt("ICE 5"),
-            pt("Epicon (Froggy)"),
+            pt("Froggy"),
             pt("Gramedia"),
             pt("Astra"),
             pt("Astra 2"),
@@ -709,7 +690,7 @@ def build_eastvara_loop(loop_num, canonical_stops, nodes, ways, rels, west_graph
             "Simplicity 2",
             "SML Campus",
             "Edutown",
-            "Epicon (Froggy)",
+            "Froggy",
             "Gramedia",
             "Astra",
             "Astra 2",
@@ -746,7 +727,7 @@ def build_eastvara_loop(loop_num, canonical_stops, nodes, ways, rels, west_graph
             pt("SML Campus"),
             (-6.30128, 106.64042),  # keluar lingkar SML Campus ke utara Jl. BSD Raya Utama
             (-6.30100, 106.64156),  # kembali ke Jl. BSD Raya Utama di utara Edutown
-            pt("Epicon (Froggy)"),
+            pt("Froggy"),
             pt("Gramedia"),
             pt("Astra"),
             pt("Astra 2"),
@@ -1021,6 +1002,18 @@ def main():
                     "n": len(deps),
                     "times": deps,
                 })
+            elif custom.get("first") and custom.get("last"):
+                d_entry = {
+                    "from": custom.get("from", spec["from"]),
+                    "to": custom.get("to", spec["to"]),
+                    "first": custom["first"],
+                    "last": custom["last"],
+                    "hw": f"{custom['headwayMin']} mnt" if custom.get("headwayMin") else None,
+                }
+                if custom.get("noDeparture"):
+                    d_entry["noDep"] = f"{custom['noDeparture'][0]}–{custom['noDeparture'][1]} WIB"
+                dirs.append(d_entry)
+
             if custom.get("returnDepartures"):
                 rdeps = sorted(custom["returnDepartures"])
                 dirs.append({
@@ -1033,6 +1026,20 @@ def main():
                     "n": len(rdeps),
                     "times": rdeps,
                 })
+            elif custom.get("returnFirst") and custom.get("returnLast"):
+                rd_entry = {
+                    "from": custom.get("returnFrom", custom.get("to", spec["to"])),
+                    "to": custom.get("returnTo", custom.get("from", spec["from"])),
+                    "first": custom["returnFirst"],
+                    "last": custom["returnLast"],
+                    "hw": f"{custom.get('returnHeadwayMin', custom.get('headwayMin'))} mnt"
+                    if (custom.get("returnHeadwayMin") or custom.get("headwayMin"))
+                    else None,
+                }
+                if custom.get("returnNoDeparture"):
+                    rd_entry["noDep"] = f"{custom['returnNoDeparture'][0]}–{custom['returnNoDeparture'][1]} WIB"
+                dirs.append(rd_entry)
+
             entry = {
                 "src": f"{opt_sched.get('src', 'Informasi publik jadwal BSD Link')} · {opt_sched.get('fetched', '')}".strip(" ·"),
                 "srcUrl": opt_sched.get("srcUrl", "https://www.bsdcity.com/access/shuttle-bus-bus-station/"),
@@ -1176,12 +1183,51 @@ def main():
                                 continue
                             synth["index"].setdefault(st["id"], []).append([lid, 1, rev_offs[i]])
             elif custom.get("first") and custom.get("last"):
-                s0 = hhmm_to_sec(custom["first"])
-                e0 = hhmm_to_sec(custom["last"])
-                hw = int(custom.get("headwayMin", 45)) * 60
-                dirs.append({"to": custom.get("to", spec["to"]), "win": {"all": [[s0, e0, hw]]}})
+                def make_windows(first_s, last_s, hw_min, no_dep=None, resume_s=None):
+                    s0 = hhmm_to_sec(first_s)
+                    e0 = hhmm_to_sec(last_s)
+                    hw = int(hw_min) * 60
+                    if no_dep and len(no_dep) == 2:
+                        b0 = hhmm_to_sec(no_dep[0])
+                        b1 = hhmm_to_sec(no_dep[1])
+                        r0 = hhmm_to_sec(resume_s) if resume_s else (b1 + 60)
+                        wins = []
+                        if b0 - 60 >= s0:
+                            wins.append([s0, min(e0, b0 - 60), hw])
+                        if r0 <= e0:
+                            wins.append([r0, e0, hw])
+                        return wins
+                    return [[s0, e0, hw]]
+
+                fwd_wins = make_windows(
+                    custom["first"],
+                    custom["last"],
+                    custom.get("headwayMin", 75),
+                    custom.get("noDeparture"),
+                    custom.get("resumeAfterBreak"),
+                )
+                dirs.append({"to": custom.get("to", spec["to"]), "win": {"all": fwd_wins}})
                 for i, st in enumerate(fwd_stops):
+                    if not custom.get("loop") and i == len(fwd_stops) - 1:
+                        continue
                     synth["index"].setdefault(st["id"], []).append([lid, 0, fwd_offs[i]])
+
+                if custom.get("returnFirst") and custom.get("returnLast"):
+                    ret_wins = make_windows(
+                        custom["returnFirst"],
+                        custom["returnLast"],
+                        custom.get("returnHeadwayMin", custom.get("headwayMin", 70)),
+                        custom.get("returnNoDeparture"),
+                        custom.get("returnResumeAfterBreak"),
+                    )
+                    ret_to = custom.get("returnTo", custom.get("from", spec["from"]))
+                    dirs.append({"to": ret_to, "win": {"all": ret_wins}})
+                    rev_stops = list(reversed(fwd_stops))
+                    rev_offs = build_offsets(rev_stops)
+                    for i, st in enumerate(rev_stops):
+                        if i == len(rev_stops) - 1:
+                            continue
+                        synth["index"].setdefault(st["id"], []).append([lid, 1, rev_offs[i]])
 
             if dirs:
                 synth["lines"][lid] = {"dirs": dirs}

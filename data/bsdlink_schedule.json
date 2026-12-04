@@ -1,28 +1,26 @@
 {
-  "fetched": "2026-12-02",
-  "src": "Jadwal & rute publik BSD Link (bsdcity.com · arsip jadwal resmi BSD Link R1–R8)",
+  "fetched": "2026-12-04",
+  "src": "Papan Jadwal & Rute Resmi Terminal Intermoda BSD (Sinarmas Land / OneSmile)",
   "srcUrl": "https://www.bsdcity.com/access/shuttle-bus-bus-station/",
   "routes": {
     "bsd-AS": {
       "days": "Setiap hari",
       "from": "Terminal Intermoda BSD",
-      "to": "Sektor 1.3 (Griya Loka)",
-      "returnFrom": "Sektor 1.3 (Griya Loka)",
+      "to": "Sektor 1.3 (Halte 1.3)",
+      "first": "06:00",
+      "last": "19:50",
+      "headwayMin": 70,
+      "noDeparture": ["17:30", "18:38"],
+      "resumeAfterBreak": "18:40",
+      "returnFrom": "Sektor 1.3 (Halte 1.3)",
       "returnTo": "Terminal Intermoda BSD (via The Avani)",
-      "headwayMin": 90,
-      "peakMin": 30,
-      "departures": [
-        "06:00", "06:30", "08:10", "08:50", "10:25", "10:55",
-        "12:35", "13:05", "14:45", "15:15", "16:50", "17:20",
-        "18:45", "19:25"
-      ],
-      "returnDepartures": [
-        "07:00", "07:40", "09:20", "09:50", "11:25", "11:55",
-        "13:35", "14:05", "15:45", "16:15", "17:50", "18:30",
-        "19:45"
-      ],
+      "returnFirst": "07:00",
+      "returnLast": "19:50",
+      "returnHeadwayMin": 70,
+      "returnNoDeparture": ["08:10", "09:19"],
+      "returnResumeAfterBreak": "09:20",
       "loop": false,
-      "note": "Tarif gratis · Rute R1/R2 (Bus 1 & Bus 2): 14 trip Intermoda → Sektor 1.3 (06:00–20:10 WIB) & 13 trip Sektor 1.3 → Intermoda via The Avani/Atma Jaya (07:00–20:35 WIB)."
+      "note": "Tarif gratis · Jadwal resmi papan Terminal Intermoda BSD: Intermoda – Halte 1.3 (06:00–19:50 WIB, tiap 70 mnt, tidak ada keberangkatan 17:30–18:38 WIB) & Halte 1.3 – Intermoda (07:00–19:50 WIB, tiap 70 mnt, tidak ada keberangkatan 08:10–09:19 WIB). Cek live tracking di aplikasi OneSmile."
     },
     "bsd-GS": {
       "days": "Setiap hari",
@@ -43,35 +41,31 @@
         "19:30"
       ],
       "loop": true,
-      "note": "Tarif gratis · Rute R3/R4 (Bus 3 & Bus 4): 14 trip Greenwich Park → Sektor 1.3 (06:00–19:53 WIB) & 13 trip Sektor 1.3 → Greenwich Park (07:05–20:13 WIB)."
+      "note": "Tarif gratis · Rute non-Intermoda (Greenwich Park – Sektor 1.3 PP): 14 trip berangkat (06:00–19:53 WIB) & 13 trip kembali (07:05–20:13 WIB). Cek estimasi kedatangan & live tracking di aplikasi OneSmile."
     },
     "bsd-D1": {
       "days": "Setiap hari",
       "from": "Terminal Intermoda BSD",
-      "to": "De Park / The Breeze (Rute 1 Loop)",
-      "headwayMin": 60,
-      "peakMin": 30,
-      "departures": [
-        "06:00", "06:30", "07:00", "07:30", "08:00", "08:30",
-        "09:30", "10:00", "11:30", "12:00", "13:30", "14:30",
-        "15:00", "16:30", "17:00", "18:40", "19:45"
-      ],
+      "to": "De Park – Intermoda (Rute 1)",
+      "first": "06:00",
+      "last": "20:00",
+      "headwayMin": 75,
+      "noDeparture": ["07:40", "08:19"],
+      "resumeAfterBreak": "08:30",
       "loop": true,
-      "note": "Tarif gratis · Rute R5 (Bus 5 & Bus 7): 17 trip loop Intermoda → ICE → Q-Big → Greenwich → De Park → The Breeze → Digital Hub → Intermoda (06:00–20:35 WIB, durasi putaran ±45 mnt)."
+      "note": "Tarif gratis · Jadwal resmi papan Terminal Intermoda BSD: Intermoda – De Park – Intermoda (Rute 1), 06:00–20:00 WIB tiap 75 menit. Tidak ada keberangkatan pukul 07:40–08:19 WIB. Cek live tracking di aplikasi OneSmile."
     },
     "bsd-D2": {
       "days": "Setiap hari",
       "from": "Terminal Intermoda BSD",
-      "to": "De Park / Q-Big / ICE (Rute 2 Loop)",
-      "headwayMin": 60,
-      "peakMin": 35,
-      "departures": [
-        "06:00", "06:25", "07:00", "07:35", "08:05", "08:40",
-        "09:45", "10:55", "12:00", "13:05", "14:15", "15:20",
-        "16:30", "17:40", "18:55", "20:00"
-      ],
+      "to": "De Park – Intermoda (Rute 2)",
+      "first": "06:00",
+      "last": "19:45",
+      "headwayMin": 75,
+      "noDeparture": ["07:45", "08:29"],
+      "resumeAfterBreak": "08:30",
       "loop": true,
-      "note": "Tarif gratis · Rute R6 (Bus 6): 16–17 trip loop Intermoda → The Breeze → Foresta → De Park → Q-Big → BCA → FBL → ICE → Intermoda (06:00–20:13 WIB)."
+      "note": "Tarif gratis · Jadwal resmi papan Terminal Intermoda BSD: Intermoda – De Park – Intermoda (Rute 2), 06:00–19:45 WIB tiap 75 menit. Tidak ada keberangkatan pukul 07:45–08:29 WIB. Cek live tracking di aplikasi OneSmile."
     },
     "bsd-BA": {
       "days": "Setiap hari",
@@ -103,35 +97,39 @@
         "Green Cove": 33
       },
       "loop": true,
-      "note": "Tarif gratis · Rute R7 (Bus 7 & Bus 8): 22 trip loop tepat tiap 30 mnt (09:00–20:15 WIB) menghubungkan The Breeze, AEON Mall BSD, ICE BSD, Navapark 1, dan Green Cove."
+      "note": "Tarif gratis · Rute non-Intermoda (The Breeze – AEON Mall BSD – ICE BSD – The Breeze): 22 trip loop tiap 30 menit (09:00–20:15 WIB). Cek live tracking di aplikasi OneSmile."
     },
     "bsd-TB": {
       "days": "Setiap hari",
       "from": "Terminal Intermoda BSD",
-      "to": "The Breeze – AEON Mall BSD – Intermoda (Loop)",
-      "headwayMin": 70,
-      "peakMin": null,
-      "departures": [
-        "07:00", "08:10", "09:20", "10:30", "11:40", "12:50",
-        "14:00", "15:10", "16:20", "17:30", "18:45", "19:45"
-      ],
+      "to": "ICE – The Breeze – AEON Mall – Intermoda (Electric Bus)",
+      "first": "06:00",
+      "last": "20:00",
+      "headwayMin": 80,
+      "noDeparture": ["17:40", "18:49"],
+      "resumeAfterBreak": "18:50",
       "loop": true,
-      "note": "Tarif gratis · Rute R8 (Bus 10): 12 trip loop (07:00–20:42 WIB, durasi putaran ±53 mnt) menghubungkan Intermoda, ICE BSD, Q-Big, BCA, GOP, The Breeze, Digital Hub, dan AEON Mall BSD."
+      "note": "Tarif gratis · Electric Bus (jadwal resmi papan Terminal Intermoda BSD): Intermoda – ICE – The Breeze – AEON Mall – Intermoda, 06:00–20:00 WIB tiap 80 menit. Tidak ada keberangkatan pukul 17:40–18:49 WIB. Cek live tracking di aplikasi OneSmile."
     },
-    "bsd-VP": {
+    "bsd-E1": {
       "days": "Setiap hari",
       "from": "Terminal Intermoda BSD",
-      "to": "Vanya Park",
-      "headwayMin": 50,
-      "peakMin": null,
-      "departures": [
-        "06:00", "06:50", "07:40", "08:30", "09:15", "10:05",
-        "10:55", "11:45", "12:35", "13:25", "14:15", "15:05",
-        "15:55", "16:45", "17:35", "18:30", "19:25"
-      ],
-      "loop": false,
-      "returnOffsetMin": 22,
-      "note": "Tarif gratis · Koridor Intermoda – ICE BSD – The Mozia – Vanya Park (17 trip, interval ±50 mnt; estimasi waktu tempuh ±20–22 mnt)."
+      "to": "Eastvara – Vanya Park – Intermoda (Rute 1)",
+      "first": "06:00",
+      "last": "20:15",
+      "headwayMin": 80,
+      "loop": true,
+      "note": "Tarif gratis · Jadwal resmi papan Terminal Intermoda BSD: Intermoda – Eastvara – Vanya Park – Intermoda (Rute 1), 06:00–20:15 WIB tiap 80 menit. Tetap beroperasional normal tanpa jeda keberangkatan. Cek live tracking di aplikasi OneSmile."
+    },
+    "bsd-E2": {
+      "days": "Setiap hari",
+      "from": "Terminal Intermoda BSD",
+      "to": "Eastvara – Vanya Park – Intermoda (Rute 2)",
+      "first": "06:15",
+      "last": "19:55",
+      "headwayMin": 80,
+      "loop": true,
+      "note": "Tarif gratis · Jadwal resmi papan Terminal Intermoda BSD: Intermoda – Eastvara – Vanya Park – Intermoda (Rute 2), 06:15–19:55 WIB tiap 80 menit. Tetap beroperasional normal tanpa jeda keberangkatan. Cek live tracking di aplikasi OneSmile."
     }
   }
 }

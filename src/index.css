@@ -40,7 +40,8 @@
   --color-line-bsd-d2: var(--line-bsd-d2);
   --color-line-bsd-ba: var(--line-bsd-ba);
   --color-line-bsd-tb: var(--line-bsd-tb);
-  --color-line-bsd-vp: var(--line-bsd-vp);
+  --color-line-bsd-e1: var(--line-bsd-e1);
+  --color-line-bsd-e2: var(--line-bsd-e2);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -115,8 +116,9 @@
   --line-bsd-d1: oklch(0.55 0.21 22);     /* R5 Intermoda - De Park (Rute 1) - Merah */
   --line-bsd-d2: oklch(0.60 0.20 350);    /* R6 Intermoda - De Park (Rute 2) - Pink */
   --line-bsd-ba: oklch(0.50 0.20 300);    /* R7 The Breeze - AEON - ICE - Ungu */
-  --line-bsd-tb: oklch(0.66 0.16 86);     /* R8 Intermoda - The Breeze - Kuning */
-  --line-bsd-vp: oklch(0.63 0.18 48);     /* Intermoda - Vanya Park - Oranye */
+  --line-bsd-tb: oklch(0.66 0.16 86);     /* Electric Bus Intermoda - ICE - The Breeze - AEON - Kuning */
+  --line-bsd-e1: oklch(0.54 0.12 215);    /* Intermoda - Eastvara - Vanya Park (Rute 1) - Teal */
+  --line-bsd-e2: oklch(0.63 0.18 48);     /* Intermoda - Eastvara - Vanya Park (Rute 2) - Oranye */
   --radius: 0.75rem;
   --sidebar: oklch(1 0 0);
   --sidebar-foreground: oklch(0.18 0.014 255);
@@ -174,8 +176,9 @@
   --line-bsd-d1: oklch(0.67 0.20 22);     /* R5 Intermoda - De Park (Rute 1) - Merah */
   --line-bsd-d2: oklch(0.72 0.19 350);    /* R6 Intermoda - De Park (Rute 2) - Pink */
   --line-bsd-ba: oklch(0.68 0.19 300);    /* R7 The Breeze - AEON - ICE - Ungu */
-  --line-bsd-tb: oklch(0.78 0.15 88);     /* R8 Intermoda - The Breeze - Kuning */
-  --line-bsd-vp: oklch(0.73 0.17 50);     /* Intermoda - Vanya Park - Oranye */
+  --line-bsd-tb: oklch(0.78 0.15 88);     /* Electric Bus Intermoda - ICE - The Breeze - AEON - Kuning */
+  --line-bsd-e1: oklch(0.69 0.12 215);    /* Intermoda - Eastvara - Vanya Park (Rute 1) - Teal */
+  --line-bsd-e2: oklch(0.73 0.17 50);     /* Intermoda - Eastvara - Vanya Park (Rute 2) - Oranye */
   --sidebar: oklch(0.178 0.012 255);
   --sidebar-foreground: oklch(0.96 0.004 255);
   --sidebar-primary: oklch(0.64 0.18 248);
