@@ -2183,10 +2183,11 @@ export function findRouteOptions(data, fromId, toId, departInfo = null) {
       if (b.size) blockSets.push(b);
     }
     if (usesNorth) {
+      // Blokir hanya koridor Gang Sentiong–Kramat–Pondok Jati supaya rute dipaksa memutar lewat
+      // Kampung Bandan. Jangan blokir Pasar Senen/Rajawali: keduanya justru jalan menuju Kampung Bandan
+      // (mis. dari Pasar Senen: Pasar Senen -> Kemayoran -> Rajawali -> Kampung Bandan -> Tanah Abang ...).
       const b = new Set(
-        [KRL_C_POK_ID, KRL_C_KMT_ID, KRL_C_PSE_ID, KRL_C_RJW_ID].filter(
-          (id) => id !== fromId && id !== toId
-        )
+        [KRL_C_POK_ID, KRL_C_KMT_ID, KRL_C_GST_ID].filter((id) => id !== fromId && id !== toId)
       );
       if (b.size) blockSets.push(b);
     }

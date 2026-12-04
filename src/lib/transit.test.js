@@ -475,6 +475,18 @@ test("Stasiun Rangkasbitung present on krl-R and krl-LM with R22/LM01 codes, rou
   assert.ok(extractLegPath(merakLeg.line, merakLeg.stops).length > 100);
 });
 
+test("findRouteOptions offers Full Racket Kampung Bandan loop when starting from Pasar Senen", () => {
+  const opts = findRouteOptions(data, byName("Pasar Senen").id, byName("Karawang").id, { sec: 8 * 3600, dow: 1 });
+  const loop = opts.find((o) => o.viaLabel === "via Kampung Bandan (Full Racket)");
+  assert.ok(loop, `expected Kampung Bandan loop option, got ${opts.map((o) => o.viaLabel).join(", ")}`);
+  const cLeg = loop.legs.find((l) => l.type === "ride" && l.line.id === "krl-C");
+  const names = cLeg.stops.map((s) => s.name);
+  assert.equal(names[0], "Pasar Senen");
+  for (const n of ["Rajawali", "Kampung Bandan", "Tanah Abang", "Manggarai", "Jatinegara"]) {
+    assert.ok(names.includes(n), `expected loop via ${n}`);
+  }
+});
+
 test("findRouteOptions returns Manggarai + Full Racket Kampung Bandan options with real per-stop times", () => {
   const loadWin = (rel, marker) => {
     const txt = fs.readFileSync(new URL(rel, import.meta.url), "utf8");
