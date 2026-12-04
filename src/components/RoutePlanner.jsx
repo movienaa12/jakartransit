@@ -256,7 +256,7 @@ function RouteLegItem({ leg, legFare, onSelectStation, onSelectLine }) {
                 type="button"
                 aria-expanded={expanded}
                 onClick={() => setExpanded((v) => !v)}
-                className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full px-2 py-1 text-[11.5px] font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground md:min-h-8"
               >
                 {expanded ? (
                   <ChevronUp className="size-3.5" aria-hidden="true" />
@@ -274,7 +274,7 @@ function RouteLegItem({ leg, legFare, onSelectStation, onSelectLine }) {
                         <button
                           type="button"
                           onClick={() => onSelectStation(s.id)}
-                          className="flex min-h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-1.5 py-1 text-left text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+                          className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground md:min-h-8 md:py-1"
                         >
                           <span className="flex min-w-0 items-center gap-2">
                             <StopRing line={leg.line} stop={s} size="xs" />
@@ -547,14 +547,14 @@ export default function RoutePlanner({
   const dayDeparturesCard = showDayDepartures ? (
     <Card
       size="sm"
-      className="gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card py-0 shadow-xs ring-0"
+      className="gap-0 overflow-hidden rounded-2xl border border-border/80 bg-card py-0 shadow-xs ring-0"
     >
       <div className="flex items-center justify-between gap-2 border-b border-border/60 bg-muted/35 px-4 py-2.5">
-        <span className="truncate text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
+        <span className="truncate text-xs font-bold tracking-wide text-muted-foreground uppercase">
           Jadwal bisa diambil · {dateMeta.label}
           {!isToday && dateMeta.dayType ? ` · ${dateMeta.dayType}` : ""}
         </span>
-        <Badge variant="secondary" className="h-5 shrink-0 px-2 text-[11px] font-semibold tabular-nums">
+        <Badge variant="secondary" className="h-5 shrink-0 px-2 text-xs font-semibold tabular-nums">
           {showPeriodTabs
             ? `${filteredDepartures.length} dari ${dayDepartures.length} jadwal`
             : `${dayDepartures.length} jadwal`}
@@ -564,7 +564,7 @@ export default function RoutePlanner({
         <div
           role="tablist"
           aria-label="Kelompok waktu keberangkatan"
-          className="grid grid-cols-4 gap-1 border-b border-border/60 bg-muted/25 p-1.5"
+          className="grid grid-cols-4 gap-2 border-b border-border/60 bg-muted/25 p-1.5"
         >
           {DEP_PERIODS.map((p) => {
             const PeriodIcon = p.icon;
@@ -668,15 +668,15 @@ export default function RoutePlanner({
   ) : null;
 
   return (
-    <div className="flex flex-col gap-3.5">
+    <div className="flex flex-col gap-4">
       {/* Kartu Rencanakan Perjalanan */}
-      <Card size="sm" className="gap-3 overflow-visible rounded-3xl border border-border/80 bg-card py-4 shadow-xs ring-0">
+      <Card size="sm" className="gap-3 overflow-visible rounded-2xl border border-border/80 bg-card py-4 shadow-xs ring-0">
         <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 py-0">
           <div>
-            <CardTitle className="text-[15px] font-extrabold tracking-tight text-foreground">
+            <CardTitle className="text-base font-extrabold tracking-tight text-foreground">
               Rencanakan Perjalanan
             </CardTitle>
-            <p className="mt-0.5 text-[11.5px] text-muted-foreground">
+            <p className="mt-0.5 text-xs text-muted-foreground">
               Pilih titik awal, tujuan &amp; jam berangkat
             </p>
           </div>
@@ -686,7 +686,7 @@ export default function RoutePlanner({
               variant="ghost"
               size="xs"
               onClick={() => onClear?.()}
-              className="h-8 shrink-0 cursor-pointer rounded-full px-2.5 text-xs font-semibold text-muted-foreground hover:text-foreground"
+              className="h-10 shrink-0 cursor-pointer rounded-full px-3 text-xs font-semibold text-muted-foreground hover:text-foreground md:h-8"
             >
               <RotateCcw className="size-3.5" aria-hidden="true" />
               Reset
@@ -695,9 +695,9 @@ export default function RoutePlanner({
         </CardHeader>
 
         <CardContent className="space-y-3 px-4">
-          {/* Kotak Input Dari / Tujuan dengan Tombol Swap Mengambang */}
-          <div className="relative rounded-2xl bg-muted/40 p-3 pr-14">
-            <div className="flex items-stretch gap-3">
+          {/* Kotak Input Dari / Tujuan dengan Tombol Swap Berjarak Jelas */}
+          <div className="flex items-center gap-2.5 rounded-2xl bg-muted/40 p-3">
+            <div className="flex min-w-0 flex-1 items-stretch gap-3">
               <div
                 className="flex flex-col items-center justify-between py-4"
                 aria-hidden="true"
@@ -748,7 +748,7 @@ export default function RoutePlanner({
               aria-label="Tukar Dari dan Tujuan"
               disabled={!originId && !destId}
               onClick={handleSwapClick}
-              className="absolute top-1/2 right-2.5 size-10 -translate-y-1/2 cursor-pointer rounded-full shadow-md transition-transform active:scale-95"
+              className="size-11 shrink-0 cursor-pointer rounded-full shadow-md transition-transform active:scale-95 md:size-10"
             >
               <ArrowUpDown
                 className={`size-4 transition-transform duration-200 ${swapSpin ? "rotate-180" : ""}`}
@@ -799,7 +799,7 @@ export default function RoutePlanner({
                   <div
                     role="group"
                     aria-label="Pilih tanggal keberangkatan"
-                    className="grid grid-cols-3 gap-1.5 rounded-xl bg-muted p-1"
+                    className="grid grid-cols-3 gap-2 rounded-xl bg-muted p-1"
                   >
                     <button
                       type="button"
@@ -808,7 +808,7 @@ export default function RoutePlanner({
                         setShowDateInput(false);
                         onChangeDepartDate?.(todayIso);
                       }}
-                      className={`min-h-10 cursor-pointer rounded-lg px-2 text-xs font-bold transition-all md:h-9 md:min-h-0 ${
+                      className={`min-h-11 cursor-pointer rounded-lg px-2 text-xs font-bold transition-all md:h-9 md:min-h-0 ${
                         isToday && !showDateInput
                           ? "bg-card text-foreground shadow-2xs"
                           : "text-muted-foreground hover:text-foreground"
@@ -823,7 +823,7 @@ export default function RoutePlanner({
                         setShowDateInput(false);
                         onChangeDepartDate?.(tomorrowIso);
                       }}
-                      className={`min-h-10 cursor-pointer rounded-lg px-2 text-xs font-bold transition-all md:h-9 md:min-h-0 ${
+                      className={`min-h-11 cursor-pointer rounded-lg px-2 text-xs font-bold transition-all md:h-9 md:min-h-0 ${
                         isTomorrow && !showDateInput
                           ? "bg-card text-foreground shadow-2xs"
                           : "text-muted-foreground hover:text-foreground"
@@ -845,7 +845,7 @@ export default function RoutePlanner({
                           }
                         }, 0);
                       }}
-                      className={`min-h-10 cursor-pointer rounded-lg px-2 text-xs font-bold transition-all md:h-9 md:min-h-0 ${
+                      className={`min-h-11 cursor-pointer rounded-lg px-2 text-xs font-bold transition-all md:h-9 md:min-h-0 ${
                         isCustomDate || showDateInput
                           ? "bg-card text-foreground shadow-2xs"
                           : "text-muted-foreground hover:text-foreground"
@@ -866,7 +866,7 @@ export default function RoutePlanner({
                       onChange={(e) => {
                         if (e.target.value) onChangeDepartDate?.(e.target.value);
                       }}
-                      className="h-10 w-full rounded-xl border-border/80 bg-card px-3 text-xs font-bold tabular-nums text-foreground shadow-none md:h-9"
+                      className="h-11 w-full rounded-xl border-border/80 bg-card px-3 text-base font-bold tabular-nums text-foreground shadow-none md:h-9 md:text-sm"
                     />
                   )}
                 </div>
@@ -874,7 +874,7 @@ export default function RoutePlanner({
                 {/* Bagian 2: Jam berangkat */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2 px-0.5">
-                    <span className="text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
+                    <span className="text-xs font-bold tracking-wider text-muted-foreground uppercase">
                       Jam berangkat
                     </span>
                     <span className="text-xs font-semibold text-muted-foreground">WIB</span>
@@ -882,7 +882,7 @@ export default function RoutePlanner({
                   <div
                     role="group"
                     aria-label="Pilih mode jam berangkat"
-                    className="grid grid-cols-3 gap-1.5 rounded-xl bg-muted p-1"
+                    className="grid grid-cols-3 gap-2 rounded-xl bg-muted p-1"
                   >
                     <button
                       type="button"
@@ -893,7 +893,7 @@ export default function RoutePlanner({
                         setShowDateInput(false);
                         onChangeDepartTime?.("");
                       }}
-                      className={`min-h-10 rounded-lg px-2 text-xs font-bold transition-all md:h-9 md:min-h-0 ${
+                      className={`min-h-11 rounded-lg px-2 text-xs font-bold transition-all md:h-9 md:min-h-0 ${
                         !isToday
                           ? "cursor-not-allowed text-muted-foreground opacity-50"
                           : isLiveNow
@@ -907,7 +907,7 @@ export default function RoutePlanner({
                       type="button"
                       aria-pressed={isAnytime}
                       onClick={() => onChangeDepartTime?.("any")}
-                      className={`min-h-10 cursor-pointer rounded-lg px-2 text-xs font-bold transition-all md:h-9 md:min-h-0 ${
+                      className={`min-h-11 cursor-pointer rounded-lg px-2 text-xs font-bold transition-all md:h-9 md:min-h-0 ${
                         isAnytime
                           ? "bg-card text-foreground shadow-2xs"
                           : "text-muted-foreground hover:text-foreground"
@@ -931,7 +931,7 @@ export default function RoutePlanner({
                           }
                         }, 0);
                       }}
-                      className={`min-h-10 cursor-pointer rounded-lg px-2 text-xs font-bold transition-all md:h-9 md:min-h-0 ${
+                      className={`min-h-11 cursor-pointer rounded-lg px-2 text-xs font-bold transition-all md:h-9 md:min-h-0 ${
                         isSpecificTime
                           ? "bg-card text-foreground shadow-2xs"
                           : "text-muted-foreground hover:text-foreground"
@@ -949,7 +949,7 @@ export default function RoutePlanner({
                       aria-label="Jam berangkat"
                       value={departTime}
                       onChange={(e) => onChangeDepartTime?.(e.target.value)}
-                      className="h-10 w-full rounded-xl border-border/80 bg-card px-3 text-xs font-bold tabular-nums text-foreground shadow-none md:h-9"
+                      className="h-11 w-full rounded-xl border-border/80 bg-card px-3 text-base font-bold tabular-nums text-foreground shadow-none md:h-9 md:text-sm"
                     />
                   )}
                 </div>
@@ -963,7 +963,7 @@ export default function RoutePlanner({
             variant="secondary"
             disabled={locatingOrigin}
             onClick={onLocateOrigin}
-            className="h-10 w-full cursor-pointer rounded-2xl text-xs font-bold text-secondary-foreground"
+            className="h-11 w-full cursor-pointer rounded-2xl text-xs font-bold text-secondary-foreground md:h-10"
           >
             <Crosshair
               className={`size-3.5 text-primary ${locatingOrigin ? "animate-spin" : ""}`}
@@ -986,12 +986,12 @@ export default function RoutePlanner({
               </CardContent>
             </Card>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-4">
               {/* Opsi Rute Ringkas (Progressive Disclosure: Jeda Transit & Rute Memutar) */}
               {hasRoutePrefs && (
                 <Card
                   size="sm"
-                  className="gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card py-0 shadow-xs ring-0"
+                  className="gap-0 overflow-hidden rounded-2xl border border-border/80 bg-card py-0 shadow-xs ring-0"
                 >
                   <button
                     type="button"
@@ -1053,9 +1053,9 @@ export default function RoutePlanner({
                             <div
                               role="group"
                               aria-label="Pilih stasiun untuk atur jeda transit"
-                              className="flex flex-wrap items-center gap-1.5"
+                              className="flex flex-wrap items-center gap-2"
                             >
-                              <span className="text-[11px] font-semibold text-muted-foreground">
+                              <span className="text-xs font-semibold text-muted-foreground">
                                 Stasiun:
                               </span>
                               {transferStations.map((st) => {
@@ -1067,7 +1067,7 @@ export default function RoutePlanner({
                                     type="button"
                                     aria-pressed={picked}
                                     onClick={() => setSelectedBufferStationId(st.id)}
-                                    className={`inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full border px-2.5 text-xs font-bold transition-colors ${
+                                    className={`inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-full border px-3 text-xs font-bold transition-colors md:min-h-8 ${
                                       picked
                                         ? "border-primary bg-primary text-primary-foreground shadow-2xs"
                                         : "border-border/80 bg-muted/40 text-foreground hover:bg-muted"
@@ -1076,7 +1076,7 @@ export default function RoutePlanner({
                                     <span>{st.name}</span>
                                     {stMin > 3 && (
                                       <span
-                                        className={`text-[11px] font-semibold tabular-nums ${
+                                        className={`text-xs font-semibold tabular-nums ${
                                           picked ? "opacity-90" : "text-primary"
                                         }`}
                                       >
@@ -1093,7 +1093,7 @@ export default function RoutePlanner({
                             <div
                               role="group"
                               aria-label={`Pilih minimal jeda tunggu di ${activeBufferStation.name}`}
-                              className="grid grid-cols-5 gap-1 rounded-xl bg-muted p-1"
+                              className="grid grid-cols-3 gap-2 rounded-xl bg-muted p-1.5 sm:grid-cols-5"
                             >
                               {TRANSFER_BUFFERS.map((b) => {
                                 const active = activeStationBufferMin === b.min;
@@ -1105,7 +1105,7 @@ export default function RoutePlanner({
                                     onClick={() =>
                                       onChangeTransferBuffer?.(activeBufferStation.id, b.min)
                                     }
-                                    className={`min-h-9 cursor-pointer rounded-lg px-1 text-[11px] font-bold transition-all md:h-8 md:min-h-0 ${
+                                    className={`min-h-11 cursor-pointer rounded-lg px-2 text-xs font-bold transition-all md:h-9 md:min-h-0 ${
                                       active
                                         ? "bg-card text-foreground shadow-2xs"
                                         : "text-muted-foreground hover:text-foreground"
@@ -1128,14 +1128,14 @@ export default function RoutePlanner({
                               <Repeat className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
                               <span className="truncate">Rute memutar</span>
                             </span>
-                            <span className="min-w-0 truncate text-[11px] font-medium text-muted-foreground">
+                            <span className="min-w-0 truncate text-xs font-medium text-muted-foreground">
                               {useLoopRoute ? loopRouteOption.viaLabel : directRouteOption.viaLabel}
                             </span>
                           </div>
                           <div
                             role="radiogroup"
                             aria-label="Pilih rute memutar atau tidak"
-                            className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1"
+                            className="grid grid-cols-2 gap-2 rounded-xl bg-muted p-1.5"
                           >
                             {[
                               { val: false, label: "Tidak memutar", opt: directRouteOption },
@@ -1149,7 +1149,7 @@ export default function RoutePlanner({
                                   role="radio"
                                   aria-checked={active}
                                   onClick={() => onChangeUseLoopRoute?.(val)}
-                                  className={`flex min-h-10 cursor-pointer flex-col items-center justify-center rounded-lg px-2 py-1 text-center transition-all md:min-h-9 ${
+                                  className={`flex min-h-11 cursor-pointer flex-col items-center justify-center rounded-lg px-2 py-1.5 text-center transition-all md:min-h-9 ${
                                     active
                                       ? "bg-card text-foreground shadow-2xs"
                                       : "text-muted-foreground hover:text-foreground"
@@ -1309,7 +1309,7 @@ export default function RoutePlanner({
               {/* Kartu Tiket / Boarding Pass Rute Terpilih */}
               <Card
                 size="sm"
-                className="gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card py-0 shadow-sm ring-0"
+                className="gap-0 overflow-hidden rounded-2xl border border-border/80 bg-card py-0 shadow-sm ring-0"
               >
                 <div className="bg-primary px-4 pt-4 pb-4 text-primary-foreground dark:bg-accent dark:text-accent-foreground">
                   <div className="flex items-start justify-between gap-2">
@@ -1353,7 +1353,7 @@ export default function RoutePlanner({
                       variant="secondary"
                       size="sm"
                       onClick={onFocusRoute}
-                      className="h-9 shrink-0 cursor-pointer rounded-full bg-primary-foreground/15 px-3 text-xs font-bold text-primary-foreground hover:bg-primary-foreground/25 dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/90"
+                      className="h-11 shrink-0 cursor-pointer rounded-full bg-primary-foreground/15 px-3.5 text-xs font-bold text-primary-foreground hover:bg-primary-foreground/25 dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/90 md:h-9"
                     >
                       <Navigation className="size-3.5" aria-hidden="true" />
                       Fokus
@@ -1586,7 +1586,7 @@ export default function RoutePlanner({
                               type="button"
                               aria-expanded={showGateSim}
                               onClick={() => setShowGateSim((v) => !v)}
-                              className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full bg-card px-3 py-1.5 text-[11px] font-bold text-primary shadow-2xs ring-1 ring-border/75 transition-colors hover:bg-muted"
+                              className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full bg-card px-3.5 py-1.5 text-xs font-bold text-primary shadow-2xs ring-1 ring-border/75 transition-colors hover:bg-muted md:min-h-9"
                             >
                               {showGateSim ? (
                                 <ChevronUp className="size-3.5" aria-hidden="true" />

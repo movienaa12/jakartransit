@@ -76,10 +76,10 @@ export function FareInfoCard({ fareInfo, className = "" }) {
   return (
     <Card
       size="sm"
-      className={`gap-0 rounded-3xl border border-border/80 bg-card py-0 shadow-xs ring-0 ${className}`}
+      className={`gap-0 rounded-2xl border border-border/80 bg-card py-0 shadow-xs ring-0 ${className}`}
     >
-      <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pt-4 pb-2.5">
-        <CardTitle className="inline-flex items-center gap-2 text-[13.5px] font-bold text-foreground">
+      <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pt-4 pb-3">
+        <CardTitle className="inline-flex items-center gap-2 text-sm font-bold text-foreground">
           <span className="flex size-7 items-center justify-center rounded-full bg-accent text-accent-foreground">
             <Ticket className="size-3.5" aria-hidden="true" />
           </span>
@@ -88,14 +88,14 @@ export function FareInfoCard({ fareInfo, className = "" }) {
         <div
           role="tablist"
           aria-label="Mode tarif sekali jalan atau pulang-pergi"
-          className="inline-flex gap-1 rounded-xl bg-muted p-1"
+          className="inline-flex gap-2 rounded-xl bg-muted p-1"
         >
           <button
             type="button"
             role="tab"
             aria-selected={!isRoundTrip}
             onClick={() => setIsRoundTrip(false)}
-            className={`min-h-10 cursor-pointer rounded-lg px-3 text-xs font-bold transition-colors md:h-9 md:min-h-0 ${
+            className={`min-h-11 cursor-pointer rounded-lg px-3 text-xs font-bold transition-colors md:h-9 md:min-h-0 ${
               !isRoundTrip
                 ? "bg-card text-foreground shadow-2xs"
                 : "text-muted-foreground hover:text-foreground"
@@ -108,7 +108,7 @@ export function FareInfoCard({ fareInfo, className = "" }) {
             role="tab"
             aria-selected={isRoundTrip}
             onClick={() => setIsRoundTrip(true)}
-            className={`min-h-10 cursor-pointer rounded-lg px-3 text-xs font-bold transition-colors md:h-9 md:min-h-0 ${
+            className={`min-h-11 cursor-pointer rounded-lg px-3 text-xs font-bold transition-colors md:h-9 md:min-h-0 ${
               isRoundTrip
                 ? "bg-card text-foreground shadow-2xs"
                 : "text-muted-foreground hover:text-foreground"
@@ -498,9 +498,9 @@ export function LineDetailPanel({
   const fareInfo = getLineFareInfo(line, line.mode);
 
   return (
-    <div className="space-y-3.5">
+    <div className="space-y-4">
       {/* Kartu Hero Detail Jalur */}
-      <Card size="sm" className="gap-3 rounded-3xl border border-border/80 bg-card py-4 shadow-xs ring-0">
+      <Card size="sm" className="gap-3 rounded-2xl border border-border/80 bg-card py-4 shadow-xs ring-0">
         <CardContent className="space-y-3.5 px-4">
           <div className="flex items-start gap-2.5">
             <Button
@@ -509,7 +509,7 @@ export function LineDetailPanel({
               size="icon"
               aria-label="Kembali ke daftar jalur"
               onClick={onClose}
-              className="size-10 shrink-0 cursor-pointer rounded-full md:size-9"
+              className="size-11 shrink-0 cursor-pointer rounded-full md:size-9"
             >
               <ArrowLeft className="size-4" aria-hidden="true" />
             </Button>
@@ -684,7 +684,7 @@ export function LineDetailPanel({
                           <button
                             type="button"
                             onClick={() => setShowAllDirs((v) => !v)}
-                            className="flex w-full cursor-pointer items-center justify-center gap-1.5 bg-card/70 px-3 py-2 text-[11.5px] font-bold text-primary transition-colors hover:bg-muted/70"
+                            className="flex min-h-11 w-full cursor-pointer items-center justify-center gap-1.5 bg-card/70 px-3 py-2 text-xs font-bold text-primary transition-colors hover:bg-muted/70 md:min-h-9"
                           >
                             {showAllDirs ? (
                               <>
@@ -1042,9 +1042,9 @@ export function StationDetailPanel({
   const hiddenCodeCount = stationCodes.length - visibleCodes.length;
 
   return (
-    <div className="space-y-3.5">
+    <div className="space-y-4">
       {/* Kartu Hero Stasiun dengan Cincin Kode Stasiun Resmi (bergaya KAI Commuter / MRT / LRT) */}
-      <Card size="sm" className="gap-3 rounded-3xl border border-border/80 bg-card py-4 shadow-xs ring-0">
+      <Card size="sm" className="gap-3 rounded-2xl border border-border/80 bg-card py-4 shadow-xs ring-0">
         <CardContent className="space-y-3.5 px-4">
           <div className="flex items-start gap-2.5">
             <Button
@@ -1053,7 +1053,7 @@ export function StationDetailPanel({
               size="icon"
               aria-label="Kembali ke daftar"
               onClick={onClose}
-              className="size-10 shrink-0 cursor-pointer rounded-full md:size-9"
+              className="size-11 shrink-0 cursor-pointer rounded-full md:size-9"
             >
               <ArrowLeft className="size-4" aria-hidden="true" />
             </Button>
@@ -1244,7 +1244,7 @@ export function StationDetailPanel({
             <div
               role="tablist"
               aria-label="Tampilan jadwal stasiun"
-              className="grid grid-cols-2 gap-1.5 rounded-2xl bg-muted p-1"
+              className="grid grid-cols-2 gap-2 rounded-2xl bg-muted p-1.5"
             >
               <button
                 type="button"
@@ -1255,7 +1255,7 @@ export function StationDetailPanel({
                   setExpandedRowKey(null);
                   onPreviewTrip?.(null);
                 }}
-                className={`min-h-10 cursor-pointer rounded-xl text-xs font-bold transition-all md:h-9 md:min-h-0 ${
+                className={`min-h-11 cursor-pointer rounded-xl text-xs font-bold transition-all md:h-9 md:min-h-0 ${
                   boardTab === "upcoming"
                     ? "bg-card text-foreground shadow-2xs"
                     : "text-muted-foreground hover:text-foreground"
@@ -1272,7 +1272,7 @@ export function StationDetailPanel({
                   setExpandedRowKey(null);
                   onPreviewTrip?.(null);
                 }}
-                className={`min-h-10 cursor-pointer rounded-xl text-xs font-bold transition-all md:h-9 md:min-h-0 ${
+                className={`min-h-11 cursor-pointer rounded-xl text-xs font-bold transition-all md:h-9 md:min-h-0 ${
                   boardTab === "all"
                     ? "bg-card text-foreground shadow-2xs"
                     : "text-muted-foreground hover:text-foreground"
@@ -1302,7 +1302,7 @@ export function StationDetailPanel({
                       variant="secondary"
                       size="sm"
                       onClick={() => setBoardTab("all")}
-                      className="h-9 cursor-pointer rounded-full px-4 text-xs font-bold"
+                      className="h-11 cursor-pointer rounded-full px-4 text-xs font-bold md:h-9"
                     >
                       Lihat semua jadwal hari ini
                     </Button>
@@ -1517,11 +1517,11 @@ export function StationDetailPanel({
                 STATION_PERIODS.find((p) => p.id === allPeriod) || STATION_PERIODS[0];
 
               return (
-                <div className="space-y-3">
+                <div className="space-y-4">
                   <div
                     role="tablist"
                     aria-label="Filter periode waktu keberangkatan"
-                    className="grid grid-cols-5 gap-1 rounded-2xl bg-muted p-1"
+                    className="ptj-no-scrollbar flex items-center gap-2 overflow-x-auto rounded-2xl bg-muted p-1.5"
                   >
                     {STATION_PERIODS.map((p) => {
                       const count = periodCounts[p.id] || 0;
@@ -1539,7 +1539,7 @@ export function StationDetailPanel({
                             setExpandedRowKey(null);
                             onPreviewTrip?.(null);
                           }}
-                          className={`min-h-9 rounded-xl px-1 text-[11px] font-bold transition-all md:h-8 md:min-h-0 ${
+                          className={`min-h-11 min-w-0 flex-1 shrink-0 rounded-xl px-2.5 text-xs font-bold transition-all md:h-9 md:min-h-0 ${
                             disabled
                               ? "cursor-not-allowed text-muted-foreground opacity-50"
                               : active
@@ -1645,7 +1645,7 @@ export function StationDetailPanel({
                                         onPreviewTrip?.(nextTrip?.route || null);
                                       }
                                     }}
-                                    className={`flex min-h-10 w-full cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl border px-2 py-1.5 text-xs font-bold tabular-nums transition-colors ${
+                                    className={`flex min-h-11 w-full cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl border px-2 py-1.5 text-xs font-bold tabular-nums transition-colors ${
                                       isPicked
                                         ? "border-primary bg-primary text-primary-foreground shadow-2xs"
                                         : isNextUp
@@ -1788,7 +1788,7 @@ export function StationDetailPanel({
       )}
 
       {/* Catatan sumber jadwal */}
-      <div className="space-y-1 px-1 text-[11px] leading-relaxed text-muted-foreground">
+      <div className="space-y-1 px-1 text-xs leading-relaxed text-muted-foreground">
         <p className="font-medium text-muted-foreground">
           {board.dateLabel} · Diperbarui tiap 30 dtk
         </p>

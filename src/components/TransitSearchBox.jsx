@@ -27,6 +27,7 @@ export default function TransitSearchBox({
   const [open, setOpen] = useState(false);
   const [activeIdx, setActiveIdx] = useState(0);
   const wrapRef = useRef(null);
+  const listboxId = id ? `${id}-listbox` : undefined;
 
   useEffect(() => {
     if (valueLabel !== undefined) setQuery(valueLabel);
@@ -59,7 +60,7 @@ export default function TransitSearchBox({
           htmlFor={id}
           className={
             visibleLabel
-              ? "mb-0.5 block text-[10.5px] font-bold tracking-wide text-muted-foreground uppercase"
+              ? "mb-1 block text-xs font-bold tracking-wide text-muted-foreground uppercase"
               : "sr-only"
           }
         >
@@ -79,16 +80,23 @@ export default function TransitSearchBox({
           ref={inputRef}
           id={id}
           type="text"
+          role="combobox"
           value={query}
           placeholder={placeholder}
           autoComplete="off"
           spellCheck={false}
           aria-label={label}
           aria-expanded={open && Boolean(query.trim())}
+          aria-controls={open && Boolean(query.trim()) ? listboxId : undefined}
+          aria-activedescendant={
+            open && Boolean(query.trim()) && results.length > 0 && listboxId
+              ? `${listboxId}-option-${activeIdx}`
+              : undefined
+          }
           aria-autocomplete="list"
-          className={`h-11 w-full rounded-xl border-border/70 text-sm font-medium shadow-none md:h-10 ${
+          className={`h-11 w-full rounded-xl border-border/70 text-base font-medium shadow-none md:h-10 md:text-sm ${
             leadingIcon ? "pl-9" : ""
-          } ${rightAction ? "pr-16" : "pr-10"} ${inputClassName}`}
+          } ${rightAction ? "pr-20" : "pr-12"} ${inputClassName}`}
           onFocus={() => {
             if (query.trim()) setOpen(true);
           }}
@@ -121,14 +129,14 @@ export default function TransitSearchBox({
             }
           }}
         />
-        <div className="absolute right-1.5 flex items-center gap-0.5">
+        <div className="absolute right-1 flex items-center gap-1">
           {query ? (
             <Button
               type="button"
               variant="ghost"
               size="icon-sm"
               aria-label={`Hapus ${label}`}
-              className="size-8 cursor-pointer rounded-full text-muted-foreground hover:text-foreground"
+              className="size-10 cursor-pointer rounded-full text-muted-foreground hover:text-foreground md:size-8"
               onClick={() => {
                 setQuery("");
                 setOpen(false);
@@ -136,11 +144,11 @@ export default function TransitSearchBox({
                 inputRef?.current?.focus();
               }}
             >
-              <X className="size-3.5" aria-hidden="true" />
+              <X className="size-4 md:size-3.5" aria-hidden="true" />
             </Button>
           ) : (
             shortcutHint && (
-              <kbd className="pointer-events-none mr-1 hidden rounded-md border border-border bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground md:inline-block">
+              <kbd className="pointer-events-none mr-1 hidden rounded-md border border-border bg-muted px-1.5 py-0.5 text-xs font-semibold text-muted-foreground md:inline-block">
                 {shortcutHint}
               </kbd>
             )
@@ -151,6 +159,7 @@ export default function TransitSearchBox({
 
       {open && query.trim() && (
         <ul
+          id={listboxId}
           role="listbox"
           aria-label={`Pilihan ${label}`}
           className="absolute top-full right-0 left-0 z-50 mt-2 max-h-64 overflow-y-auto overflow-x-hidden rounded-2xl border border-border bg-popover p-1.5 text-popover-foreground shadow-xl"
@@ -164,7 +173,12 @@ export default function TransitSearchBox({
             results.map((item, idx) => {
               const isInactive = item.type === "station" && item.operational === false;
               return (
-                <li key={`${item.type}-${item.id}`} role="option" aria-selected={idx === activeIdx}>
+                <li
+                  key={`${item.type}-${item.id}`}
+                  id={listboxId ? `${listboxId}-option-${idx}` : undefined}
+                  role="option"
+                  aria-selected={idx === activeIdx}
+                >
                   <button
                     type="button"
                     className={`flex min-h-11 w-full cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs transition-colors ${
@@ -188,13 +202,13 @@ export default function TransitSearchBox({
                     )}
                     <span className="min-w-0 flex-1">
                       <span
-                        className={`block line-clamp-2 text-[12.5px] leading-snug font-bold break-words ${
+                        className={`block line-clamp-2 text-sm leading-snug font-bold break-words ${
                           isInactive ? "text-muted-foreground" : "text-foreground"
                         }`}
                       >
                         {item.name}
                       </span>
-                      <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                      <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                         {item.type === "station" && item.codes?.length > 0 && (
                           <StationExtraCodePills
                             codes={item.codes}

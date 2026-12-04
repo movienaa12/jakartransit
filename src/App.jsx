@@ -143,7 +143,7 @@ function ModeFilterPills({ mode, onChange, elevated = false }) {
             variant={active ? "default" : "outline"}
             aria-pressed={active}
             onClick={() => onChange(p.id)}
-            className={`h-9 shrink-0 cursor-pointer rounded-full pr-3.5 pl-1.5 text-xs font-bold transition-colors active:scale-95 ${
+            className={`h-11 shrink-0 cursor-pointer rounded-full pr-3.5 pl-1.5 text-xs font-bold transition-colors active:scale-95 md:h-9 ${
               active
                 ? "border-primary bg-primary text-primary-foreground shadow-sm hover:bg-primary/90"
                 : elevated
@@ -812,23 +812,37 @@ export default function App() {
                 <ModeIcon mode="all" className="size-4" />
               </span>
               <div className="min-w-0">
-                <p className="truncate text-[15px] font-extrabold tracking-tight text-foreground">
+                <h1 className="truncate text-base font-extrabold tracking-tight text-foreground">
                   {mobileSheetHeading}
-                </p>
-                <p className="truncate text-[11px] font-medium text-muted-foreground">
+                </h1>
+                <p className="truncate text-xs font-medium text-muted-foreground">
                   Transit Jakarta · Menurut jadwal
                 </p>
               </div>
             </div>
 
-            <div className="flex shrink-0 items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                size="icon"
+                aria-label="Ganti tema terang/gelap"
+                onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+                className="size-11 cursor-pointer rounded-full"
+              >
+                {theme === "dark" ? (
+                  <Sun className="size-4" aria-hidden="true" />
+                ) : (
+                  <Moon className="size-4" aria-hidden="true" />
+                )}
+              </Button>
               <Button
                 type="button"
                 variant="secondary"
                 size="icon"
                 aria-label="Tentang Transit Jakarta"
                 onClick={() => setAboutOpen(true)}
-                className="size-9 cursor-pointer rounded-full"
+                className="size-11 cursor-pointer rounded-full"
               >
                 <Info className="size-4" aria-hidden="true" />
               </Button>
@@ -838,7 +852,7 @@ export default function App() {
                 size="icon"
                 aria-label="Lihat peta penuh"
                 onClick={() => setSheetOpen(false)}
-                className="size-9 cursor-pointer rounded-full"
+                className="size-11 cursor-pointer rounded-full"
               >
                 <ChevronDown className="size-4" aria-hidden="true" />
               </Button>
@@ -853,23 +867,23 @@ export default function App() {
               </span>
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <h1 className="truncate text-[17px] font-extrabold tracking-tight text-foreground">
+                  <h1 className="truncate text-lg font-extrabold tracking-tight text-foreground">
                     Transit Jakarta
                   </h1>
                   <Badge
                     variant="secondary"
-                    className="h-5 shrink-0 px-2 text-[10px] font-semibold text-muted-foreground"
+                    className="h-5 shrink-0 px-2 text-xs font-semibold text-muted-foreground"
                   >
                     Jadwal
                   </Badge>
                 </div>
-                <p className="truncate text-[11px] font-medium text-muted-foreground">
+                <p className="truncate text-xs font-medium text-muted-foreground">
                   MRT · Commuter · LRT · Kalayang · BSD Link
                 </p>
               </div>
             </div>
 
-            <div className="flex shrink-0 items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-2">
               <Button
                 type="button"
                 variant="ghost"
@@ -937,7 +951,7 @@ export default function App() {
           {/* Area konten scroll utama */}
           <div
             ref={scrollAreaRef}
-            className="ptj-scroll min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 pt-3.5 pb-[calc(5.75rem+env(safe-area-inset-bottom))] md:pb-5"
+            className="ptj-scroll min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 pt-4 pb-[calc(5.75rem+env(safe-area-inset-bottom))] md:pb-5"
           >
             {selectedStation ? (
               <StationDetailPanel
@@ -980,7 +994,7 @@ export default function App() {
             ) : (
               <>
                 {/* ── TAB RUTE ── */}
-                <TabsContent value="rute" className="mt-0 space-y-3.5">
+                <TabsContent value="rute" className="mt-0 space-y-4">
                   <RoutePlanner
                     stations={data?.stations || []}
                     stationById={stationById}
@@ -1055,7 +1069,7 @@ export default function App() {
                 </TabsContent>
 
                 {/* ── TAB JALUR ── */}
-                <TabsContent value="jalur" className="mt-0 space-y-3.5">
+                <TabsContent value="jalur" className="mt-0 space-y-4">
                   <div className="relative flex items-center">
                     <Search
                       aria-hidden="true"
@@ -1068,7 +1082,7 @@ export default function App() {
                       onChange={(e) => setLineQuery(e.target.value)}
                       placeholder="Cari jalur kereta…"
                       aria-label="Cari jalur kereta"
-                      className="h-11 rounded-2xl border-border/80 bg-card pr-10 pl-10 text-sm font-medium shadow-2xs focus-visible:border-primary/50 md:h-10"
+                      className="h-11 rounded-2xl border-border/80 bg-card pr-12 pl-10 text-base font-medium shadow-2xs focus-visible:border-primary/50 md:h-10 md:text-sm"
                     />
                     {lineQuery && (
                       <Button
@@ -1077,24 +1091,24 @@ export default function App() {
                         size="icon-sm"
                         aria-label="Hapus pencarian jalur"
                         onClick={() => setLineQuery("")}
-                        className="absolute right-1.5 size-8 cursor-pointer rounded-full"
+                        className="absolute right-1 size-10 cursor-pointer rounded-full md:size-8"
                       >
-                        <X className="size-3.5" aria-hidden="true" />
+                        <X className="size-4 md:size-3.5" aria-hidden="true" />
                       </Button>
                     )}
                   </div>
 
                   <ModeFilterPills mode={mode} onChange={handleModeChange} />
 
-                  <nav aria-label="Daftar jalur transportasi" className="space-y-3.5">
+                  <nav aria-label="Daftar jalur transportasi" className="space-y-4">
                     {!data ? (
-                      <div className="space-y-2.5">
+                      <div className="space-y-3">
                         <Skeleton className="h-5 w-28" />
-                        <Skeleton className="h-16 w-full rounded-3xl" />
-                        <Skeleton className="h-16 w-full rounded-3xl" />
+                        <Skeleton className="h-16 w-full rounded-2xl" />
+                        <Skeleton className="h-16 w-full rounded-2xl" />
                       </div>
                     ) : groupedLines.length === 0 ? (
-                      <Card size="sm" className="rounded-3xl border border-border/80 bg-card py-6 text-center shadow-2xs ring-0">
+                      <Card size="sm" className="rounded-2xl border border-border/80 bg-card py-6 text-center shadow-2xs ring-0">
                         <CardContent className="px-4 text-xs text-muted-foreground">
                           Tidak ada jalur yang cocok dengan “
                           <span className="font-bold text-foreground">{lineQuery}</span>”.
@@ -1105,7 +1119,7 @@ export default function App() {
                         <Card
                           key={m}
                           size="sm"
-                          className="gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card py-0 shadow-2xs ring-0"
+                          className="gap-0 overflow-hidden rounded-2xl border border-border/80 bg-card py-0 shadow-2xs ring-0"
                         >
                           <CardHeader className="flex flex-row items-center justify-between gap-2 bg-muted/40 px-4 py-3">
                             <CardTitle className="flex items-center gap-2 text-[13.5px] font-extrabold text-foreground">
@@ -1185,7 +1199,7 @@ export default function App() {
                 </TabsContent>
 
                 {/* ── TAB STASIUN & HALTE ── */}
-                <TabsContent value="stasiun" className="mt-0 space-y-3.5">
+                <TabsContent value="stasiun" className="mt-0 space-y-4">
                   <div className="relative flex items-center">
                     <Search
                       aria-hidden="true"
@@ -1198,9 +1212,9 @@ export default function App() {
                       onChange={(e) => setStationQuery(e.target.value)}
                       placeholder="Cari stasiun atau kode (mis. C26)…"
                       aria-label="Cari stasiun atau kode stasiun"
-                      className="h-11 rounded-2xl border-border/80 bg-card pr-12 pl-10 text-sm font-medium shadow-2xs focus-visible:border-primary/50 md:h-10"
+                      className="h-11 rounded-2xl border-border/80 bg-card pr-12 pl-10 text-base font-medium shadow-2xs focus-visible:border-primary/50 md:h-10 md:text-sm"
                     />
-                    <div className="absolute right-1.5 flex items-center">
+                    <div className="absolute right-1 flex items-center">
                       {stationQuery ? (
                         <Button
                           type="button"
@@ -1208,12 +1222,12 @@ export default function App() {
                           size="icon-sm"
                           aria-label="Hapus pencarian stasiun"
                           onClick={() => setStationQuery("")}
-                          className="size-8 cursor-pointer rounded-full"
+                          className="size-10 cursor-pointer rounded-full md:size-8"
                         >
-                          <X className="size-3.5" aria-hidden="true" />
+                          <X className="size-4 md:size-3.5" aria-hidden="true" />
                         </Button>
                       ) : (
-                        <kbd className="pointer-events-none mr-1.5 hidden rounded-md border border-border bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground md:inline-block">
+                        <kbd className="pointer-events-none mr-1.5 hidden rounded-md border border-border bg-muted px-1.5 py-0.5 text-xs font-semibold text-muted-foreground md:inline-block">
                           /
                         </kbd>
                       )}
@@ -1225,13 +1239,13 @@ export default function App() {
                   {mode === "bsd" && <BsdLinkNotice compact />}
 
                   {!data ? (
-                    <div className="space-y-2.5">
-                      <Skeleton className="h-16 w-full rounded-3xl" />
-                      <Skeleton className="h-16 w-full rounded-3xl" />
-                      <Skeleton className="h-16 w-full rounded-3xl" />
+                    <div className="space-y-3">
+                      <Skeleton className="h-16 w-full rounded-2xl" />
+                      <Skeleton className="h-16 w-full rounded-2xl" />
+                      <Skeleton className="h-16 w-full rounded-2xl" />
                     </div>
                   ) : visibleStations.length === 0 ? (
-                    <Card size="sm" className="rounded-3xl border border-border/80 bg-card py-6 text-center shadow-2xs ring-0">
+                    <Card size="sm" className="rounded-2xl border border-border/80 bg-card py-6 text-center shadow-2xs ring-0">
                       <CardContent className="px-4 text-xs text-muted-foreground">
                         Tidak ada stasiun yang cocok dengan “
                         <span className="font-bold text-foreground">{stationQuery}</span>”.
@@ -1240,7 +1254,7 @@ export default function App() {
                   ) : (
                     <Card
                       size="sm"
-                      className="gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card py-0 shadow-2xs ring-0"
+                      className="gap-0 overflow-hidden rounded-2xl border border-border/80 bg-card py-0 shadow-2xs ring-0"
                     >
                       <CardHeader className="flex flex-row items-center justify-between gap-2 bg-muted/40 px-4 py-3">
                         <CardTitle className="text-[13.5px] font-extrabold text-foreground">
@@ -1700,12 +1714,16 @@ export default function App() {
           </div>
         </div>
 
-        {/* Toast status */}
+        {/* Toast status — di mobile tampil di atas agar tidak menabrak kontrol peta kanan bawah */}
         {toast && (
           <div
             role="status"
             aria-live="polite"
-            className="pointer-events-none fixed bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-1/2 z-50 max-w-[calc(100%-2rem)] -translate-x-1/2 break-words rounded-full bg-foreground px-4 py-2 text-center text-xs font-bold text-background shadow-lg md:absolute md:bottom-6"
+            className={`pointer-events-none fixed left-1/2 z-50 max-w-[calc(100%-2rem)] -translate-x-1/2 break-words rounded-full bg-foreground px-4 py-2 text-center text-xs font-bold text-background shadow-lg md:absolute md:top-auto md:bottom-6 ${
+              sheetOpen
+                ? "top-[max(1rem,env(safe-area-inset-top))]"
+                : "top-[calc(env(safe-area-inset-top)+8rem)]"
+            }`}
           >
             {toast}
           </div>
@@ -1733,7 +1751,7 @@ export default function App() {
         aria-label="Navigasi utama mobile"
         className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 md:hidden"
       >
-        <div className="mx-auto grid max-w-md grid-cols-4 gap-1 rounded-full border border-border/80 bg-card/95 p-1.5 shadow-xl backdrop-blur-md">
+        <div className="mx-auto grid max-w-md grid-cols-4 gap-2 rounded-full border border-border/80 bg-card/95 p-1.5 shadow-xl backdrop-blur-md">
           {[
             { id: "peta", label: "Peta", icon: <MapIcon className="size-4" aria-hidden="true" />, badge: false },
             { id: "rute", label: "Rute", icon: <RouteIcon className="size-4" aria-hidden="true" />, badge: hasActiveRoute },
@@ -1747,7 +1765,7 @@ export default function App() {
                 type="button"
                 aria-current={active ? "page" : undefined}
                 onClick={() => handleMobileNavClick(id)}
-                className={`relative flex min-h-11 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-full px-2 py-1.5 text-[11px] font-bold transition-all duration-200 active:scale-95 ${
+                className={`relative flex min-h-11 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-full px-2 py-1.5 text-xs font-bold transition-all duration-200 active:scale-95 ${
                   active
                     ? "bg-primary text-primary-foreground shadow-sm"
                     : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
