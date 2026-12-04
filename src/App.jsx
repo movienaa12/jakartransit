@@ -477,7 +477,7 @@ export default function App() {
         setMode("all");
         mapApiRef.current?.setMode("all");
       }
-      mapApiRef.current?.focusStation(id, { openPopup: !opts.fromMap });
+      mapApiRef.current?.focusStation(id, { openPopup: false });
       setHash(`stasiun=${encodeURIComponent(id)}`);
       setSheetOpen(true);
       scrollAreaRef.current?.scrollTo({ top: 0 });
@@ -1354,7 +1354,7 @@ export default function App() {
                                   {codes.length > 0 && (
                                     <StationExtraCodePills
                                       codes={codes}
-                                      maxVisible={2}
+                                      maxVisible={4}
                                       className="shrink-0"
                                     />
                                   )}

@@ -338,7 +338,7 @@ export function TransitLineRings({
   className = "",
 }) {
   if (!codes || codes.length === 0) return null;
-  const shown = codes.slice(0, maxVisible);
+  const shown = codes.length <= maxVisible + 1 ? codes : codes.slice(0, maxVisible);
   const rest = codes.length - shown.length;
 
   return (
@@ -1099,18 +1099,17 @@ export function StationDetailPanel({
             </div>
           </div>
 
-          {/* Deretan Cincin Kode Stasiun Resmi (mis. C26 · LW01 · LJ01), tertata lega & bisa diketuk */}
+          {/* Daftar Cincin Kode Stasiun Resmi — konsisten untuk 1 maupun banyak jalur */}
           {stationCodes.length > 0 && (
             <div
               role="group"
               aria-label="Kode penomoran stasiun"
-              className="flex flex-wrap items-center gap-2 rounded-2xl bg-muted/45 px-3 py-2.5"
+              className="space-y-1.5 rounded-2xl bg-muted/45 p-2"
             >
               {visibleCodes.map((c) => {
                 const targetLine = lineById[c.lineId];
-                const label = targetLine
-                  ? `${c.code} — ${getLineDisplayName(targetLine)}`
-                  : c.code;
+                const lineName = targetLine ? getLineDisplayName(targetLine) : c.visual.name;
+                const label = `${c.code} — ${lineName}`;
                 return (
                   <button
                     key={c.lineId}
@@ -1118,7 +1117,7 @@ export function StationDetailPanel({
                     title={label}
                     aria-label={`Buka jalur ${label}`}
                     onClick={() => targetLine && onSelectLine(c.lineId)}
-                    className="group inline-flex cursor-pointer items-center justify-center rounded-2xl transition-transform hover:scale-105 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    className="group flex min-h-12 w-full cursor-pointer items-center gap-3 rounded-xl bg-card/85 px-2.5 py-2 text-left transition-colors hover:bg-card active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                   >
                     <ModeRingBadge
                       mode={c.mode}
@@ -1126,9 +1125,24 @@ export function StationDetailPanel({
                       lineId={c.lineId}
                       stationPrefix={c.prefix}
                       stationNumber={c.number}
-                      size="lg"
+                      size={stationCodes.length === 1 ? "md" : "sm"}
                       muted={!isOperational}
                     />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-xs font-bold text-foreground">
+                        {lineName}
+                      </span>
+                      <span className="block text-xs font-medium text-muted-foreground tabular-nums">
+                        Kode stasiun {c.code}
+                        {!isOperational ? " · Belum beroperasi" : ""}
+                      </span>
+                    </span>
+                    {targetLine && (
+                      <ChevronRight
+                        className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"
+                        aria-hidden="true"
+                      />
+                    )}
                   </button>
                 );
               })}
@@ -1139,25 +1153,11 @@ export function StationDetailPanel({
                   variant="secondary"
                   size="sm"
                   onClick={() => setShowAllCodes(true)}
-                  aria-label={`Tampilkan ${hiddenCodeCount} kode stasiun lainnya`}
-                  className="h-12 cursor-pointer rounded-full px-3 text-xs font-extrabold tabular-nums text-foreground"
+                  aria-label={`Tampilkan ${hiddenCodeCount} jalur lainnya`}
+                  className="h-11 w-full cursor-pointer rounded-xl text-xs font-bold text-primary md:h-9"
                 >
-                  +{hiddenCodeCount}
+                  Lihat {hiddenCodeCount} jalur lainnya
                 </Button>
-              )}
-
-              {stationCodes.length === 1 && (
-                <div className="min-w-0 flex-1 pl-1">
-                  <p className="truncate text-xs font-bold text-foreground">
-                    {lineById[stationCodes[0].lineId]
-                      ? getLineDisplayName(lineById[stationCodes[0].lineId])
-                      : stationCodes[0].visual.name}
-                  </p>
-                  <p className="text-[11px] font-medium text-muted-foreground tabular-nums">
-                    Kode stasiun {stationCodes[0].code}
-                    {!isOperational ? " · Belum beroperasi" : ""}
-                  </p>
-                </div>
               )}
             </div>
           )}
@@ -1324,27 +1324,31 @@ export function StationDetailPanel({
                       size="sm"
                       className="gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card py-0 shadow-xs ring-0"
                     >
-                      {/* Header grup arah */}
-                      <CardHeader className="flex flex-row items-center justify-between gap-2 bg-muted/45 px-4 py-3">
-                        <CardTitle className="min-w-0 break-words text-[13.5px] font-extrabold leading-snug text-foreground">
+                      {/* Header grup arah — 2 baris konsisten agar judul tidak terjepit badge */}
+                      <CardHeader className="flex flex-col gap-1.5 bg-muted/45 px-4 py-3">
+                        <CardTitle className="w-full break-words text-sm font-extrabold leading-snug text-foreground">
                           Arah {g.dest}
                         </CardTitle>
-                        <div className="flex max-w-[56%] shrink-0 flex-wrap items-center justify-end gap-1.5">
-                          {g.platform && (
-                            <Badge
-                              variant="secondary"
-                              className="h-5 shrink-0 whitespace-nowrap px-2 text-[11px] font-bold tabular-nums"
-                            >
-                              {g.platform}
-                            </Badge>
-                          )}
-                          <Badge
-                            variant="outline"
-                            className="h-5 max-w-full truncate whitespace-nowrap border-border bg-card px-2 text-[11px] font-semibold text-muted-foreground"
-                          >
-                            {firstVia}
-                          </Badge>
-                        </div>
+                        {(g.platform || firstVia) && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {g.platform && (
+                              <Badge
+                                variant="secondary"
+                                className="h-5 shrink-0 whitespace-nowrap px-2 text-xs font-bold tabular-nums"
+                              >
+                                {g.platform}
+                              </Badge>
+                            )}
+                            {firstVia && (
+                              <Badge
+                                variant="outline"
+                                className="h-5 max-w-full truncate whitespace-nowrap border-border bg-card px-2 text-xs font-semibold text-muted-foreground"
+                              >
+                                {firstVia}
+                              </Badge>
+                            )}
+                          </div>
+                        )}
                       </CardHeader>
 
                       <Separator />
@@ -1382,8 +1386,12 @@ export function StationDetailPanel({
                                 type="button"
                                 aria-expanded={isExpanded}
                                 onClick={toggleTrip}
-                                className={`flex w-full cursor-pointer items-center gap-3 rounded-2xl px-2 py-2.5 text-left transition-colors ${
-                                  isExpanded ? "bg-accent/45" : "hover:bg-muted/60"
+                                className={`flex w-full cursor-pointer items-center gap-3 rounded-2xl px-2.5 py-2.5 text-left transition-colors ${
+                                  isExpanded
+                                    ? "bg-accent/45"
+                                    : r.isNow
+                                    ? "bg-accent/55 ring-1 ring-primary/25 hover:bg-accent/70"
+                                    : "hover:bg-muted/60"
                                 }`}
                               >
                                 <ModeRingBadge
@@ -1440,7 +1448,11 @@ export function StationDetailPanel({
                                 {/* Kolom ETA ala papan keberangkatan modern */}
                                 <div className="shrink-0 text-right tabular-nums">
                                   {r.isNow ? (
-                                    <Badge className="h-6 rounded-full px-2.5 text-[11px] font-extrabold">
+                                    <Badge className="inline-flex h-6 items-center gap-1.5 rounded-full bg-primary px-2.5 text-xs font-extrabold text-primary-foreground shadow-2xs">
+                                      <span className="relative flex size-2" aria-hidden="true">
+                                        <span className="absolute inline-flex size-full animate-ping rounded-full bg-primary-foreground opacity-60 motion-reduce:animate-none" />
+                                        <span className="relative inline-flex size-2 rounded-full bg-primary-foreground" />
+                                      </span>
                                       Tiba
                                     </Badge>
                                   ) : (
@@ -1573,11 +1585,11 @@ export function StationDetailPanel({
                         size="sm"
                         className="gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card py-0 shadow-xs ring-0"
                       >
-                        <CardHeader className="flex flex-row items-center justify-between gap-2 bg-muted/45 px-4 py-3">
+                        <CardHeader className="flex flex-col gap-1.5 bg-muted/45 px-4 py-3">
                           <div className="flex min-w-0 items-center gap-2">
                             <ModeRingBadge mode={g.mode} line={lineObj} lineId={g.lineId} size="xs" />
-                            <div className="min-w-0">
-                              <CardTitle className="truncate text-[13px] font-extrabold leading-snug text-foreground">
+                            <div className="min-w-0 flex-1">
+                              <CardTitle className="break-words text-sm font-extrabold leading-snug text-foreground">
                                 Arah {g.dest}
                               </CardTitle>
                               <p className="truncate text-xs font-medium tabular-nums text-muted-foreground">
@@ -1588,11 +1600,11 @@ export function StationDetailPanel({
                             </div>
                           </div>
                           {(g.platform || g.viaGroup) && (
-                            <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5 pl-8">
                               {g.platform && (
                                 <Badge
                                   variant="secondary"
-                                  className="h-5 shrink-0 whitespace-nowrap px-2 text-[11px] font-bold tabular-nums"
+                                  className="h-5 shrink-0 whitespace-nowrap px-2 text-xs font-bold tabular-nums"
                                 >
                                   {g.platform}
                                 </Badge>
@@ -1600,7 +1612,7 @@ export function StationDetailPanel({
                               {g.viaGroup && (
                                 <Badge
                                   variant="outline"
-                                  className="h-5 shrink-0 whitespace-nowrap border-border bg-card px-2 text-[11px] font-semibold text-muted-foreground"
+                                  className="h-5 shrink-0 whitespace-nowrap border-border bg-card px-2 text-xs font-semibold text-muted-foreground"
                                 >
                                   {g.viaGroup}
                                 </Badge>

@@ -179,8 +179,9 @@ export function createTransitMap(container, data, callbacks = {}) {
     }
 
     const maxRings = 4;
-    const visibleRings = ringItems.slice(0, maxRings);
-    const extraCount = Math.max(0, ringItems.length - maxRings);
+    const visibleRings =
+      ringItems.length <= maxRings + 1 ? ringItems : ringItems.slice(0, maxRings);
+    const extraCount = Math.max(0, ringItems.length - visibleRings.length);
 
     const ringsHtml = [
       ...visibleRings.map((r) => {
