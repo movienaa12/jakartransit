@@ -597,6 +597,7 @@ export function createTransitMap(container, data, callbacks = {}) {
 
   function highlightRoute(route, { fit = true } = {}) {
     clearHighlights();
+    map.closePopup();
     if (!route || !route.legs || !route.legs.length) return;
     activeRoute = route;
     container.classList.add("map-dimmed");
@@ -606,10 +607,44 @@ export function createTransitMap(container, data, callbacks = {}) {
     const fg = cssToken("--foreground");
     const card = cssToken("--card");
 
+    const transferPoints = [];
+    const specialIds = new Set([route.from.id, route.to.id]);
+
+    for (let i = 0; i < route.legs.length; i++) {
+      const leg = route.legs[i];
+      if (leg.type !== "ride") continue;
+      const next = route.legs[i + 1];
+      if (next && next.type === "ride") {
+        const st = leg.stops[leg.stops.length - 1];
+        if (st && !specialIds.has(st.id)) {
+          specialIds.add(st.id);
+          transferPoints.push({
+            station: st,
+            fromVis: getLineVisual(leg.line, leg.line.mode),
+            toVis: getLineVisual(next.line, next.line.mode),
+            walkMeters: 0,
+          });
+        }
+      } else if (next && next.type === "walk" && route.legs[i + 2]?.type === "ride") {
+        const nextRide = route.legs[i + 2];
+        const st = next.to || leg.stops[leg.stops.length - 1];
+        if (st && !specialIds.has(st.id)) {
+          specialIds.add(st.id);
+          transferPoints.push({
+            station: st,
+            fromVis: getLineVisual(leg.line, leg.line.mode),
+            toVis: getLineVisual(nextRide.line, nextRide.line.mode),
+            walkMeters: next.meters || 0,
+          });
+        }
+      }
+    }
+
     for (const leg of route.legs) {
       if (leg.type === "ride") {
         const pts = extractLegPath(leg.line, leg.stops);
         const stroke = lineStroke(leg.line);
+        const vis = getLineVisual(leg.line, leg.line.mode);
         pts.forEach((pt) => bounds.extend(pt));
 
         L.polyline(pts, {
@@ -634,9 +669,29 @@ export function createTransitMap(container, data, callbacks = {}) {
           })
           .addTo(routeGroup);
 
+        // Lencana kode lin ringkas di titik tengah segmen panjang (>= 3 stasiun) agar tidak menumpuk
+        if (leg.stops.length >= 3 && pts.length >= 2 && vis.code) {
+          const midPt = pts[Math.floor(pts.length / 2)];
+          const isSquare = vis.shape === "square";
+          const codeLabel = escapeHtml(String(vis.code).slice(0, 3));
+          L.marker(midPt, {
+            interactive: false,
+            zIndexOffset: 380,
+            icon: L.divIcon({
+              className: "ptj-route-leg-badge-wrap",
+              html: `<div class="ptj-route-leg-badge${
+                isSquare ? " ptj-route-leg-badge--square" : ""
+              }" style="border-color:var(${vis.varName})">${codeLabel}</div>`,
+              iconSize: [22, 22],
+              iconAnchor: [11, 11],
+            }),
+          }).addTo(routeGroup);
+        }
+
         for (const st of leg.stops) {
+          if (specialIds.has(st.id)) continue;
           L.circleMarker([st.lat, st.lng], {
-            radius: 5,
+            radius: 4.5,
             weight: 2.5,
             color: stroke,
             fillColor: card,
@@ -665,27 +720,80 @@ export function createTransitMap(container, data, callbacks = {}) {
       }
     }
 
-    // Penanda Dari (A) & Tujuan (B)
-    const pinIcon = (label, isEnd) =>
-      L.divIcon({
-        className: "ptj-route-pin-wrap",
-        html: `<div class="ptj-route-pin ${isEnd ? "ptj-route-pin--end" : "ptj-route-pin--start"}">${label}</div>`,
-        iconSize: [28, 28],
-        iconAnchor: [14, 14],
-      });
+    // Penanda stasiun transit (selaras gaya kapsul stasiun transit peta; detail tampil saat hover/klik agar peta bersih)
+    for (const tp of transferPoints) {
+      const tpMarker = L.marker([tp.station.lat, tp.station.lng], {
+        zIndexOffset: 460,
+        icon: L.divIcon({
+          className: "ptj-route-transfer-wrap",
+          html: `<div class="ptj-route-transfer"><span class="ptj-route-transfer-dot" style="background:var(${tp.fromVis.varName})"></span><span class="ptj-route-transfer-dot" style="background:var(${tp.toVis.varName})"></span></div>`,
+          iconSize: [32, 18],
+          iconAnchor: [16, 9],
+        }),
+      }).addTo(routeGroup);
 
-    L.marker([route.from.lat, route.from.lng], { icon: pinIcon("A", false), zIndexOffset: 500 })
-      .bindTooltip(`Dari: ${route.from.name}`, { direction: "top", offset: [0, -14], className: "halte-label" })
-      .addTo(routeGroup);
+      const walkTxt = tp.walkMeters > 0 ? ` · jalan ~${tp.walkMeters} m` : "";
+      tpMarker.bindTooltip(
+        `Transit: ${tp.station.name} (${tp.fromVis.code || ""} → ${tp.toVis.code || ""})${walkTxt}`,
+        { direction: "top", offset: [0, -11], className: "halte-label", opacity: 1 }
+      );
+      tpMarker.on("click", () => callbacks.onSelectStation?.(tp.station.id, { fromMap: true }));
+    }
 
-    L.marker([route.to.lat, route.to.lng], { icon: pinIcon("B", true), zIndexOffset: 500 })
-      .bindTooltip(`Tujuan: ${route.to.name}`, { direction: "top", offset: [0, -14], className: "halte-label" })
-      .addTo(routeGroup);
+    // Penanda Keberangkatan (1:1 dengan ikon Dari di panel: lingkaran konsentris primary)
+    const startMarker = L.marker([route.from.lat, route.from.lng], {
+      zIndexOffset: 520,
+      icon: L.divIcon({
+        className: "ptj-route-origin-wrap",
+        html: `<div class="ptj-route-origin"><span class="ptj-route-origin-halo"></span><span class="ptj-route-origin-ring"><span class="ptj-route-origin-dot"></span></span></div>`,
+        iconSize: [24, 24],
+        iconAnchor: [12, 12],
+      }),
+    }).addTo(routeGroup);
+
+    startMarker.bindTooltip(
+      `<span class="ptj-rc-name">${escapeHtml(route.from.name)}</span>${
+        route.departTime ? `<span class="ptj-rc-time">${escapeHtml(route.departTime)}</span>` : ""
+      }`,
+      {
+        permanent: true,
+        direction: "bottom",
+        offset: [0, 12],
+        className: "ptj-route-callout ptj-route-callout--start",
+        opacity: 1,
+      }
+    );
+    startMarker.on("click", () => callbacks.onSelectStation?.(route.from.id, { fromMap: true }));
+
+    // Penanda Tujuan (1:1 dengan ikon Tujuan di panel: pin tetes air destructive berinti putih)
+    const endMarker = L.marker([route.to.lat, route.to.lng], {
+      zIndexOffset: 530,
+      icon: L.divIcon({
+        className: "ptj-route-dest-wrap",
+        html: `<div class="ptj-route-dest"><svg viewBox="0 0 28 36" fill="none" aria-hidden="true"><path d="M14 2C7.92 2 3 6.92 3 13c0 7.9 9.75 18.2 10.4 18.88a.85.85 0 0 0 1.2 0C15.25 31.2 25 20.9 25 13 25 6.92 20.08 2 14 2Z" fill="var(--destructive)" stroke="var(--card)" stroke-width="2.5"/><circle cx="14" cy="13" r="4" fill="var(--card)"/></svg></div>`,
+        iconSize: [28, 36],
+        iconAnchor: [14, 33],
+      }),
+    }).addTo(routeGroup);
+
+    endMarker.bindTooltip(
+      `<span class="ptj-rc-name">${escapeHtml(route.to.name)}</span>${
+        route.arriveTime ? `<span class="ptj-rc-time">~${escapeHtml(route.arriveTime)}</span>` : ""
+      }`,
+      {
+        permanent: true,
+        direction: "top",
+        offset: [0, -33],
+        className: "ptj-route-callout ptj-route-callout--end",
+        opacity: 1,
+      }
+    );
+    endMarker.on("click", () => callbacks.onSelectStation?.(route.to.id, { fromMap: true }));
 
     if (fit && bounds.isValid()) {
       map.fitBounds(bounds, {
-        paddingTopLeft: [48, 56],
-        paddingBottomRight: [48, isMobile() ? 240 : 56],
+        paddingTopLeft: [56, 68],
+        paddingBottomRight: [56, isMobile() ? 240 : 68],
         animate: !reduceMotion,
         maxZoom: 15,
       });

@@ -697,14 +697,29 @@ export default function RoutePlanner({
         <CardContent className="space-y-3 px-4">
           {/* Kotak Input Dari / Tujuan dengan Tombol Swap Berjarak Jelas */}
           <div className="flex items-center gap-2.5 rounded-2xl bg-muted/40 p-3">
-            <div className="flex min-w-0 flex-1 items-stretch gap-3">
+            <div className="flex min-w-0 flex-1 items-stretch gap-2.5">
+              {/* Penanda konsisten 1:1 dengan peta: Lingkaran konsentris (Dari) -> 3 titik -> Pin tetes air (Tujuan) */}
               <div
-                className="flex flex-col items-center justify-between py-4"
+                className="flex w-5 shrink-0 flex-col items-center justify-between py-4"
                 aria-hidden="true"
               >
-                <span className="size-3 rounded-full border-[3px] border-primary bg-card shadow-2xs" />
-                <span className="my-1.5 w-px flex-1 border-l-2 border-dashed border-muted-foreground/35" />
-                <span className="size-3 rounded-full border-[3px] border-destructive bg-card shadow-2xs" />
+                <span className="flex size-4 shrink-0 items-center justify-center rounded-full border-2 border-primary bg-card shadow-2xs">
+                  <span className="size-1.5 rounded-full bg-primary" />
+                </span>
+
+                <span className="my-1.5 flex flex-1 flex-col items-center justify-center gap-1.5">
+                  <span className="size-1 rounded-full bg-muted-foreground/40" />
+                  <span className="size-1 rounded-full bg-muted-foreground/40" />
+                  <span className="size-1 rounded-full bg-muted-foreground/40" />
+                </span>
+
+                <svg viewBox="0 0 20 24" className="h-5 w-4 shrink-0" fill="none">
+                  <path
+                    d="M10 1.5C5.58 1.5 2 5.08 2 9.5c0 5.6 7.05 12.1 7.6 12.6a.6.6 0 0 0 .8 0C10.95 21.6 18 15.1 18 9.5 18 5.08 14.42 1.5 10 1.5Z"
+                    className="fill-destructive"
+                  />
+                  <circle cx="10" cy="9.5" r="2.75" className="fill-card" />
+                </svg>
               </div>
 
               <div className="min-w-0 flex-1 space-y-2.5">
