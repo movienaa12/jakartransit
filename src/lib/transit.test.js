@@ -479,6 +479,8 @@ test("findRouteOptions offers Full Racket Kampung Bandan loop when starting from
   const opts = findRouteOptions(data, byName("Pasar Senen").id, byName("Karawang").id, { sec: 8 * 3600, dow: 1 });
   const loop = opts.find((o) => o.viaLabel === "via Kampung Bandan (Full Racket)");
   assert.ok(loop, `expected Kampung Bandan loop option, got ${opts.map((o) => o.viaLabel).join(", ")}`);
+  assert.equal(loop.isLoopAlt, true);
+  assert.ok(opts.every((o) => !o.isLoopAlt || o.speedTag === null), "loop options must not get speed tags");
   const cLeg = loop.legs.find((l) => l.type === "ride" && l.line.id === "krl-C");
   const names = cLeg.stops.map((s) => s.name);
   assert.equal(names[0], "Pasar Senen");
@@ -510,13 +512,15 @@ test("findRouteOptions returns Manggarai + Full Racket Kampung Bandan options wi
     });
     assert.equal(opts.length, 2);
     assert.equal(opts[0].viaLabel, "via Manggarai");
-    assert.equal(opts[0].speedTag, "fastest");
+    assert.equal(opts[0].speedTag, null);
+    assert.equal(opts[0].isLoopAlt, false);
     assert.equal(opts[0].departTime, "05.46");
     assert.equal(opts[0].legs[0].trainId, "5026");
     assert.equal(opts[0].legs[0].stopTimes.length, opts[0].legs[0].stops.length);
 
     assert.equal(opts[1].viaLabel, "via Kampung Bandan (Full Racket)");
-    assert.equal(opts[1].speedTag, "slowest");
+    assert.equal(opts[1].speedTag, null);
+    assert.equal(opts[1].isLoopAlt, true);
     assert.equal(opts[1].isFullRacket, true);
     assert.equal(opts[1].departTime, "06.01");
     assert.equal(opts[1].legs[0].trainId, "5509 → 5510");
@@ -536,9 +540,10 @@ test("findRouteOptions returns Manggarai + Full Racket Kampung Bandan options wi
     assert.equal(earlyOpts.length, 2);
     assert.ok(earlyOpts[0].arriveSec < earlyOpts[1].arriveSec);
     assert.equal(earlyOpts[0].viaLabel, "via Kampung Bandan (Full Racket)");
-    assert.equal(earlyOpts[0].speedTag, "earliest_arrival");
+    assert.equal(earlyOpts[0].speedTag, null);
+    assert.equal(earlyOpts[0].isLoopAlt, true);
     assert.equal(earlyOpts[1].viaLabel, "via Manggarai");
-    assert.equal(earlyOpts[1].speedTag, "shortest_ride");
+    assert.equal(earlyOpts[1].speedTag, null);
 
     // Cisauk -> Karawang @ 05:00: koridor bersama Cikarang-Karawang memilih Walahar (08.05->08.41), bukan menunggu Jatiluhur 15.34
     const cskToKw = findRouteOptions(data, byName("Cisauk").id, byName("Karawang").id, {

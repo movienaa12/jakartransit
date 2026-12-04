@@ -2217,6 +2217,9 @@ export function findRouteOptions(data, fromId, toId, departInfo = null) {
       if (alt.transfers > cBase.transfers + 1) continue;
       if (alt.totalMinutes > cBase.totalMinutes * 1.75 + 20) continue;
       seen.add(sig);
+      // Tandai sebagai rute memutar (lingkar Cikarang arah sebaliknya): ditampilkan lewat pilihan
+      // "Memutar" di UI, bukan dibandingkan sebagai Tercepat/Paling lambat.
+      alt._loopAlt = true;
       rawOptions.push(alt);
     }
   }
@@ -2249,18 +2252,24 @@ export function findRouteOptions(data, fromId, toId, departInfo = null) {
     .map((r) => {
       const sched = scheduleRoute(r, departInfo, data.lines);
       if (r._requireRealSchedule && !sched.hasRealSchedule) return null;
+      sched.isLoopAlt = Boolean(r._loopAlt);
       return sched;
     })
     .filter(Boolean)
     .sort((a, b) => a.arriveSec - b.arriveSec || a.totalMinutes - b.totalMinutes);
 
-  if (scheduled.length > 1) {
-    const minArr = Math.min(...scheduled.map((r) => r.arriveSec));
-    const maxArr = Math.max(...scheduled.map((r) => r.arriveSec));
-    const minDur = Math.min(...scheduled.map((r) => r.totalMinutes));
-    const maxDur = Math.max(...scheduled.map((r) => r.totalMinutes));
+  // Label Tercepat/Paling lambat hanya membandingkan pilihan moda/jalur yang benar-benar berbeda.
+  // Rute memutar (isLoopAlt) tidak ikut dibandingkan dan tidak diberi label.
+  for (const r of scheduled) r.speedTag = null;
+  const ranked = scheduled.filter((r) => !r.isLoopAlt);
 
-    for (const r of scheduled) {
+  if (ranked.length > 1) {
+    const minArr = Math.min(...ranked.map((r) => r.arriveSec));
+    const maxArr = Math.max(...ranked.map((r) => r.arriveSec));
+    const minDur = Math.min(...ranked.map((r) => r.totalMinutes));
+    const maxDur = Math.max(...ranked.map((r) => r.totalMinutes));
+
+    for (const r of ranked) {
       const earliest = minArr < maxArr && r.arriveSec === minArr;
       const latest = minArr < maxArr && r.arriveSec === maxArr;
       const shortest = minDur < maxDur && r.totalMinutes === minDur;
@@ -2273,8 +2282,6 @@ export function findRouteOptions(data, fromId, toId, departInfo = null) {
       else if (latest) r.speedTag = "slowest";
       else r.speedTag = null;
     }
-  } else if (scheduled.length === 1) {
-    scheduled[0].speedTag = null;
   }
 
   return scheduled;

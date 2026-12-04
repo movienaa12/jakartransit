@@ -201,6 +201,7 @@ export default function App() {
   const [departTime, setDepartTime] = useState(""); // "" = sekarang (WIB), "any" = kapan saja, atau "HH:MM"
   const [transferBuffers, setTransferBuffers] = useState({}); // { [stationId]: menit }
   const [selectedRouteVia, setSelectedRouteVia] = useState(null);
+  const [useLoopRoute, setUseLoopRoute] = useState(false); // pilih rute memutar (lingkar Cikarang arah sebaliknya)
   const [clockTick, setClockTick] = useState(0);
 
   useEffect(() => {
@@ -212,6 +213,7 @@ export default function App() {
   useEffect(() => {
     setSelectedRouteVia(null);
     setTransferBuffers({});
+    setUseLoopRoute(false);
   }, [originId, destId]);
 
   const handleChangeTransferBuffer = useCallback((stationId, minutes) => {
@@ -296,10 +298,25 @@ export default function App() {
     };
   }, [departDate, departTime, transferBuffers, clockTick]);
 
-  const routeOptions = useMemo(() => {
+  const allRouteOptions = useMemo(() => {
     if (!data || !originId || !destId) return [];
     return findRouteOptions(data, originId, destId, departInfo);
   }, [data, originId, destId, departInfo]);
+
+  // Rute memutar tidak dicampur di daftar Tercepat/Paling lambat; tampil hanya bila dipilih "Memutar".
+  const loopRouteOption = useMemo(
+    () => allRouteOptions.find((o) => o.isLoopAlt) || null,
+    [allRouteOptions]
+  );
+  const directRouteOption = useMemo(
+    () => allRouteOptions.find((o) => !o.isLoopAlt) || null,
+    [allRouteOptions]
+  );
+  const routeOptions = useMemo(() => {
+    const wantLoop = useLoopRoute && Boolean(loopRouteOption);
+    const picked = allRouteOptions.filter((o) => Boolean(o.isLoopAlt) === wantLoop);
+    return picked.length ? picked : allRouteOptions;
+  }, [allRouteOptions, useLoopRoute, loopRouteOption]);
 
   const activeRouteIdx = useMemo(() => {
     if (!selectedRouteVia) return 0;
@@ -972,6 +989,13 @@ export default function App() {
                     destId={destId}
                     route={route}
                     routeOptions={routeOptions}
+                    loopRouteOption={loopRouteOption}
+                    directRouteOption={directRouteOption}
+                    useLoopRoute={useLoopRoute && Boolean(loopRouteOption)}
+                    onChangeUseLoopRoute={(val) => {
+                      setUseLoopRoute(val);
+                      setSelectedRouteVia(null);
+                    }}
                     dayDepartures={dayDepartures}
                     selectedRouteIdx={activeRouteIdx}
                     departDate={activeDateIso}
@@ -1015,6 +1039,7 @@ export default function App() {
                       setDepartTime("");
                       setTransferBuffers({});
                       setSelectedRouteVia(null);
+                      setUseLoopRoute(false);
                       mapApiRef.current?.clearHighlights();
                     }}
                     onLocateOrigin={() => handleLocate(true)}

@@ -11,6 +11,7 @@ import {
   Footprints,
   Moon,
   Navigation,
+  Repeat,
   RotateCcw,
   Sun,
   Sunrise,
@@ -367,6 +368,10 @@ export default function RoutePlanner({
   destId,
   route,
   routeOptions = [],
+  loopRouteOption = null,
+  directRouteOption = null,
+  useLoopRoute = false,
+  onChangeUseLoopRoute,
   dayDepartures = [],
   selectedRouteIdx = 0,
   departDate = "",
@@ -1056,6 +1061,56 @@ export default function RoutePlanner({
                       })}
                     </div>
                   )}
+                </Card>
+              )}
+
+              {/* Pilihan rute memutar (mis. lingkar Cikarang via Kampung Bandan) */}
+              {loopRouteOption && directRouteOption && (
+                <Card
+                  size="sm"
+                  className="gap-2 rounded-3xl border border-border/80 bg-card px-3.5 py-3 shadow-xs ring-0"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-bold text-foreground">
+                      <Repeat className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                      <span className="truncate">Rute memutar</span>
+                    </span>
+                    <span className="min-w-0 truncate text-[11px] font-medium text-muted-foreground">
+                      {useLoopRoute ? loopRouteOption.viaLabel : directRouteOption.viaLabel}
+                    </span>
+                  </div>
+                  <div
+                    role="radiogroup"
+                    aria-label="Pilih rute memutar atau tidak"
+                    className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1"
+                  >
+                    {[
+                      { val: false, label: "Tidak memutar", opt: directRouteOption },
+                      { val: true, label: "Memutar", opt: loopRouteOption },
+                    ].map(({ val, label, opt }) => {
+                      const active = useLoopRoute === val;
+                      return (
+                        <button
+                          key={label}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => onChangeUseLoopRoute?.(val)}
+                          className={`flex min-h-10 cursor-pointer flex-col items-center justify-center rounded-lg px-2 py-1 text-center transition-all md:min-h-9 ${
+                            active
+                              ? "bg-card text-foreground shadow-2xs"
+                              : "text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          <span className="text-xs font-bold">{label}</span>
+                          <span className="text-[11px] font-medium tabular-nums opacity-80">
+                            {formatDuration(opt.totalMinutes)}
+                            {opt.transfers > 0 ? ` · ${opt.transfers}× transit` : " · langsung"}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </Card>
               )}
 
