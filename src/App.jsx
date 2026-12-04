@@ -144,23 +144,21 @@ function ModeFilterPills({ mode, onChange, elevated = false }) {
             variant={active ? "default" : "outline"}
             aria-pressed={active}
             onClick={() => onChange(p.id)}
-            className={`h-11 shrink-0 cursor-pointer rounded-full pr-3.5 pl-1.5 text-xs font-bold transition-colors active:scale-95 md:h-9 ${
-              active
+            className={`h-11 shrink-0 cursor-pointer rounded-full pr-3.5 pl-1.5 text-xs font-bold transition-colors active:scale-95 md:h-9 ${active
                 ? "border-primary bg-primary text-primary-foreground shadow-sm hover:bg-primary/90"
                 : elevated
-                ? "border-border/80 bg-card/95 text-foreground shadow-sm backdrop-blur-md hover:bg-muted dark:bg-card/95 dark:hover:bg-muted"
-                : "border-border/80 bg-card text-foreground hover:bg-muted dark:bg-card dark:hover:bg-muted"
-            }`}
+                  ? "border-border/80 bg-card/95 text-foreground shadow-sm backdrop-blur-md hover:bg-muted dark:bg-card/95 dark:hover:bg-muted"
+                  : "border-border/80 bg-card text-foreground hover:bg-muted dark:bg-card dark:hover:bg-muted"
+              }`}
           >
             <span
               aria-hidden="true"
-              className={`flex size-6 shrink-0 items-center justify-center rounded-md ${
-                active
+              className={`flex size-6 shrink-0 items-center justify-center rounded-md ${active
                   ? "bg-primary-foreground/20 text-primary-foreground"
                   : p.bgClass
-                  ? `${p.bgClass} text-primary-foreground shadow-2xs`
-                  : "bg-muted text-foreground"
-              }`}
+                    ? `${p.bgClass} text-primary-foreground shadow-2xs`
+                    : "bg-muted text-foreground"
+                }`}
             >
               <ModeIcon mode={p.id} className="size-3.5" />
             </span>
@@ -350,14 +348,10 @@ export default function App() {
         const kalayang = KALAYANG_LINE_META[l.id];
         const bsd = BSD_LINE_META[l.id];
         const hay = normalize(
-          `${getLineDisplayName(l)} ${l.displayName || ""} ${l.ref || ""} ${
-            krl?.code || lrt?.code || kalayang?.code || bsd?.code || ""
-          } ${krl?.colorName || lrt?.colorName || kalayang?.colorName || bsd?.colorName || ""} ${
-            lrt?.operator || kalayang?.operator || bsd?.operator || ""
-          } ${getLineRouteLabel(l)} ${l.from || ""} ${l.to || ""} ${MODE_META[l.mode]?.label || ""} ${
-            l.mode === "krl" ? "krl commuter" : ""
-          } ${l.mode === "kalayang" ? "kalayang skytrain apm bandara soekarno hatta soetta cgk" : ""} ${
-            l.mode === "bsd" ? "bsd link shuttle bus" : ""
+          `${getLineDisplayName(l)} ${l.displayName || ""} ${l.ref || ""} ${krl?.code || lrt?.code || kalayang?.code || bsd?.code || ""
+          } ${krl?.colorName || lrt?.colorName || kalayang?.colorName || bsd?.colorName || ""} ${lrt?.operator || kalayang?.operator || bsd?.operator || ""
+          } ${getLineRouteLabel(l)} ${l.from || ""} ${l.to || ""} ${MODE_META[l.mode]?.label || ""} ${l.mode === "krl" ? "krl commuter" : ""
+          } ${l.mode === "kalayang" ? "kalayang skytrain apm bandara soekarno hatta soetta cgk" : ""} ${l.mode === "bsd" ? "bsd link shuttle bus" : ""
           }`
         );
         return hay.includes(nq);
@@ -694,8 +688,8 @@ export default function App() {
           err.code === 1
             ? "Izin lokasi ditolak. Aktifkan izin lokasi di browser."
             : err.code === 2
-            ? "Lokasi tidak dapat ditentukan. Coba lagi."
-            : "Waktu pencarian lokasi habis. Coba lagi.";
+              ? "Lokasi tidak dapat ditentukan. Coba lagi."
+              : "Waktu pencarian lokasi habis. Coba lagi.";
         showToast(msg, 4800);
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
@@ -749,20 +743,20 @@ export default function App() {
   const mobileSearchLabel = selectedStation
     ? selectedStation.name
     : selectedLine
-    ? getLineDisplayName(selectedLine)
-    : hasActiveRoute
-    ? `${stationById[originId]?.name || ""} → ${stationById[destId]?.name || ""}`
-    : "Cari stasiun atau rute…";
+      ? getLineDisplayName(selectedLine)
+      : hasActiveRoute
+        ? `${stationById[originId]?.name || ""} → ${stationById[destId]?.name || ""}`
+        : "Cari stasiun atau rute…";
 
   const mobileSheetHeading = selectedStation
     ? "Detail Stasiun"
     : selectedLine
-    ? "Detail Jalur"
-    : tab === "rute"
-    ? "Perencana Rute"
-    : tab === "jalur"
-    ? "Jelajah Jalur"
-    : "Daftar Stasiun";
+      ? "Detail Jalur"
+      : tab === "rute"
+        ? "Perencana Rute"
+        : tab === "jalur"
+          ? "Jelajah Jalur"
+          : "Daftar Stasiun";
 
   return (
     <div className="relative flex h-dvh w-full flex-col overflow-hidden bg-background text-foreground md:flex-row">
@@ -787,9 +781,8 @@ export default function App() {
       <aside
         aria-label="Panel transit, jalur, dan stasiun"
         inert={isMobile && !sheetOpen}
-        className={`fixed inset-x-0 bottom-0 z-30 flex h-[85dvh] flex-col rounded-t-3xl border-t border-border bg-background shadow-2xl transition-transform duration-300 ease-out motion-reduce:transition-none md:static md:z-20 md:h-full md:w-[380px] md:shrink-0 md:translate-y-0 md:rounded-none md:border-t-0 md:border-r md:shadow-none lg:w-[416px] ${
-          sheetOpen ? "translate-y-0" : "pointer-events-none translate-y-full md:pointer-events-auto"
-        }`}
+        className={`fixed inset-x-0 bottom-0 z-30 flex h-[85dvh] flex-col rounded-t-3xl border-t border-border bg-background shadow-2xl transition-transform duration-300 ease-out motion-reduce:transition-none md:static md:z-20 md:h-full md:w-[380px] md:shrink-0 md:translate-y-0 md:rounded-none md:border-t-0 md:border-r md:shadow-none lg:w-[416px] ${sheetOpen ? "translate-y-0" : "pointer-events-none translate-y-full md:pointer-events-auto"
+          }`}
       >
         {/* Handle tarik bottom sheet khusus mobile */}
         <div className="flex shrink-0 flex-col rounded-t-3xl bg-card md:rounded-none">
@@ -1184,8 +1177,7 @@ export default function App() {
                                     </span>
                                     <span className="mt-0.5 block truncate text-[11.5px] text-muted-foreground">
                                       {routeLabel ||
-                                        `${(l.stations || []).length} ${
-                                          meta.kind === "halte" ? "halte" : "stasiun"
+                                        `${(l.stations || []).length} ${meta.kind === "halte" ? "halte" : "stasiun"
                                         }`}
                                     </span>
                                     {fareInfo && (
@@ -1305,28 +1297,28 @@ export default function App() {
                             (krlLineIds.length === 1
                               ? getLineVisual(krlLineIds[0], "krl")
                               : bsdLineIds.length > 0
-                              ? getLineVisual(bsdLineIds[0], "bsd")
-                              : { bgClass: sm.bgClass });
+                                ? getLineVisual(bsdLineIds[0], "bsd")
+                                : { bgClass: sm.bgClass });
                           const subtitleText =
                             krlLineIds.length > 0
                               ? krlLineIds
-                                  .map((id) => KRL_LINE_META[id].name.replace("Commuter Line ", ""))
-                                  .join(" · ")
+                                .map((id) => KRL_LINE_META[id].name.replace("Commuter Line ", ""))
+                                .join(" · ")
                               : lrtLineIds.length > 0
-                              ? `${LRT_LINE_META[lrtLineIds[0]].operator} · ${lrtLineIds
+                                ? `${LRT_LINE_META[lrtLineIds[0]].operator} · ${lrtLineIds
                                   .map((id) =>
                                     LRT_LINE_META[id].name
                                       .replace("LRT Jabodebek ", "")
                                       .replace("LRT Jakarta ", "")
                                   )
                                   .join(", ")}`
-                              : bsdLineIds.length > 0
-                              ? `BSD Link · ${bsdLineIds
-                                  .map((id) => BSD_LINE_META[id].code)
-                                  .join(", ")}`
-                              : `${modes
-                                  .map((m) => MODE_META[m]?.short || m)
-                                  .join(" · ")}${lineCount > 0 ? ` · ${lineCount} jalur` : ""}`;
+                                : bsdLineIds.length > 0
+                                  ? `BSD Link · ${bsdLineIds
+                                    .map((id) => BSD_LINE_META[id].code)
+                                    .join(", ")}`
+                                  : `${modes
+                                    .map((m) => MODE_META[m]?.short || m)
+                                    .join(" · ")}${lineCount > 0 ? ` · ${lineCount} jalur` : ""}`;
                           const isOperational = isStationOperational(s);
                           return (
                             <button
@@ -1345,9 +1337,8 @@ export default function App() {
                               <span className="min-w-0 flex-1">
                                 <span className="flex items-center gap-1.5">
                                   <span
-                                    className={`truncate text-[13.5px] font-bold ${
-                                      isOperational ? "text-foreground" : "text-muted-foreground"
-                                    }`}
+                                    className={`truncate text-[13.5px] font-bold ${isOperational ? "text-foreground" : "text-muted-foreground"
+                                      }`}
                                   >
                                     {s.name}
                                   </span>
@@ -1438,14 +1429,12 @@ export default function App() {
         {/* Bar Pencarian & Filter Moda Mengambang Khusus Mobile (saat peta tampil penuh) */}
         <div
           aria-hidden={sheetOpen}
-          className={`pointer-events-none absolute inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-20 space-y-2 transition-all duration-200 motion-reduce:transition-none md:hidden ${
-            sheetOpen ? "-translate-y-4 opacity-0" : "translate-y-0 opacity-100"
-          }`}
+          className={`pointer-events-none absolute inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-20 space-y-2 transition-all duration-200 motion-reduce:transition-none md:hidden ${sheetOpen ? "-translate-y-4 opacity-0" : "translate-y-0 opacity-100"
+            }`}
         >
           <div
-            className={`flex items-center gap-2 rounded-2xl border border-border/80 bg-card/95 p-1.5 shadow-lg backdrop-blur-md ${
-              sheetOpen ? "pointer-events-none" : "pointer-events-auto"
-            }`}
+            className={`flex items-center gap-2 rounded-2xl border border-border/80 bg-card/95 p-1.5 shadow-lg backdrop-blur-md ${sheetOpen ? "pointer-events-none" : "pointer-events-auto"
+              }`}
           >
             <button
               type="button"
@@ -1596,7 +1585,7 @@ export default function App() {
                           <span className="h-1.5 w-8 rounded-full bg-primary" />
                         </span>
                         <span className="min-w-0">
-                          <span className="block font-bold text-foreground">Lin Kereta Api</span>
+                          <span className="block font-bold text-foreground">Lin Transportasi Umum</span>
                         </span>
                       </li>
 
@@ -1729,11 +1718,10 @@ export default function App() {
           <div
             role="status"
             aria-live="polite"
-            className={`pointer-events-none fixed left-1/2 z-50 max-w-[calc(100%-2rem)] -translate-x-1/2 break-words rounded-full bg-foreground px-4 py-2 text-center text-xs font-bold text-background shadow-lg md:absolute md:top-auto md:bottom-6 ${
-              sheetOpen
+            className={`pointer-events-none fixed left-1/2 z-50 max-w-[calc(100%-2rem)] -translate-x-1/2 break-words rounded-full bg-foreground px-4 py-2 text-center text-xs font-bold text-background shadow-lg md:absolute md:top-auto md:bottom-6 ${sheetOpen
                 ? "top-[max(1rem,env(safe-area-inset-top))]"
                 : "top-[calc(env(safe-area-inset-top)+8rem)]"
-            }`}
+              }`}
           >
             {toast}
           </div>
@@ -1775,11 +1763,10 @@ export default function App() {
                 type="button"
                 aria-current={active ? "page" : undefined}
                 onClick={() => handleMobileNavClick(id)}
-                className={`relative flex min-h-12 cursor-pointer flex-col items-center justify-center gap-1 rounded-full px-2 py-1.5 text-xs font-bold transition-all duration-200 active:scale-95 ${
-                  active
+                className={`relative flex min-h-12 cursor-pointer flex-col items-center justify-center gap-1 rounded-full px-2 py-1.5 text-xs font-bold transition-all duration-200 active:scale-95 ${active
                     ? "bg-primary text-primary-foreground shadow-sm"
                     : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
-                }`}
+                  }`}
               >
                 <span className="relative">
                   {icon}
