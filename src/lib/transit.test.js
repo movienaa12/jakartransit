@@ -497,9 +497,11 @@ test("findRouteOptions returns Manggarai + Full Racket Kampung Bandan options wi
 
   const prevWindow = globalThis.window;
   globalThis.window = {
+    TRANSIT_DATA: data,
     TRANSIT_GAPEKA: loadWin("../../js/gapeka.js", "window.TRANSIT_GAPEKA"),
     TRANSIT_RELASI: loadWin("../../js/relasi.js", "window.TRANSIT_RELASI"),
     TRANSIT_TIMETABLES: loadWin("../../js/timetables.js", "window.TRANSIT_TIMETABLES"),
+    TRANSIT_PLATFORMS: loadWin("../../js/platforms.js", "window.TRANSIT_PLATFORMS"),
   };
   try {
     const opts = findRouteOptions(data, byName("Tanah Abang").id, byName("Cikarang").id, {
@@ -571,9 +573,11 @@ test("getRouteDayDepartures lists practical same-day departures for advance plan
 
   const prevWindow = globalThis.window;
   globalThis.window = {
+    TRANSIT_DATA: data,
     TRANSIT_GAPEKA: loadWin("../../js/gapeka.js", "window.TRANSIT_GAPEKA"),
     TRANSIT_RELASI: loadWin("../../js/relasi.js", "window.TRANSIT_RELASI"),
     TRANSIT_TIMETABLES: loadWin("../../js/timetables.js", "window.TRANSIT_TIMETABLES"),
+    TRANSIT_PLATFORMS: loadWin("../../js/platforms.js", "window.TRANSIT_PLATFORMS"),
   };
   try {
     // Cikarang -> Karawang: semua 7 jadwal lokal harian (5 Walahar + 2 Jatiluhur)
@@ -615,6 +619,37 @@ test("getRouteDayDepartures lists practical same-day departures for advance plan
     // Akhir pekan (dow: 6) tetap berjalan bersih
     const cskWe = getRouteDayDepartures(data, cskKw, 6, { afterSec: 4 * 3600, limit: 8 });
     assert.ok(cskWe.length >= 5);
+
+    // Cisauk -> Karawang (2 transit: Tanah Abang + Cikarang) dengan jeda berbeda tiap stasiun (15 mnt & 60 mnt)
+    const tanahAbangId = byName("Tanah Abang").id;
+    const cikarangId = byName("Cikarang").id;
+    const multiBuffers = { [tanahAbangId]: 15, [cikarangId]: 60 };
+    const cskBuf = findRouteOptions(data, byName("Cisauk").id, byName("Karawang").id, {
+      sec: 4 * 3600,
+      dow: 2,
+      transferBuffers: multiBuffers,
+    })[0];
+    const cskBufSlots = getRouteDayDepartures(data, cskBuf, 2, {
+      afterSec: 4 * 3600,
+      limit: 20,
+      transferBuffers: multiBuffers,
+    });
+    assert.ok(cskBufSlots.length >= 4, "finds multiple Cisauk -> Karawang slots with per-station buffers");
+    for (const s of cskBufSlots) {
+      const rides = s.legs.filter((l) => l.type === "ride");
+      const firstTransferLeg = rides[1]; // Tanah Abang (15 mnt)
+      const cikarangLeg = rides[rides.length - 1]; // Cikarang (60 mnt)
+      const prevCikarangLeg = rides[rides.length - 2];
+      assert.ok(
+        firstTransferLeg.waitMinutes >= 15 && firstTransferLeg.waitMinutes < 60,
+        `expected Tanah Abang wait 15..59m, got ${firstTransferLeg.waitMinutes}m`
+      );
+      assert.ok(
+        cikarangLeg.departSec - prevCikarangLeg.arriveSec >= 60 * 60,
+        `expected >= 60m wait at Cikarang, got ${cikarangLeg.departSec - prevCikarangLeg.arriveSec}s`
+      );
+      assert.ok(cikarangLeg.waitMinutes >= 60, `expected Cikarang waitMinutes >= 60`);
+    }
   } finally {
     globalThis.window = prevWindow;
   }
@@ -1091,15 +1126,17 @@ test("getDepartureTripStops returns stop-by-stop times and route to terminus for
   const stById = Object.fromEntries(data.stations.map((s) => [s.id, s]));
   const prevWindow = globalThis.window;
   globalThis.window = {
+    TRANSIT_DATA: data,
     TRANSIT_GAPEKA: loadWin("../../js/gapeka.js", "window.TRANSIT_GAPEKA"),
     TRANSIT_RELASI: loadWin("../../js/relasi.js", "window.TRANSIT_RELASI"),
     TRANSIT_TIMETABLES: loadWin("../../js/timetables.js", "window.TRANSIT_TIMETABLES"),
+    TRANSIT_PLATFORMS: loadWin("../../js/platforms.js", "window.TRANSIT_PLATFORMS"),
   };
   try {
     // 1. KRL Gapeka: Sudirman 21:47 KA 5162 ke Bekasi
     const sudirman = data.stations.find((s) => s.mode === "krl" && s.name === "Sudirman");
     const board = getStationBoard(sudirman, lineById, { sec: 21 * 3600 + 47 * 60, dow: 2, d: 2, m: 12, y: 2026 });
-    const bekasiGrp = board.items.find((g) => g.dest === "Bekasi");
+    const bekasiGrp = board.items.find((g) => g.dest === "Bekasi" || g.dests?.includes("Bekasi"));
     assert.ok(bekasiGrp && bekasiGrp.rows.length > 0);
     const firstRow = bekasiGrp.rows[0];
     assert.equal(firstRow.isNow, true);
@@ -1150,9 +1187,11 @@ test("Basoetta Duri->Bogor option + fare and Blue Line branches, Pasar Senen one
   };
   const prevWindow = globalThis.window;
   globalThis.window = {
+    TRANSIT_DATA: data,
     TRANSIT_GAPEKA: loadWin("../../js/gapeka.js", "window.TRANSIT_GAPEKA"),
     TRANSIT_RELASI: loadWin("../../js/relasi.js", "window.TRANSIT_RELASI"),
     TRANSIT_TIMETABLES: loadWin("../../js/timetables.js", "window.TRANSIT_TIMETABLES"),
+    TRANSIT_PLATFORMS: loadWin("../../js/platforms.js", "window.TRANSIT_PLATFORMS"),
   };
 
   try {
@@ -1190,32 +1229,64 @@ test("Basoetta Duri->Bogor option + fare and Blue Line branches, Pasar Senen one
     assert.equal(pseBks[0].legs[1].stops[1].name, "Gang Sentiong");
     assert.ok(pseBks[0].legs[0].trainId && pseBks[0].legs[1].trainId);
 
-    // 4. Papan keberangkatan Jatinegara memisahkan Kampung Bandan via Manggarai & via Pasar Senen + sertakan lastTid
+    // 4. Papan keberangkatan Jatinegara menggabungkan tujuan per jalur/peron dan mengurutkan sesuai nomor jalur
     const jng = byName("Jatinegara");
     const jngBoard = getStationBoard(jng, lineById, { sec: 8 * 3600, dow: 2, d: 3, m: 12, y: 2026 });
-    const kpbMriGrp = jngBoard.allItems.find(
-      (g) => g.lineId === "krl-C" && g.dest === "Kampung Bandan" && g.viaGroup === "via Manggarai"
+    assert.deepEqual(
+      jngBoard.allItems.map((g) => g.platform),
+      ["Jalur 1", "Jalur 2", "Jalur 5", "Jalur 6"]
     );
-    const kpbPseGrp = jngBoard.allItems.find(
-      (g) => g.lineId === "krl-C" && g.dest === "Kampung Bandan" && g.viaGroup === "via Pasar Senen"
+    const j1 = jngBoard.allItems[0];
+    const j2 = jngBoard.allItems[1];
+    const j5 = jngBoard.allItems[2];
+    const j6 = jngBoard.allItems[3];
+    assert.equal(j1.viaGroup, "via Manggarai");
+    assert.ok(j1.dests.includes("Bekasi") && j1.dests.includes("Cikarang"));
+    assert.ok(j1.allRows.some((r) => r.dest === "Bekasi") && j1.allRows.some((r) => r.dest === "Cikarang"));
+    assert.equal(j6.viaGroup, "via Pasar Senen");
+    assert.ok(j6.dests.includes("Bekasi") && j6.dests.includes("Cikarang"));
+    assert.ok(j6.allRows.some((r) => r.racket && r.dest === "Cikarang"));
+    assert.equal(j2.viaGroup, "via Manggarai");
+    assert.equal(j5.viaGroup, "via Pasar Senen");
+    assert.ok(j2.dests.includes("Kampung Bandan") && j5.dests.includes("Kampung Bandan"));
+    assert.ok(j2.lastTid && j5.lastTid);
+    const jngUpcomingJ5 = jngBoard.items.find((g) => g.platform === "Jalur 5");
+    assert.ok(jngUpcomingJ5 && jngUpcomingJ5.rows.every((r) => Boolean(r.dest)));
+    assert.deepEqual(
+      jngBoard.items.map((g) => g.platform),
+      ["Jalur 1", "Jalur 2", "Jalur 5", "Jalur 6"]
     );
-    assert.ok(kpbMriGrp && kpbPseGrp);
-    assert.ok(kpbMriGrp.lastTid && kpbPseGrp.lastTid);
+
+    // 4b. Tanah Abang: Jalur 1, Jalur 2, Jalur 5 (Rangkasbitung), Jalur 6 (Parung Panjang / Tigaraksa / Serpong)
+    const thb = byName("Tanah Abang");
+    const thbBoard = getStationBoard(thb, lineById, { sec: 8 * 3600, dow: 2, d: 3, m: 12, y: 2026 });
+    const thbPlats = thbBoard.allItems.map((g) => g.platform).filter(Boolean);
+    assert.deepEqual(thbPlats, ["Jalur 1", "Jalur 2", "Jalur 5", "Jalur 6"]);
+    const thbJ5 = thbBoard.allItems.find((g) => g.platform === "Jalur 5");
+    const thbJ6 = thbBoard.allItems.find((g) => g.platform === "Jalur 6");
+    assert.deepEqual(thbJ5.dests, ["Rangkasbitung"]);
+    assert.ok(thbJ6.dests.includes("Parung Panjang") && thbJ6.dests.includes("Tigaraksa"));
+    assert.deepEqual(
+      thbBoard.items.map((g) => g.platform).filter(Boolean),
+      ["Jalur 1", "Jalur 2", "Jalur 5", "Jalur 6"]
+    );
 
     // 5. Full Racket KA 5505 menyertakan info lanjut sebagai KA 5506 di papan & timeline
-    const r5505 = kpbMriGrp.allRows.find((r) => r.tid === "5505");
-    assert.ok(r5505 && r5505.contTid === "5506");
+    const r5505 = j2.allRows.find((r) => r.tid === "5505");
+    assert.ok(r5505 && r5505.contTid === "5506" && r5505.dest === "Kampung Bandan");
     assert.match(r5505.ket, /KA 5506/);
-    const trip5505 = getDepartureTripStops(jng, r5505, kpbMriGrp, { stationById: stById, lineById });
+    const trip5505 = getDepartureTripStops(jng, r5505, j2, { stationById: stById, lineById });
     assert.equal(trip5505?.continuation?.tid, "5506");
     assert.equal(trip5505?.continuation?.dest, "Cikarang");
 
     // 6. KA malam Blue Line (6089, 6091, 6093) lanjut dari Kampung Bandan ke Jakarta Kota (termasuk lewat tengah malam)
     const bksBoard = getStationBoard(bekasi, lineById, { sec: 21 * 3600, dow: 2, d: 3, m: 12, y: 2026 });
-    const jakkGrp = bksBoard.allItems.find((g) => g.lineId === "krl-C" && g.dest === "Jakarta Kota");
-    assert.ok(jakkGrp && jakkGrp.allRows.length === 3);
-    assert.equal(jakkGrp.lastTid, "6093");
-    const r6093 = jakkGrp.allRows.find((r) => r.tid === "6093");
+    const jakkGrp = bksBoard.allItems.find(
+      (g) => g.lineId === "krl-C" && (g.dest === "Jakarta Kota" || g.dests?.includes("Jakarta Kota"))
+    );
+    const jakkRows = (jakkGrp?.allRows || []).filter((r) => r.dest === "Jakarta Kota");
+    assert.ok(jakkGrp && jakkRows.length === 3);
+    const r6093 = jakkRows.find((r) => r.tid === "6093");
     const trip6093 = getDepartureTripStops(bekasi, r6093, jakkGrp, { stationById: stById, lineById });
     assert.equal(trip6093.stops.at(-2).station.name, "Kampung Bandan");
     assert.equal(trip6093.stops.at(-1).station.name, "Jakarta Kota");
@@ -1371,6 +1442,137 @@ test("Kalayang Bandara Soekarno-Hatta includes OSM route, KL01-KL04 codes, free 
     assert.ok(trip && trip.stops.length === 3);
     assert.equal(trip.stops[0].station.id, "kalayang-st");
     assert.equal(trip.stops.at(-1).station.id, "kalayang-t3");
+  } finally {
+    globalThis.window = prevWindow;
+  }
+});
+
+test("getDepartureTripStops locks Cisauk -> Tanah Abang and Nambo trips to valid corridor direction without off-direction stops or time jumps", () => {
+  const loadWin = (rel, marker) => {
+    const txt = fs.readFileSync(new URL(rel, import.meta.url), "utf8");
+    const pos = txt.lastIndexOf(marker);
+    const eq = txt.indexOf("=", pos);
+    return JSON.parse(txt.slice(eq + 1).replace(/;?\s*$/, ""));
+  };
+  const stById = Object.fromEntries(data.stations.map((s) => [s.id, s]));
+  const gapeka = loadWin("../../js/gapeka.js", "window.TRANSIT_GAPEKA");
+  const relasi = loadWin("../../js/relasi.js", "window.TRANSIT_RELASI");
+  const timetables = loadWin("../../js/timetables.js", "window.TRANSIT_TIMETABLES");
+
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    TRANSIT_GAPEKA: gapeka,
+    TRANSIT_RELASI: relasi,
+    TRANSIT_TIMETABLES: timetables,
+  };
+
+  try {
+    // 1. Kasus laporan pengguna: Cisauk (R09) 18:35 KA 1763 -> Tanah Abang (R01)
+    const cisauk = byName("Cisauk");
+    const cskBoard = getStationBoard(cisauk, lineById, { sec: 18 * 3600 + 30 * 60, dow: 2, d: 3, m: 12, y: 2026 });
+    const thbGrp = cskBoard.allItems.find((g) => g.lineId === "krl-R" && g.dest === "Tanah Abang");
+    assert.ok(thbGrp, "expected Cisauk -> Tanah Abang group");
+    const r1763 = thbGrp.allRows.find((r) => r.tid === "1763");
+    assert.ok(r1763 && r1763.time === "18:35", "expected KA 1763 at 18:35 from Cisauk");
+
+    const trip1763 = getDepartureTripStops(cisauk, r1763, thbGrp, { stationById: stById, lineById });
+    assert.ok(trip1763);
+    assert.deepEqual(
+      trip1763.stops.map((s) => s.station.name),
+      [
+        "Cisauk",
+        "Serpong",
+        "Rawa Buntu",
+        "Sudimara",
+        "Jurangmangu",
+        "Pondok Ranji",
+        "Kebayoran",
+        "Palmerah",
+        "Tanah Abang",
+      ]
+    );
+    assert.equal(trip1763.stops.some((s) => s.station.name === "Cikoya"), false);
+    for (let i = 1; i < trip1763.stops.length; i++) {
+      const dt = trip1763.stops[i].sec - trip1763.stops[i - 1].sec;
+      assert.ok(dt > 0 && dt <= 20 * 60, `unexpected hop ${dt}s at stop ${i}`);
+    }
+    assert.equal(trip1763.stops.at(-2).time, "19:09"); // Palmerah
+    assert.ok(trip1763.stops.at(-1).sec < 19 * 3600 + 30 * 60, `Tanah Abang arrival too late: ${trip1763.stops.at(-1).time}`);
+
+    // 2. Cikoya (R19) tampil pada posisi & jam benar di antara Maja (R20) dan Tigaraksa (R18) untuk kedua arah
+    const maja = byName("Maja");
+    const majaBoard = getStationBoard(maja, lineById, { sec: 17 * 3600 + 50 * 60, dow: 2, d: 3, m: 12, y: 2026 });
+    const majaThbGrp = majaBoard.allItems.find((g) => g.lineId === "krl-R" && g.dest === "Tanah Abang");
+    const maja1763 = majaThbGrp.allRows.find((r) => r.tid === "1763");
+    const tripMaja1763 = getDepartureTripStops(maja, maja1763, majaThbGrp, { stationById: stById, lineById });
+    assert.deepEqual(
+      tripMaja1763.stops.slice(0, 3).map((s) => [s.station.name, s.time]),
+      [
+        ["Maja", "17:54"],
+        ["Cikoya", "17:58"],
+        ["Tigaraksa", "18:02"],
+      ]
+    );
+
+    const thb = byName("Tanah Abang");
+    const thbBoard = getStationBoard(thb, lineById, { sec: 4 * 3600 + 45 * 60, dow: 2, d: 3, m: 12, y: 2026 });
+    const rkGrp = thbBoard.allItems.find((g) => g.lineId === "krl-R" && g.dest === "Rangkasbitung");
+    const r1608 = rkGrp.allRows.find((r) => r.tid === "1608");
+    const trip1608 = getDepartureTripStops(thb, r1608, rkGrp, { stationById: stById, lineById });
+    const ckyIdx = trip1608.stops.findIndex((s) => s.station.name === "Cikoya");
+    assert.ok(ckyIdx > 0);
+    assert.equal(trip1608.stops[ckyIdx - 1].station.name, "Tigaraksa");
+    assert.equal(trip1608.stops[ckyIdx + 1].station.name, "Maja");
+    assert.equal(trip1608.stops[ckyIdx].time, "06:07");
+
+    // 3. Cabang Nambo (Pondok Rajeg b23) konsisten di antara Cibinong & Citayam, tanpa lompatan 240 menit
+    const nambo = byName("Nambo");
+    const nmoBoard = getStationBoard(nambo, lineById, { sec: 5 * 3600, dow: 2, d: 3, m: 12, y: 2026 });
+    const nmoJakk = nmoBoard.allItems.find((g) => g.lineId === "krl-B" && g.dest === "Jakarta Kota");
+    const r1501 = nmoJakk.allRows.find((r) => r.tid === "1501");
+    const trip1501 = getDepartureTripStops(nambo, r1501, nmoJakk, { stationById: stById, lineById });
+    assert.deepEqual(
+      trip1501.stops.slice(0, 4).map((s) => [s.station.name, s.time]),
+      [
+        ["Nambo", "04:55"],
+        ["Cibinong", "05:06"],
+        ["Pondok Rajeg", "05:10"],
+        ["Citayam", "05:17"],
+      ]
+    );
+    for (let i = 1; i < trip1501.stops.length; i++) {
+      const dt = trip1501.stops[i].sec - trip1501.stops[i - 1].sec;
+      assert.ok(dt > 0 && dt <= 20 * 60, `unexpected Nambo hop ${dt}s at stop ${i}`);
+    }
+
+    // 4. Proteksi defensif: jika data Gapeka korup menyisipkan stasiun di luar arah (Cikoya 21:54) atau KA/tujuan lain,
+    //    getDepartureTripStops tetap mengunci segmen Cisauk -> Tanah Abang secara valid.
+    globalThis.window = {
+      TRANSIT_GAPEKA: {
+        lintas: { rangkasbitung: { line: "krl-R", name: "Rangkasbitung" } },
+        stations: {
+          [cisauk.id]: [{ l: "rangkasbitung", d: "Tanah Abang", r: [[1115, "1763"]] }],
+          [byName("Serpong").id]: [{ l: "rangkasbitung", d: "Tanah Abang", r: [[1120, "1763"]] }],
+          [byName("Palmerah").id]: [{ l: "rangkasbitung", d: "Tanah Abang", r: [[1149, "1763"]] }],
+          "g26-cky": [{ l: "rangkasbitung", d: "Tanah Abang", r: [[1314, "1763"]] }],
+          [byName("Maja").id]: [{ l: "rangkasbitung", d: "Rangkasbitung", r: [[1155, "1763"]] }],
+        },
+      },
+      TRANSIT_RELASI: {},
+      TRANSIT_TIMETABLES: {},
+    };
+    const guarded = getDepartureTripStops(
+      cisauk,
+      { tid: "1763", depSec: 1115 * 60 },
+      { lineId: "krl-R", dest: "Tanah Abang" },
+      { stationById: stById, lineById }
+    );
+    assert.ok(guarded);
+    assert.deepEqual(
+      guarded.stops.map((s) => s.station.name),
+      ["Cisauk", "Serpong", "Palmerah", "Tanah Abang"]
+    );
+    assert.equal(guarded.stops.some((s) => s.station.name === "Cikoya" || s.station.name === "Maja"), false);
   } finally {
     globalThis.window = prevWindow;
   }

@@ -850,10 +850,10 @@ export function getLineVisual(lineOrId, fallbackMode = "tj") {
     mode === "tj"
       ? (isObj && shortRef(lineOrId)) || "TJ"
       : mode === "mrt"
-      ? (isObj && shortRef(lineOrId)) || "M"
-      : mode === "lrt" || mode === "lrt-jabodebek" || mode === "lrt-jakarta"
-      ? (isObj && shortRef(lineOrId)) || "L"
-      : (isObj && lineOrId.ref) || "C";
+        ? (isObj && shortRef(lineOrId)) || "M"
+        : mode === "lrt" || mode === "lrt-jabodebek" || mode === "lrt-jakarta"
+          ? (isObj && shortRef(lineOrId)) || "L"
+          : (isObj && lineOrId.ref) || "C";
   return {
     code,
     name: isObj ? lineOrId.displayName : meta.label,
@@ -1077,8 +1077,7 @@ export function buildSearchIndex(data) {
       primaryLineId,
       codes,
       haystack: normalize(
-        `${s.name} ${codeTokens} ${modes.map((m) => MODE_META[m]?.label || m).join(" ")} ${
-          modes.includes("krl") ? "krl commuter" : ""
+        `${s.name} ${codeTokens} ${modes.map((m) => MODE_META[m]?.label || m).join(" ")} ${modes.includes("krl") ? "krl commuter" : ""
         } ${modes.includes("kalayang") ? "kalayang skytrain bandara soekarno hatta soetta cgk" : ""}`
       ),
     });
@@ -1097,14 +1096,10 @@ export function buildSearchIndex(data) {
       sub: routeLabel || MODE_META[l.mode]?.label || l.mode,
       mode: l.mode,
       haystack: normalize(
-        `${displayName} ${l.displayName || ""} ${l.ref || ""} ${
-          krl?.code || lrt?.code || kalayang?.code || bsd?.code || ""
-        } ${krl?.colorName || lrt?.colorName || kalayang?.colorName || bsd?.colorName || ""} ${
-          lrt?.operator || kalayang?.operator || bsd?.operator || ""
-        } ${routeLabel} ${l.from || ""} ${l.to || ""} ${MODE_META[l.mode]?.label || ""} ${
-          l.mode === "krl" ? "krl commuter" : ""
-        } ${l.mode === "kalayang" ? "kalayang skytrain apm bandara soekarno hatta soetta cgk" : ""} ${
-          l.mode === "bsd" ? "bsd link shuttle bus" : ""
+        `${displayName} ${l.displayName || ""} ${l.ref || ""} ${krl?.code || lrt?.code || kalayang?.code || bsd?.code || ""
+        } ${krl?.colorName || lrt?.colorName || kalayang?.colorName || bsd?.colorName || ""} ${lrt?.operator || kalayang?.operator || bsd?.operator || ""
+        } ${routeLabel} ${l.from || ""} ${l.to || ""} ${MODE_META[l.mode]?.label || ""} ${l.mode === "krl" ? "krl commuter" : ""
+        } ${l.mode === "kalayang" ? "kalayang skytrain apm bandara soekarno hatta soetta cgk" : ""} ${l.mode === "bsd" ? "bsd link shuttle bus" : ""
         } ${l.mode === "tj" ? "koridor busway transjakarta" : ""}`
       ),
     });
@@ -1304,7 +1299,7 @@ class MinHeap {
     if (a.length) {
       a[0] = last;
       let i = 0;
-      for (;;) {
+      for (; ;) {
         const l = i * 2 + 1;
         const r = l + 1;
         let s = i;
@@ -1360,10 +1355,10 @@ function runDijkstra(graph, fromId, toId, blockedNodes = null, blockedLines = nu
         cur.line === edge.lineId
           ? 0
           : basoettaNonAirport
-          ? 24
-          : bsdSwitch
-          ? 14
-          : BOARDING_PENALTY_MIN;
+            ? 24
+            : bsdSwitch
+              ? 14
+              : BOARDING_PENALTY_MIN;
       const nextCost = cur.cost + edge.cost + switchCost;
       const nextKey = `${edge.to}|${edge.lineId}`;
       if (nextCost < (dist.get(nextKey) ?? Infinity)) {
@@ -2006,6 +2001,9 @@ export function scheduleRoute(route, departInfo = null, allLines = null) {
   const baseNow = nowWIB();
   const baseSec = departInfo?.sec ?? baseNow.sec;
   const dow = departInfo?.dow ?? baseNow.dow;
+  const transferBuffers = departInfo?.transferBuffers || null;
+  const fallbackBufferMin = Math.max(3, Number(departInfo?.transferBufferMin) || 3);
+  const fallbackStationId = departInfo?.transferBufferStationId || null;
 
   let cursor = baseSec;
   let firstBoardSec = null;
@@ -2026,7 +2024,24 @@ export function scheduleRoute(route, departInfo = null, allLines = null) {
       };
     }
 
-    if (prevWasRide) cursor += 3 * 60; // jeda pindah peron di stasiun transit sama
+    const waitOriginSec = cursor;
+    const boardStationId = leg.stops?.[0]?.id || null;
+    const mappedMin =
+      boardStationId && transferBuffers ? Number(transferBuffers[boardStationId]) || 0 : 0;
+    const rawBufferMin =
+      mappedMin > 3
+        ? mappedMin
+        : fallbackBufferMin > 3 && (!fallbackStationId || fallbackStationId === boardStationId)
+          ? fallbackBufferMin
+          : 3;
+    const applyCustomBuffer = firstBoardSec !== null && rawBufferMin > 3;
+    const effectiveBufferMin = applyCustomBuffer ? rawBufferMin : 3;
+
+    if (prevWasRide) {
+      cursor += effectiveBufferMin * 60; // jeda pindah peron / tunggu di stasiun transit
+    } else if (applyCustomBuffer) {
+      cursor += (effectiveBufferMin - 3) * 60;
+    }
 
     // Pada koridor bersama (mis. Cikarang–Cikampek dilayani Walahar & Jatiluhur,
     // atau Dukuh Atas–Cawang dilayani LRT Bekasi & Cibubur), pilih lin dengan kereta tiba paling awal.
@@ -2047,7 +2062,8 @@ export function scheduleRoute(route, departInfo = null, allLines = null) {
       }
     }
 
-    const waitMinutes = Math.max(0, Math.round((res.departSec - cursor) / 60));
+    const waitBaseSec = applyCustomBuffer ? waitOriginSec : cursor;
+    const waitMinutes = Math.max(0, Math.round((res.departSec - waitBaseSec) / 60));
     if (firstBoardSec === null) firstBoardSec = res.departSec;
     cursor = res.arriveSec;
     prevWasRide = true;
@@ -2266,17 +2282,33 @@ export function findRouteOptions(data, fromId, toId, departInfo = null) {
 
 // Kumpulkan daftar jadwal keberangkatan yang tersedia dalam 1 hari untuk rute terpilih
 // (untuk perencanaan jauh-jauh hari: mis. besok ke Karawang bisa naik 08.05, 11.03, 13.25, 15.34, dst).
-export function getRouteDayDepartures(data, route, dow, { afterSec = 0, limit = 8 } = {}) {
+export function getRouteDayDepartures(
+  data,
+  route,
+  dow,
+  {
+    afterSec = 0,
+    limit = 8,
+    transferBuffers = null,
+    transferBufferMin = 3,
+    transferBufferStationId = null,
+  } = {}
+) {
   if (!data || !route || route.sameStation || !route.legs?.length) return [];
   const baseLines = data.lines || [];
   const byArrival = new Map(); // arriveSec -> best scheduled route (berangkat paling akhir agar minim tunggu)
   let probe = Math.max(0, afterSec);
   const maxProbe = 23 * 3600 + 55 * 60;
+  const maxGuard = Math.max(120, Math.min(limit * 2, 320));
   let guard = 0;
 
-  while (probe <= maxProbe && guard < 120) {
+  while (probe <= maxProbe && guard < maxGuard) {
     guard++;
-    const sched = scheduleRoute(route, { sec: probe, dow }, baseLines);
+    const sched = scheduleRoute(
+      route,
+      { sec: probe, dow, transferBuffers, transferBufferMin, transferBufferStationId },
+      baseLines
+    );
     if (!sched || sched.nextDay || !sched.hasRealSchedule) break;
     // Buang jadwal yang terjebak menginap di stasiun transit sampai kereta pertama esok pagi.
     if (sched.arriveSec >= 86400 && sched.arriveSec - sched.departSec > 5 * 3600) break;
@@ -2500,6 +2532,85 @@ function krlStopIndex(K) {
   return K._idx;
 }
 
+const PLATFORM_DEST_ALIASES = {
+  "tanjung priok": "tanjung priuk",
+  "dukuh atas bni": "dukuh atas",
+  "dukuh atas bank syariah indonesia": "dukuh atas",
+  "lebak bulus grab": "lebak bulus",
+  "lebak bulus bank syariah indonesia": "lebak bulus",
+  "bundaran hi bank dki": "bundaran hi",
+  "bundaran hi bank jakarta": "bundaran hi",
+  "pegangsaan dua": "kelapa gading",
+  "parung panjang": "parungpanjang",
+  "bojong gede": "bojonggede",
+  "metland telaga murni": "metland telagamurni",
+  "kp bandan": "kampung bandan",
+  "sudirman baru bni city": "bni city",
+};
+
+function normPlatformDest(name) {
+  const n = normalize(name);
+  return PLATFORM_DEST_ALIASES[n] || n;
+}
+
+export function resolveStationPlatform(stationId, lineId, dest, viaKey = "", lineById = null) {
+  const P = typeof window !== "undefined" ? window.TRANSIT_PLATFORMS : null;
+  const rules = P?.stations?.[stationId];
+  if (!rules || !rules.length) return "";
+
+  let cands = rules.filter((r) => r.l === lineId);
+  if (!cands.length) return "";
+
+  if (viaKey) {
+    const byVia = cands.filter((r) => r.v === viaKey);
+    if (byVia.length) cands = byVia;
+  } else {
+    const noVia = cands.filter((r) => !r.v);
+    if (noVia.length) cands = noVia;
+  }
+
+  const nd = normPlatformDest(dest);
+  const effectiveDest = lineId === "krl-C" && nd === "jakarta kota" ? "kampung bandan" : nd;
+  const direct = cands.find((r) =>
+    (r.d || []).some(
+      (d) => d === effectiveDest || (effectiveDest && d && (effectiveDest.includes(d) || d.includes(effectiveDest)))
+    )
+  );
+  if (direct) return direct.p;
+
+  const uniquePlats = [...new Set(cands.map((r) => r.p))];
+  if (uniquePlats.length === 1) return uniquePlats[0];
+
+  // Fallback arah koridor untuk stasiun tujuan antara (mis. Depok, Serpong, Tambun)
+  const line = lineById?.[lineId];
+  const stIds = line?.stations;
+  const allStns = typeof window !== "undefined" ? window.TRANSIT_DATA?.stations : null;
+  if (Array.isArray(stIds) && Array.isArray(allStns)) {
+    const curIdx = stIds.indexOf(stationId);
+    if (curIdx >= 0) {
+      const idxOfName = (targetNorm) => {
+        for (let i = 0; i < stIds.length; i++) {
+          const stObj = allStns.find((s) => s.id === stIds[i]);
+          if (stObj && normPlatformDest(stObj.name) === targetNorm) return i;
+        }
+        return -1;
+      };
+      const destIdx = idxOfName(effectiveDest);
+      if (destIdx >= 0 && destIdx !== curIdx) {
+        const wantDir = Math.sign(destIdx - curIdx);
+        const dirMatch = cands.find((r) =>
+          (r.d || []).some((d) => {
+            const ri = idxOfName(d);
+            return ri >= 0 && Math.sign(ri - curIdx) === wantDir;
+          })
+        );
+        if (dirMatch) return dirMatch.p;
+      }
+    }
+  }
+  return "";
+}
+
 export function getStationBoard(st, lineById, now = nowWIB()) {
   const dateLabel = `${HARI[now.dow]}, ${now.d} ${BULAN[now.m - 1]} ${now.y}`;
   if (!isStationOperational(st)) {
@@ -2532,16 +2643,17 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
     if (dep > x.last) {
       x.last = dep;
       x.lastTid = tid ? String(tid) : "";
+      x.lastDest = dest;
     }
   };
   const addAll = (lineId, dest, dep, tid = null, dirIdx = null, viaKey = "") => {
     const sortSec = dep < 4 * 3600 ? dep + 86400 : dep;
-    grp(lineId, dest, viaKey).all.push({ depSec: sortSec, tid, dirIdx });
+    grp(lineId, dest, viaKey).all.push({ depSec: sortSec, tid, dirIdx, dest });
   };
   const addNext = (lineId, dest, dep, tid, dirIdx = null, viaKey = "") => {
     const eff = effTime(dep, now.sec);
     if (eff < 0 || eff - now.sec > HORIZON) return;
-    grp(lineId, dest, viaKey).next.push({ eff, tid, dirIdx });
+    grp(lineId, dest, viaKey).next.push({ eff, tid, dirIdx, dest });
   };
 
   const TT = typeof window !== "undefined" ? window.TRANSIT_TIMETABLES : null;
@@ -2563,11 +2675,11 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
       const rawLineId = (L && (L.line || L.name)) || g.l;
       const lineId = KRL_ALIAS_TO_ID[String(rawLineId).toLowerCase()] || rawLineId;
       // Pisahkan grup papan keberangkatan Blue Line (krl-C) saat cabang via Manggarai & via Pasar Senen
-      // benar-benar bercabang arah fisik dari stasiun ini (Cikarang..Jatinegara -> KPB, atau KPB -> Bekasi/Cikarang).
+      // bercabang/bertemu secara fisik di stasiun ini (Cikarang..Jatinegara -> KPB, atau KPB/Jatinegara -> Bekasi/Cikarang).
       const shouldSplitByVia =
         lineId === "krl-C" &&
         ((isEastCikarang && g.d === "Kampung Bandan") ||
-          (isKpbStation && (g.d === "Bekasi" || g.d === "Cikarang")));
+          ((isKpbStation || st.id === KRL_C_JNG_ID) && (g.d === "Bekasi" || g.d === "Cikarang")));
       for (const r of g.r) {
         const dep = r[0] * 60;
         const ent = RL && (RL[r[1]] || RL[r[1].toUpperCase()]);
@@ -2576,8 +2688,8 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
           ? ent && ent[3] & 1
             ? "via Pasar Senen"
             : ent && ent[3] & 2
-            ? "via Manggarai"
-            : ""
+              ? "via Manggarai"
+              : ""
           : "";
         const batalAkhirPekan = ket.indexOf("Sabtu/Minggu") >= 0;
         if (!(batalAkhirPekan && wknd(now.dow))) {
@@ -2685,15 +2797,75 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
     if (anySynth) srcs.add("synth");
   }
 
+  // Gabungkan grup tujuan yang berbagi lin, peron/jalur, dan cabang via yang sama
+  const mergedGroups = new Map();
   for (const g of groups.values()) {
+    const sampleTid = g.all[0]?.tid || g.next[0]?.tid || "";
+    const sampleRl =
+      sampleTid && window.TRANSIT_RELASI
+        ? window.TRANSIT_RELASI[String(sampleTid)] ||
+        window.TRANSIT_RELASI[String(sampleTid).toUpperCase()]
+        : null;
+    const inferredVia =
+      g.viaKey ||
+      (g.lineId === "krl-C" && sampleRl
+        ? sampleRl[3] & 1
+          ? "via Pasar Senen"
+          : sampleRl[3] & 2
+            ? "via Manggarai"
+            : ""
+        : "");
+    const platform = resolveStationPlatform(st.id, g.lineId, g.dest, inferredVia, lineById);
+    const keepViaSplit = isEastCikarang && st.id !== KRL_C_JNG_ID ? g.viaKey : "";
+    const mergeKey = platform
+      ? `${g.lineId}\u0001P:${platform}\u0001${keepViaSplit}`
+      : `${g.lineId}\u0001D:${g.dest}\u0001${g.viaKey}`;
+
+    let m = mergedGroups.get(mergeKey);
+    if (!m) {
+      m = {
+        lineId: g.lineId,
+        viaKey: g.viaKey || (platform && g.lineId === "krl-C" ? inferredVia : ""),
+        platform,
+        destCounts: new Map(),
+        next: [],
+        all: [],
+        last: 0,
+        lastTid: "",
+        lastDest: "",
+      };
+      mergedGroups.set(mergeKey, m);
+    }
+    const weight = g.all.length || g.next.length || 1;
+    m.destCounts.set(g.dest, (m.destCounts.get(g.dest) || 0) + weight);
+    m.next.push(...g.next);
+    m.all.push(...g.all);
+    if (g.last > m.last) {
+      m.last = g.last;
+      m.lastTid = g.lastTid || "";
+      m.lastDest = g.lastDest || g.dest;
+    }
+  }
+
+  for (const g of mergedGroups.values()) {
+    g.dests = [...g.destCounts.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([d]) => d);
+    g.dest = g.dests.join(" / ");
+
     g.next.sort((x, y) => x.eff - y.eff);
     const seen = new Set();
-    g.next = g.next.filter((r) => (seen.has(r.eff) ? false : (seen.add(r.eff), true)));
+    g.next = g.next.filter((r) => {
+      const k = `${r.eff}|${r.tid || ""}|${r.dest || ""}`;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
 
     g.all.sort((x, y) => x.depSec - y.depSec);
     const seenAll = new Set();
     g.all = g.all.filter((r) => {
-      const k = `${r.depSec}|${r.tid || ""}`;
+      const k = `${r.depSec}|${r.tid || ""}|${r.dest || ""}`;
       if (seenAll.has(k)) return false;
       seenAll.add(k);
       return true;
@@ -2712,18 +2884,17 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
     const via = !rl
       ? ""
       : rl[3] & 1
-      ? "via Pasar Senen"
-      : rl[3] & 2
-      ? "via Manggarai"
-      : rl[0] === "Kpb" || rl[0] === "Jakk"
-      ? "via Kp. Bandan"
-      : "";
+        ? "via Pasar Senen"
+        : rl[3] & 2
+          ? "via Manggarai"
+          : rl[0] === "Kpb" || rl[0] === "Jakk"
+            ? "via Kp. Bandan"
+            : "";
     const cont = tidStr && contMap ? contMap.get(tidStr) || null : null;
     let ket = rl && rl[2] ? rl[2] : "";
     if (!ket && cont && cont.contTid && dest === "Kampung Bandan" && lineId === "krl-C") {
-      ket = `Lanjut dari Kp. Bandan sebagai KA ${cont.contTid} tujuan ${cont.contDest}${
-        cont.contVia ? ` (${cont.contVia})` : ""
-      }`;
+      ket = `Lanjut dari Kp. Bandan sebagai KA ${cont.contTid} tujuan ${cont.contDest}${cont.contVia ? ` (${cont.contVia})` : ""
+        }`;
     } else if (ket === "Lanjut ke Stasiun Jakarta Kota") {
       ket = "Dari Kp. Bandan lanjut ke Stasiun Jakarta Kota (tidak berhenti akhir di Kp. Bandan)";
     }
@@ -2735,6 +2906,7 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
       isNow: mins >= 0 && mins < 1,
       passed: depSec < nowOpSec - 30,
       tid: tidStr,
+      dest: dest || "",
       via,
       racket: Boolean(rl && rl[1]),
       ket,
@@ -2747,35 +2919,59 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
 
   const toBoardItem = (g, includeAll = false) => {
     const line = lineById[g.lineId];
-    const rows = g.next.slice(0, 3).map((r) => formatRow(r.eff, r.tid, r.dirIdx, g.lineId, g.dest));
+    const rows = g.next
+      .slice(0, 3)
+      .map((r) => formatRow(r.eff, r.tid, r.dirIdx, g.lineId, r.dest || g.dest));
     const allRows = includeAll
-      ? g.all.map((r) => formatRow(r.depSec, r.tid, r.dirIdx, g.lineId, g.dest))
+      ? g.all.map((r) => formatRow(r.depSec, r.tid, r.dirIdx, g.lineId, r.dest || g.dest))
       : [];
     return {
-      key: `${g.lineId}-${g.dest}${g.viaKey ? `-${g.viaKey}` : ""}`,
+      key: `${g.lineId}-${g.platform || g.dest}${g.viaKey ? `-${g.viaKey}` : ""}`,
       lineId: g.lineId,
       lineName: line ? getLineDisplayName(line) : resolveKrlMeta(g.lineId)?.name || g.lineId,
       mode: line ? line.mode : "krl",
       dest: g.dest,
+      dests: g.dests,
       viaGroup: g.viaKey || "",
+      platform: g.platform || "",
       firstTime: g.all.length ? clockOf(g.all[0].depSec % 86400) : "",
       lastTime: clockOf(g.last % 86400),
       lastTid: g.lastTid || "",
+      lastDest: g.lastDest || g.dest,
       totalCount: g.all.length,
       rows,
       allRows,
     };
   };
 
-  const list = [...groups.values()]
+  const platformSortNum = (plat) => {
+    if (!plat) return Number.POSITIVE_INFINITY;
+    const m = String(plat).match(/\d+/);
+    return m ? parseInt(m[0], 10) : Number.POSITIVE_INFINITY;
+  };
+
+  const sortByPlatform = (a, b) =>
+    platformSortNum(a.platform) - platformSortNum(b.platform) ||
+    a.platform.localeCompare(b.platform) ||
+    (a.next[0]?.eff ?? Number.POSITIVE_INFINITY) - (b.next[0]?.eff ?? Number.POSITIVE_INFINITY) ||
+    b.all.length - a.all.length ||
+    a.dest.localeCompare(b.dest);
+
+  const list = [...mergedGroups.values()]
     .filter((g) => g.next.length)
-    .sort((a, b) => a.next[0].eff - b.next[0].eff);
+    .sort(sortByPlatform);
 
   const items = list.slice(0, 12).map((g) => toBoardItem(g, false));
 
-  const allItems = [...groups.values()]
+  const allItems = [...mergedGroups.values()]
     .filter((g) => g.all.length)
-    .sort((a, b) => b.all.length - a.all.length || a.dest.localeCompare(b.dest))
+    .sort(
+      (a, b) =>
+        platformSortNum(a.platform) - platformSortNum(b.platform) ||
+        a.platform.localeCompare(b.platform) ||
+        b.all.length - a.all.length ||
+        a.dest.localeCompare(b.dest)
+    )
     .map((g) => toBoardItem(g, true));
 
   const srcBits = [];
@@ -2792,6 +2988,8 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
   if (srcs.has("kalayang"))
     srcBits.push("jadwal operasional Kalayang / Skytrain Bandara Soekarno-Hatta (InJourney Airports · ±13 mnt)");
   if (srcs.has("synth")) srcBits.push("jam operasi resmi MRT Jakarta (estimasi)");
+  if (items.some((g) => g.platform) || allItems.some((g) => g.platform))
+    srcBits.push("jalur/peron dari Wikipedia ID");
 
   return {
     dateLabel,
@@ -2811,9 +3009,13 @@ function gapekaTrainIndex(G) {
     const idx = Object.create(null);
     for (const [sid, grps] of Object.entries(G.stations || {})) {
       for (const grp of grps) {
+        const L = G.lintas?.[grp.l];
+        const rawLineId = (L && (L.line || L.name)) || grp.l || "";
+        const lineId = KRL_ALIAS_TO_ID[String(rawLineId).toLowerCase()] || rawLineId;
+        const dest = grp.d || "";
         for (const row of grp.r || []) {
           const tid = String(row[1]);
-          (idx[tid] || (idx[tid] = [])).push({ sid, min: row[0] });
+          (idx[tid] || (idx[tid] = [])).push({ sid, min: row[0], lineId, dest });
         }
       }
     }
@@ -2824,6 +3026,46 @@ function gapekaTrainIndex(G) {
 
 function canonicalStationKey(name) {
   return normalize(name).replace(/\bpriok\b/g, "priuk");
+}
+
+/**
+ * Bangun peta urutan indeks koridor yang valid dari `startId` ke `destId` untuk jalur linear/bercabang.
+ * Mengembalikan `null` untuk jalur loop (mis. `krl-C` atau shuttle loop BSD Link) atau bila ujung tidak cocok.
+ */
+function buildTripCorridorOrder(line, startId, destId) {
+  const stIds = line?.stations;
+  if (!Array.isArray(stIds) || stIds.length < 2 || !startId || !destId || startId === destId) {
+    return null;
+  }
+  // Jalur loop (Cikarang Loop & shuttle loop BSD Link) memiliki lebih dari satu lintasan valid.
+  if (line.id === "krl-C" || line.mode === "bsd") return null;
+
+  let seq = stIds;
+  // Cabang Nambo pada Lin Bogor (krl-B): Citayam (318841469) bercabang ke Bogor vs Pondok Rajeg..Nambo.
+  if (line.id === "krl-B") {
+    const citayamIdx = stIds.indexOf("318841469");
+    const namboStartIdx = stIds.indexOf("g26-pdr");
+    if (citayamIdx >= 0 && namboStartIdx > citayamIdx) {
+      const startRaw = stIds.indexOf(startId);
+      const destRaw = stIds.indexOf(destId);
+      const usesNamboBranch = startRaw >= namboStartIdx || destRaw >= namboStartIdx;
+      seq = usesNamboBranch
+        ? [...stIds.slice(0, citayamIdx + 1), ...stIds.slice(namboStartIdx)]
+        : stIds.slice(0, namboStartIdx);
+    }
+  }
+
+  const iStart = seq.indexOf(startId);
+  const iDest = seq.indexOf(destId);
+  if (iStart < 0 || iDest < 0 || iStart === iDest) return null;
+
+  const step = iDest > iStart ? 1 : -1;
+  const order = new Map();
+  for (let i = iStart, pos = 0; ; i += step, pos++) {
+    order.set(seq[i], pos);
+    if (i === iDest) break;
+  }
+  return order;
 }
 
 function matchStationOnLine(name, line, stationById) {
@@ -2869,10 +3111,29 @@ export function getDepartureTripStops(station, row, group, { stationById = {}, l
 
   // 1. KRL / Commuter Line via Gapeka 2026 (memiliki nomor KA)
   const G = typeof window !== "undefined" ? window.TRANSIT_GAPEKA : null;
+  const destName = row.dest || group.dest;
+  const destSt = matchStationOnLine(destName, line, stationById);
+  const corridorOrder = buildTripCorridorOrder(line, station.id, destSt?.id);
+  const lineStationSet = Array.isArray(line?.stations) && line.stations.length ? new Set(line.stations) : null;
+  const destKey = canonicalStationKey(destName);
+  const isPlausibleHop = (prevStop, nextSt, nextSec) => {
+    if (!prevStop) return true;
+    const dt = nextSec - prevStop.sec;
+    if (dt < 0) return false;
+    const maxHopSec = Math.max(45 * 60, estimateHopSec(prevStop.station, nextSt) * 3);
+    return dt <= maxHopSec;
+  };
+
   if (row.tid && G) {
     const idx = gapekaTrainIndex(G);
-    const rawHits = idx?.[String(row.tid)] || idx?.[String(row.tid).toUpperCase()];
-    if (rawHits && rawHits.length > 0) {
+    const allHits = idx?.[String(row.tid)] || idx?.[String(row.tid).toUpperCase()];
+    // Kunci ke satu perjalanan pada jalur (lineId) dan tujuan (dest) yang sama
+    const rawHits = (allHits || []).filter((h) => {
+      if (group.lineId && h.lineId && h.lineId !== group.lineId) return false;
+      if (destKey && h.dest && canonicalStationKey(h.dest) !== destKey) return false;
+      return true;
+    });
+    if (rawHits.length > 0) {
       const startMin = Math.round((row.depSec || 0) / 60) % 1440;
       const normalized = rawHits
         .map((h) => {
@@ -2889,23 +3150,38 @@ export function getDepartureTripStops(station, row, group, { stationById = {}, l
       if (startIdx >= 0) {
         const seen = new Set();
         const stops = [];
+        let lastCorridorPos = -1;
         for (let i = startIdx; i < normalized.length; i++) {
           const h = normalized[i];
           if (seen.has(h.sid)) continue;
           const st = stationById[h.sid];
           if (!st || !isStationOperational(st)) continue;
-          seen.add(h.sid);
+
+          // Tolak stasiun di luar koridor jalur (kecuali tujuan lanjutan eksplisit, mis. Jakarta Kota dari KPB)
+          if (lineStationSet && !lineStationSet.has(h.sid) && h.sid !== destSt?.id) continue;
+
+          // Kunci pada segmen & arah koridor yang valid (asal -> tujuan), tanpa berbalik arah
+          if (corridorOrder) {
+            const pos = corridorOrder.get(h.sid);
+            if (pos === undefined || pos <= lastCorridorPos) continue;
+          }
+
           const sec = h.min * 60;
+          const prevStop = stops.length > 0 ? stops[stops.length - 1] : null;
+          if (prevStop && !isPlausibleHop(prevStop, st, sec)) continue;
+
+          seen.add(h.sid);
+          if (corridorOrder) lastCorridorPos = corridorOrder.get(h.sid);
           stops.push({
             station: st,
             sec,
             time: clockOf(sec),
             exact: true,
           });
+          if (destSt && h.sid === destSt.id) break;
         }
 
         // Lengkapi stasiun tujuan akhir kereta (di Gapeka stasiun akhir tidak punya baris keberangkatan)
-        const destSt = matchStationOnLine(group.dest, line, stationById);
         if (destSt && !seen.has(destSt.id) && stops.length > 0) {
           const prev = stops[stops.length - 1];
           // Segmen Kampung Bandan -> Jakarta Kota ~5 menit (sesuai Gapeka 2026: 22.00->22.05, 23.39->23.44)
@@ -2925,16 +3201,15 @@ export function getDepartureTripStops(station, row, group, { stationById = {}, l
         const continuation =
           contRaw && contRaw.contTid
             ? {
-                tid: contRaw.contTid,
-                dest: contRaw.contDest || "",
-                via: contRaw.contVia || "",
-                time: contRaw.contTime || "",
-                note:
-                  contRaw.explicitNote ||
-                  `Lanjut dari Kampung Bandan sebagai KA ${contRaw.contTid} tujuan ${contRaw.contDest}${
-                    contRaw.contVia ? ` (${contRaw.contVia})` : ""
-                  }`,
-              }
+              tid: contRaw.contTid,
+              dest: contRaw.contDest || "",
+              via: contRaw.contVia || "",
+              time: contRaw.contTime || "",
+              note:
+                contRaw.explicitNote ||
+                `Lanjut dari Kampung Bandan sebagai KA ${contRaw.contTid} tujuan ${contRaw.contDest}${contRaw.contVia ? ` (${contRaw.contVia})` : ""
+                }`,
+            }
             : null;
 
         if (stops.length >= 2) {
@@ -2966,24 +3241,33 @@ export function getDepartureTripStops(station, row, group, { stationById = {}, l
         if (!hit || hit[2] < startOff) continue;
         const st = stationById[sid];
         if (!st || !isStationOperational(st)) continue;
+        if (lineStationSet && !lineStationSet.has(sid) && sid !== destSt?.id) continue;
         matches.push({ station: st, off: hit[2] });
       }
       matches.sort((a, b) => a.off - b.off);
       const seen = new Set();
       const stops = [];
+      let lastCorridorPos = -1;
       for (const m of matches) {
         if (seen.has(m.station.id)) continue;
-        seen.add(m.station.id);
+        if (corridorOrder) {
+          const pos = corridorOrder.get(m.station.id);
+          if (pos === undefined || pos <= lastCorridorPos) continue;
+        }
         const sec = (row.depSec || 0) + (m.off - startOff);
+        const prevStop = stops.length > 0 ? stops[stops.length - 1] : null;
+        if (prevStop && !isPlausibleHop(prevStop, m.station, sec)) continue;
+        seen.add(m.station.id);
+        if (corridorOrder) lastCorridorPos = corridorOrder.get(m.station.id);
         stops.push({
           station: m.station,
           sec,
           time: clockOf(sec),
           exact: true,
         });
+        if (destSt && m.station.id === destSt.id) break;
       }
       // Lengkapi stasiun tujuan akhir (di TT.synth, stasiun akhir arah tersebut tidak masuk indeks keberangkatan)
-      const destSt = matchStationOnLine(group.dest, line, stationById);
       if (destSt && !seen.has(destSt.id) && stops.length > 0) {
         const prev = stops[stops.length - 1];
         const arrSec = prev.sec + estimateHopSec(prev.station, destSt);
@@ -3598,16 +3882,16 @@ export function estimateRouteFare(route, departInfo = null) {
     const tripTotalFare = totalFare * mult;
     const prepaidEntries = isRoundTrip
       ? [
-          ...prepaidSegments.map((seg) => ({ phase: "Pergi", seg })),
-          ...[...prepaidSegments].reverse().map((seg) => ({ phase: "Pulang", seg })),
-        ]
+        ...prepaidSegments.map((seg) => ({ phase: "Pergi", seg })),
+        ...[...prepaidSegments].reverse().map((seg) => ({ phase: "Pulang", seg })),
+      ]
       : prepaidSegments.map((seg) => ({ phase: "Pergi", seg }));
 
     const kmtEntries = isRoundTrip
       ? [
-          ...kmtOrTicketSegments.map((seg) => ({ phase: "Pergi", seg })),
-          ...[...kmtOrTicketSegments].reverse().map((seg) => ({ phase: "Pulang", seg })),
-        ]
+        ...kmtOrTicketSegments.map((seg) => ({ phase: "Pergi", seg })),
+        ...[...kmtOrTicketSegments].reverse().map((seg) => ({ phase: "Pulang", seg })),
+      ]
       : kmtOrTicketSegments.map((seg) => ({ phase: "Pergi", seg }));
 
     const prepaidPlan = simulateCardPlan(prepaidEntries);
@@ -3621,8 +3905,8 @@ export function estimateRouteFare(route, departInfo = null) {
         tripTotalFare === 0
           ? "Rp 0 (Gratis)"
           : allExact
-          ? formatRupiah(tripTotalFare)
-          : `~${formatRupiah(tripTotalFare)}`,
+            ? formatRupiah(tripTotalFare)
+            : `~${formatRupiah(tripTotalFare)}`,
       prepaidFare: prepaidPlan.totalCardFare,
       ticketFare,
       basoettaFare,

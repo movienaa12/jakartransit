@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronDown,
   ChevronRight,
+  ChevronUp,
   Crosshair,
   Info,
   Layers,
@@ -198,6 +199,7 @@ export default function App() {
   const [destId, setDestId] = useState(null);
   const [departDate, setDepartDate] = useState(""); // "" = hari ini (WIB), atau "YYYY-MM-DD"
   const [departTime, setDepartTime] = useState(""); // "" = sekarang (WIB), "any" = kapan saja, atau "HH:MM"
+  const [transferBuffers, setTransferBuffers] = useState({}); // { [stationId]: menit }
   const [selectedRouteVia, setSelectedRouteVia] = useState(null);
   const [clockTick, setClockTick] = useState(0);
 
@@ -209,10 +211,32 @@ export default function App() {
 
   useEffect(() => {
     setSelectedRouteVia(null);
+    setTransferBuffers({});
   }, [originId, destId]);
 
+  const handleChangeTransferBuffer = useCallback((stationId, minutes) => {
+    if (!stationId) return;
+    setTransferBuffers((prev) => {
+      const next = { ...prev };
+      if (!minutes || minutes <= 3) delete next[stationId];
+      else next[stationId] = minutes;
+      return next;
+    });
+  }, []);
+
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [showLegendLines, setShowLegendLines] = useState(false);
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== "undefined" ? window.matchMedia("(max-width: 767px)").matches : false
+  );
   const [aboutOpen, setAboutOpen] = useState(false);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 767px)");
+    const onChange = (e) => setIsMobile(e.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
   const [locating, setLocating] = useState(false);
   const [locatingOrigin, setLocatingOrigin] = useState(false);
   const [mapReady, setMapReady] = useState(false);
@@ -264,13 +288,13 @@ export default function App() {
     }
 
     return {
-      departInfo: { ...parsed, sec },
+      departInfo: { ...parsed, sec, transferBuffers },
       todayIso: tIso,
       tomorrowIso: tmIso,
       activeDateIso: effIso,
       defaultTimeLabel: liveLabel,
     };
-  }, [departDate, departTime, clockTick]);
+  }, [departDate, departTime, transferBuffers, clockTick]);
 
   const routeOptions = useMemo(() => {
     if (!data || !originId || !destId) return [];
@@ -287,13 +311,14 @@ export default function App() {
 
   const dayDepartures = useMemo(() => {
     if (!data || !route || route.sameStation) return [];
-    const isTodayLive = activeDateIso === todayIso && departTime === "";
-    const scanFrom = isTodayLive ? departInfo.sec : 4 * 3600;
+    const isAnytime = departTime === "any";
+    const scanFrom = isAnytime ? 4 * 3600 : departInfo.sec;
     return getRouteDayDepartures(data, route, departInfo.dow, {
       afterSec: scanFrom,
-      limit: 8,
+      limit: isAnytime ? 200 : 8,
+      transferBuffers,
     });
-  }, [data, route, activeDateIso, todayIso, departTime, departInfo]);
+  }, [data, route, departTime, departInfo, transferBuffers]);
 
   const groupedLines = useMemo(() => {
     if (!data) return [];
@@ -743,6 +768,7 @@ export default function App() {
       {/* ══════════ SIDEBAR (Desktop) / BOTTOM SHEET (Mobile) ══════════ */}
       <aside
         aria-label="Panel transit, jalur, dan stasiun"
+        inert={isMobile && !sheetOpen}
         className={`fixed inset-x-0 bottom-0 z-30 flex h-[85dvh] flex-col rounded-t-3xl border-t border-border bg-background shadow-2xl transition-transform duration-300 ease-out motion-reduce:transition-none md:static md:z-20 md:h-full md:w-[380px] md:shrink-0 md:translate-y-0 md:rounded-none md:border-t-0 md:border-r md:shadow-none lg:w-[416px] ${
           sheetOpen ? "translate-y-0" : "pointer-events-none translate-y-full md:pointer-events-auto"
         }`}
@@ -953,6 +979,7 @@ export default function App() {
                     tomorrowIso={tomorrowIso}
                     departTime={departTime}
                     departInfo={departInfo}
+                    transferBuffers={transferBuffers}
                     defaultTimeLabel={defaultTimeLabel}
                     locatingOrigin={locatingOrigin}
                     onSetOrigin={setOriginId}
@@ -960,6 +987,7 @@ export default function App() {
                     onSelectRouteIdx={(idx) =>
                       setSelectedRouteVia(routeOptions[idx]?.viaLabel || null)
                     }
+                    onChangeTransferBuffer={handleChangeTransferBuffer}
                     onChangeDepartDate={(nextIso) => {
                       const next = !nextIso || nextIso === todayIso ? "" : nextIso;
                       setDepartDate(next);
@@ -985,6 +1013,7 @@ export default function App() {
                       setDestId(null);
                       setDepartDate("");
                       setDepartTime("");
+                      setTransferBuffers({});
                       setSelectedRouteVia(null);
                       mapApiRef.current?.clearHighlights();
                     }}
@@ -1111,17 +1140,8 @@ export default function App() {
                                         }`}
                                     </span>
                                     {fareInfo && (
-                                      <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px] font-semibold text-muted-foreground tabular-nums">
-                                        <span className="rounded-md bg-muted px-1.5 py-0.5 text-foreground">
-                                          {fareInfo.fareSummary}
-                                        </span>
-                                        <span>
-                                          {fareInfo.tapPolicy === "prepaid"
-                                            ? `· Min. tap ${fareInfo.minBalanceLabel}`
-                                            : fareInfo.tapPolicy === "kmt-or-ticket"
-                                            ? `· ${fareInfo.minBalanceLabel}`
-                                            : "· Tanpa kartu tap"}
-                                        </span>
+                                      <span className="mt-1 inline-flex items-center rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-semibold text-foreground tabular-nums">
+                                        {fareInfo.fareSummary}
                                       </span>
                                     )}
                                   </span>
@@ -1290,16 +1310,16 @@ export default function App() {
                                       Belum beroperasi
                                     </Badge>
                                   )}
+                                </span>
+                                <span className="mt-0.5 flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
                                   {codes.length > 0 && (
                                     <StationExtraCodePills
                                       codes={codes}
-                                      maxVisible={3}
+                                      maxVisible={2}
                                       className="shrink-0"
                                     />
                                   )}
-                                </span>
-                                <span className="mt-0.5 block truncate text-[11.5px] text-muted-foreground">
-                                  {subtitleText}
+                                  <span className="min-w-0 truncate">{subtitleText}</span>
                                 </span>
                               </span>
                               <ChevronRight
@@ -1387,13 +1407,8 @@ export default function App() {
               <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-2xs">
                 <ModeIcon mode="all" className="size-4" />
               </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[13.5px] font-bold text-foreground">
-                  {mobileSearchLabel}
-                </span>
-                <span className="block truncate text-[11px] font-medium text-muted-foreground">
-                  Transit Jakarta · MRT, Commuter, LRT, BSD Link
-                </span>
+              <span className="min-w-0 flex-1 truncate text-[13.5px] font-bold text-foreground">
+                {mobileSearchLabel}
               </span>
               <Search className="mr-1 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
             </button>
@@ -1439,8 +1454,8 @@ export default function App() {
             <Crosshair className={`size-4 ${locating ? "animate-spin" : ""}`} aria-hidden="true" />
           </Button>
 
-          {/* Zoom + / - terpadu */}
-          <div className="flex flex-col overflow-hidden rounded-2xl border border-border/80 bg-card/95 shadow-md backdrop-blur-md md:rounded-xl">
+          {/* Zoom + / - terpadu (desktop saja; mobile pakai pinch-to-zoom) */}
+          <div className="hidden flex-col overflow-hidden rounded-2xl border border-border/80 bg-card/95 shadow-md backdrop-blur-md md:flex md:rounded-xl">
             <Button
               type="button"
               variant="ghost"
@@ -1500,7 +1515,28 @@ export default function App() {
                 className="ptj-scroll max-h-[76vh] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-3xl border border-border bg-popover p-4 shadow-xl"
               >
                 <div className="space-y-3.5">
-                  {/* Bagian 1: Simbol Peta & Stasiun Transit */}
+                  {/* Bagian 1: Gaya Peta (paling sering diubah) */}
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-foreground">Gaya peta</span>
+                    <Select value={basemap} onValueChange={setBasemap}>
+                      <SelectTrigger
+                        size="sm"
+                        aria-label="Pilih gaya basemap"
+                        className="w-36 rounded-xl bg-background text-xs"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent position="popper" className="z-50">
+                        <SelectItem value="light">Terang</SelectItem>
+                        <SelectItem value="dark">Gelap</SelectItem>
+                        <SelectItem value="osm">OpenStreetMap</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <Separator />
+
+                  {/* Bagian 2: Simbol Peta & Stasiun Transit */}
                   <div>
                     <p className="mb-2.5 text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
                       Legenda Stasiun &amp; Transfer
@@ -1547,7 +1583,7 @@ export default function App() {
                         </span>
                         <span className="min-w-0">
                           <span className="block font-bold text-foreground">Stasiun Transit</span>
-                          <span className="block text-[10.5px] leading-snug text-muted-foreground">
+                          <span className="block text-xs leading-snug text-muted-foreground">
                             Tidak perlu keluar bangunan stasiun
                           </span>
                         </span>
@@ -1579,64 +1615,56 @@ export default function App() {
 
                   <Separator />
 
-                  {/* Bagian 2: Jalur Transit Aktif (hanya rute yang ada di data, klik untuk sorot) */}
+                  {/* Bagian 3: Jalur Transit Aktif (collapsible agar popover tetap ringkas) */}
                   <div>
-                    <div className="mb-2 flex items-center justify-between gap-2">
-                      <p className="text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
-                        Jalur Transit
-                      </p>
-                      <span className="text-[10px] font-medium text-muted-foreground">
-                        Ketuk untuk sorot
+                    <button
+                      type="button"
+                      aria-expanded={showLegendLines}
+                      onClick={() => setShowLegendLines((v) => !v)}
+                      className="flex min-h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-1.5 py-1 text-left transition-colors hover:bg-muted/70"
+                    >
+                      <span className="text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
+                        Jalur Transit ({(data?.lines || []).length})
                       </span>
-                    </div>
-                    <ul className="grid grid-cols-2 gap-1 text-[11.5px] font-medium text-foreground">
-                      {(data?.lines || [])
-                        .slice()
-                        .sort(sortLines)
-                        .map((l) => (
-                          <li key={l.id}>
-                            <button
-                              type="button"
-                              onClick={() => handleSelectLine(l.id, { keepOpen: false })}
-                              className="flex w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-xl px-1.5 py-1 text-left transition-colors hover:bg-muted"
-                            >
-                              <ModeRingBadge mode={l.mode} line={l} size="xs" />
-                              <span className="truncate">
-                                {getLineDisplayName(l)
-                                  .replace("Commuter Line ", "")
-                                  .replace("MRT Jakarta ", "MRT ")
-                                  .replace("LRT Jabodebek ", "LRT ")
-                                  .replace("LRT Jakarta ", "LRTJ ")
-                                  .replace("BSD Link ", "")}
-                              </span>
-                            </button>
-                          </li>
-                        ))}
-                    </ul>
-                  </div>
-
-                  <Separator />
-
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-muted-foreground">Gaya peta</span>
-                    <Select value={basemap} onValueChange={setBasemap}>
-                      <SelectTrigger
-                        size="sm"
-                        aria-label="Pilih gaya basemap"
-                        className="w-32 rounded-xl bg-background text-xs"
-                      >
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent position="popper" className="z-50">
-                        <SelectItem value="light">Terang</SelectItem>
-                        <SelectItem value="dark">Gelap</SelectItem>
-                        <SelectItem value="osm">OpenStreetMap</SelectItem>
-                      </SelectContent>
-                    </Select>
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary">
+                        {showLegendLines ? "Tutup" : "Lihat"}
+                        {showLegendLines ? (
+                          <ChevronUp className="size-3.5" aria-hidden="true" />
+                        ) : (
+                          <ChevronDown className="size-3.5" aria-hidden="true" />
+                        )}
+                      </span>
+                    </button>
+                    {showLegendLines && (
+                      <ul className="mt-2 grid grid-cols-2 gap-1.5 text-xs font-medium text-foreground">
+                        {(data?.lines || [])
+                          .slice()
+                          .sort(sortLines)
+                          .map((l) => (
+                            <li key={l.id}>
+                              <button
+                                type="button"
+                                onClick={() => handleSelectLine(l.id, { keepOpen: false })}
+                                className="flex min-h-9 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-xl px-1.5 py-1 text-left transition-colors hover:bg-muted"
+                              >
+                                <ModeRingBadge mode={l.mode} line={l} size="xs" />
+                                <span className="truncate">
+                                  {getLineDisplayName(l)
+                                    .replace("Commuter Line ", "")
+                                    .replace("MRT Jakarta ", "MRT ")
+                                    .replace("LRT Jabodebek ", "LRT ")
+                                    .replace("LRT Jakarta ", "LRTJ ")
+                                    .replace("BSD Link ", "")}
+                                </span>
+                              </button>
+                            </li>
+                          ))}
+                      </ul>
+                    )}
                   </div>
 
                   {stats && (
-                    <p className="border-t border-border/60 pt-2 text-[11px] tabular-nums text-muted-foreground">
+                    <p className="border-t border-border/60 pt-2 text-xs tabular-nums text-muted-foreground">
                       {stats.totalLines} jalur · {stats.railStations} stasiun
                       {stats.tjHaltes > 0 ? ` · ${stats.tjHaltes} halte` : ""}
                     </p>

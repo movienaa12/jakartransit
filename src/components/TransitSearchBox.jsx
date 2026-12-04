@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ModeIcon, ModeRingBadge, StationExtraCodePills, StationRingCluster } from "@/components/DetailPanels.jsx";
-import { MODE_META, runSearch } from "@/lib/transit.js";
+import { ModeRingBadge, StationExtraCodePills, StationRingCluster } from "@/components/DetailPanels.jsx";
+import { runSearch } from "@/lib/transit.js";
 
 export default function TransitSearchBox({
   id,
@@ -162,7 +162,6 @@ export default function TransitSearchBox({
             </li>
           ) : (
             results.map((item, idx) => {
-              const meta = MODE_META[item.mode] || MODE_META.tj;
               const isInactive = item.type === "station" && item.operational === false;
               return (
                 <li key={`${item.type}-${item.id}`} role="option" aria-selected={idx === activeIdx}>
@@ -207,17 +206,6 @@ export default function TransitSearchBox({
                           {isInactive ? "Belum aktif" : item.sub}
                         </span>
                       </span>
-                    </span>
-                    <span
-                      title={isInactive ? `${meta.label} · Belum aktif` : meta.label}
-                      className={`flex size-7 shrink-0 items-center justify-center rounded-lg ${
-                        isInactive
-                          ? "bg-muted/60 text-muted-foreground/70"
-                          : "bg-muted/80 text-muted-foreground"
-                      }`}
-                    >
-                      <ModeIcon mode={item.mode} className="size-3.5" />
-                      <span className="sr-only">{meta.label}</span>
                     </span>
                   </button>
                 </li>
