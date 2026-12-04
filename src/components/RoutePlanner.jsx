@@ -56,7 +56,7 @@ const SPEED_TAG_META = {
       "h-5 rounded-full border border-primary/35 bg-accent px-2 text-[11px] font-bold text-accent-foreground",
   },
   slowest: {
-    label: "Paling lambat",
+    label: "Alternatif",
     variant: "secondary",
     className:
       "h-5 rounded-full border border-border/80 bg-muted px-2 text-[11px] font-bold text-muted-foreground",
@@ -1108,7 +1108,7 @@ export default function RoutePlanner({
                             <div
                               role="group"
                               aria-label={`Pilih minimal jeda tunggu di ${activeBufferStation.name}`}
-                              className="grid grid-cols-3 gap-2 rounded-xl bg-muted p-1.5 sm:grid-cols-5"
+                              className="grid grid-cols-5 gap-1 rounded-xl bg-muted p-1"
                             >
                               {TRANSFER_BUFFERS.map((b) => {
                                 const active = activeStationBufferMin === b.min;
@@ -1120,7 +1120,7 @@ export default function RoutePlanner({
                                     onClick={() =>
                                       onChangeTransferBuffer?.(activeBufferStation.id, b.min)
                                     }
-                                    className={`min-h-11 cursor-pointer rounded-lg px-2 text-xs font-bold transition-all md:h-9 md:min-h-0 ${
+                                    className={`min-h-10 cursor-pointer whitespace-nowrap rounded-lg px-1 text-[11px] font-bold transition-all md:h-9 md:min-h-0 ${
                                       active
                                         ? "bg-card text-foreground shadow-2xs"
                                         : "text-muted-foreground hover:text-foreground"
@@ -1186,11 +1186,11 @@ export default function RoutePlanner({
                 </Card>
               )}
 
-              {/* Daftar Opsi Rute bergaya Google Maps (Tercepat / Paling lambat + rantai jalur) */}
+              {/* Daftar Opsi Rute bergaya Google Maps (Tercepat / Alternatif + rantai jalur) */}
               {routeOptions.length > 1 && (
                 <Card
                   size="sm"
-                  className="gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card py-0 shadow-xs ring-0"
+                  className="gap-0 overflow-hidden rounded-2xl border border-border/80 bg-card py-0 shadow-xs ring-0"
                 >
                   <div className="flex items-center justify-between border-b border-border/60 bg-muted/35 px-4 py-2">
                     <span className="text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
@@ -1250,16 +1250,10 @@ export default function RoutePlanner({
                               </span>
                             </div>
 
-                            {/* Baris 2: Rantai segmen jalur ala Google Maps */}
+                            {/* Baris 2: Rantai segmen jalur (chevron menempel di kanan pil agar baris baru tidak diawali '>') */}
                             <div className="flex flex-wrap items-center gap-1 text-[11px]">
                               {opt.legs.map((leg, li) => (
                                 <span key={li} className="inline-flex items-center gap-1">
-                                  {li > 0 && (
-                                    <ChevronRight
-                                      className="size-3 shrink-0 text-muted-foreground/70"
-                                      aria-hidden="true"
-                                    />
-                                  )}
                                   {leg.type === "walk" ? (
                                     <span className="inline-flex items-center gap-0.5 rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-semibold text-muted-foreground">
                                       <Footprints className="size-3" aria-hidden="true" />
@@ -1277,29 +1271,40 @@ export default function RoutePlanner({
                                       </span>
                                     </span>
                                   )}
+                                  {li < opt.legs.length - 1 && (
+                                    <ChevronRight
+                                      className="size-3 shrink-0 text-muted-foreground/70"
+                                      aria-hidden="true"
+                                    />
+                                  )}
                                 </span>
                               ))}
-                              {opt.viaLabel && opt.viaLabel !== "Langsung" && (
-                                <span className="text-[11px] font-semibold text-muted-foreground">
-                                  · {opt.viaLabel}
-                                </span>
-                              )}
                             </div>
 
-                            {/* Baris 3: Ringkasan transit, jalan kaki & estimasi tarif */}
-                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
+                            {/* Baris 3: Ringkasan via, transit, jalan kaki & estimasi tarif */}
+                            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-muted-foreground">
+                              {opt.viaLabel && opt.viaLabel !== "Langsung" && (
+                                <>
+                                  <span className="font-semibold text-foreground/80">
+                                    {opt.viaLabel}
+                                  </span>
+                                  <span aria-hidden="true">·</span>
+                                </>
+                              )}
                               <span className="tabular-nums">
                                 {opt.transfers === 0 ? "Langsung" : `${opt.transfers}× transit`}
                               </span>
                               {totalWalkMin > 0 && (
                                 <span className="inline-flex items-center gap-0.5 tabular-nums">
-                                  · <Footprints className="size-3" aria-hidden="true" />
+                                  <span aria-hidden="true">·</span>
+                                  <Footprints className="size-3" aria-hidden="true" />
                                   {totalWalkMin} mnt
                                 </span>
                               )}
                               {optFare && (
                                 <span className="inline-flex items-center gap-1 font-bold tabular-nums text-foreground">
-                                  · <Ticket className="size-3 text-muted-foreground" aria-hidden="true" />
+                                  <span aria-hidden="true">·</span>
+                                  <Ticket className="size-3 text-muted-foreground" aria-hidden="true" />
                                   {isRoundTrip
                                     ? `${optFare.roundTrip.totalFareLabel} PP`
                                     : optFare.oneWay.totalFareLabel}

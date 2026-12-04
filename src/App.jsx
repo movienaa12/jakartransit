@@ -98,6 +98,15 @@ function writeStorage(key, value) {
   }
 }
 
+function routeOptionKey(opt) {
+  if (!opt) return "";
+  const lines = (opt.legs || [])
+    .filter((l) => l.type === "ride")
+    .map((l) => l.line?.id || "")
+    .join(">");
+  return `${opt.viaLabel || ""}|${lines}`;
+}
+
 function dateIsoFromParts(y, m, d) {
   const dt = new Date(Date.UTC(y, m - 1, d));
   const yy = dt.getUTCFullYear();
@@ -320,7 +329,7 @@ export default function App() {
 
   const activeRouteIdx = useMemo(() => {
     if (!selectedRouteVia) return 0;
-    const idx = routeOptions.findIndex((o) => o.viaLabel === selectedRouteVia);
+    const idx = routeOptions.findIndex((o) => routeOptionKey(o) === selectedRouteVia);
     return idx >= 0 ? idx : 0;
   }, [routeOptions, selectedRouteVia]);
 
@@ -1027,7 +1036,7 @@ export default function App() {
                     onSetOrigin={setOriginId}
                     onSetDest={setDestId}
                     onSelectRouteIdx={(idx) =>
-                      setSelectedRouteVia(routeOptions[idx]?.viaLabel || null)
+                      setSelectedRouteVia(routeOptionKey(routeOptions[idx]) || null)
                     }
                     onChangeTransferBuffer={handleChangeTransferBuffer}
                     onChangeDepartDate={(nextIso) => {
@@ -1043,7 +1052,7 @@ export default function App() {
                       }
                     }}
                     onPickDeparture={(slot) => {
-                      setSelectedRouteVia(slot.viaLabel || route?.viaLabel || null);
+                      setSelectedRouteVia(routeOptionKey(slot) || routeOptionKey(route) || null);
                       setDepartTime(clockOf(slot.departSec));
                     }}
                     onSwap={() => {

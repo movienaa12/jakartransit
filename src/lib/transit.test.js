@@ -1652,3 +1652,44 @@ test("MRT Jakarta and Kalayang official schedules match operator endpoints and p
     globalThis.window = prevWindow;
   }
 });
+
+test("findRouteOptions prevents Full Racket loop leak, deduplicates options, and keeps cross-mode detours non-loop", () => {
+  const jkt = { sec: 9 * 3600, dow: 5 };
+  const blokM = byName("Blok M BCA");
+  const bekasi = byName("Bekasi");
+  const karawang = byName("Karawang");
+  const duri = byName("Duri");
+  const bogor = byName("Bogor");
+
+  for (const dest of [bekasi, karawang]) {
+    const opts = findRouteOptions(data, blokM.id, dest.id, jkt);
+    const nonLoop = opts.filter((o) => !o.isLoopAlt);
+    const loop = opts.filter((o) => o.isLoopAlt);
+
+    assert.ok(nonLoop.length >= 1, `expected non-loop option for Blok M -> ${dest.name}`);
+    assert.ok(loop.length >= 1, `expected loop option for Blok M -> ${dest.name}`);
+    assert.equal(
+      nonLoop.some((o) => o.isFullRacket),
+      false,
+      `Full Racket leaked into non-loop options for Blok M -> ${dest.name}`
+    );
+
+    const keys = opts.map((o) => {
+      const chain = o.legs
+        .filter((s) => s.type === "ride")
+        .map((s) => s.line.id)
+        .join(">");
+      return `${chain}|${o.viaLabel || ""}|${o.isLoopAlt ? 1 : 0}`;
+    });
+    assert.equal(new Set(keys).size, keys.length, `duplicate options found for Blok M -> ${dest.name}`);
+  }
+
+  const duriBogor = findRouteOptions(data, duri.id, bogor.id, jkt);
+  assert.ok(duriBogor.length >= 1);
+  for (const opt of duriBogor) {
+    const rideIds = opt.legs.filter((s) => s.type === "ride").map((s) => s.line.id);
+    if (rideIds.some((id) => id.startsWith("lrt-"))) {
+      assert.equal(opt.isLoopAlt, false, "non-loop cross-mode LRT detour must not be marked isLoopAlt");
+    }
+  }
+});

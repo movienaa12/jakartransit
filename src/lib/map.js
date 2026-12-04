@@ -669,8 +669,8 @@ export function createTransitMap(container, data, callbacks = {}) {
           })
           .addTo(routeGroup);
 
-        // Lencana kode lin ringkas di titik tengah segmen panjang (>= 3 stasiun) agar tidak menumpuk
-        if (leg.stops.length >= 3 && pts.length >= 2 && vis.code) {
+        // Lencana kode lin ringkas di titik tengah segmen panjang (>= 5 stasiun) agar tidak bertabrakan dengan penanda ujung/transit
+        if (leg.stops.length >= 5 && pts.length >= 2 && vis.code) {
           const midPt = pts[Math.floor(pts.length / 2)];
           const isSquare = vis.shape === "square";
           const codeLabel = escapeHtml(String(vis.code).slice(0, 3));
@@ -782,8 +782,8 @@ export function createTransitMap(container, data, callbacks = {}) {
       }`,
       {
         permanent: true,
-        direction: "top",
-        offset: [0, -33],
+        direction: "bottom",
+        offset: [0, 8],
         className: "ptj-route-callout ptj-route-callout--end",
         opacity: 1,
       }

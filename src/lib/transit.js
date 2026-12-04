@@ -2139,6 +2139,13 @@ function routeSignature(r) {
     .join("|");
 }
 
+function rideLineChain(r) {
+  return (r.legs || [])
+    .filter((l) => l.type === "ride")
+    .map((l) => l.line?.id || "")
+    .join(">");
+}
+
 export function findRouteOptions(data, fromId, toId, departInfo = null) {
   if (!data || !fromId || !toId) return [];
   const graph = getGraph(data);
@@ -2219,7 +2226,7 @@ export function findRouteOptions(data, fromId, toId, departInfo = null) {
     const blockSets = [];
     if (usesSouth) {
       const b = new Set([KRL_C_MTR_ID, KRL_C_MRI_ID].filter((id) => id !== fromId && id !== toId));
-      if (b.size) blockSets.push(b);
+      if (b.size) blockSets.push({ blocked: b, expectSide: "north" });
     }
     if (usesNorth) {
       // Blokir hanya koridor Gang Sentiong–Kramat–Pondok Jati supaya rute dipaksa memutar lewat
@@ -2228,11 +2235,11 @@ export function findRouteOptions(data, fromId, toId, departInfo = null) {
       const b = new Set(
         [KRL_C_POK_ID, KRL_C_KMT_ID, KRL_C_GST_ID].filter((id) => id !== fromId && id !== toId)
       );
-      if (b.size) blockSets.push(b);
+      if (b.size) blockSets.push({ blocked: b, expectSide: "south" });
     }
 
     const noBasoetta = isAirportTrip ? null : new Set(["krl-A"]);
-    for (const blocked of blockSets) {
+    for (const { blocked, expectSide } of blockSets) {
       const alt = runDijkstra(graph, fromId, toId, blocked, noBasoetta);
       if (!alt) continue;
       const sig = routeSignature(alt);
@@ -2240,9 +2247,19 @@ export function findRouteOptions(data, fromId, toId, departInfo = null) {
       if (alt.transfers > cBase.transfers + 1) continue;
       if (alt.totalMinutes > cBase.totalMinutes * 1.75 + 20) continue;
       seen.add(sig);
-      // Tandai sebagai rute memutar (lingkar Cikarang arah sebaliknya): ditampilkan lewat pilihan
-      // "Memutar" di UI, bukan dibandingkan sebagai Tercepat/Paling lambat.
-      alt._loopAlt = true;
+      // Tandai _loopAlt hanya bila benar-benar mengambil sisi lingkar seberang / Full Racket di krl-C
+      // (bukan alternatif lintas moda non-loop seperti Duri -> Bogor yang beralih ke LRT).
+      const altCLeg = alt.legs.find((l) => l.type === "ride" && l.line.id === "krl-C");
+      const altCIds = new Set((altCLeg?.stops || []).map((s) => s.id));
+      const altUsesNorth = [...KRL_C_NORTH_IDS].some((id) => altCIds.has(id) && id !== fromId && id !== toId);
+      const altUsesSouth = [...KRL_C_SOUTH_IDS].some((id) => altCIds.has(id) && id !== fromId && id !== toId);
+      const altVia = classifyRouteVia(alt);
+      alt._loopAlt = Boolean(
+        altCLeg &&
+          (altVia.isFullRacket ||
+            (expectSide === "north" && altUsesNorth) ||
+            (expectSide === "south" && altUsesSouth))
+      );
       rawOptions.push(alt);
     }
   }
@@ -2250,6 +2267,7 @@ export function findRouteOptions(data, fromId, toId, departInfo = null) {
   // Cek juga 1 alternatif lintas moda bila rute utama punya transit (mis. MRT+Commuter vs MRT+LRT)
   if (rawOptions.length < 3 && primary.transfers >= 1) {
     const rideLegs = primary.legs.filter((l) => l.type === "ride");
+    const primaryChain = rideLineChain(primary);
     const transferStart = rideLegs[1]?.stops?.[0]?.id;
     if (transferStart && transferStart !== fromId && transferStart !== toId) {
       const alt = runDijkstra(
@@ -2261,6 +2279,7 @@ export function findRouteOptions(data, fromId, toId, departInfo = null) {
       );
       if (
         alt &&
+        rideLineChain(alt) !== primaryChain &&
         !seen.has(routeSignature(alt)) &&
         alt.transfers <= primary.transfers + 1 &&
         alt.totalMinutes <= primary.totalMinutes * 1.6 + 15
@@ -2271,15 +2290,36 @@ export function findRouteOptions(data, fromId, toId, departInfo = null) {
     }
   }
 
-  const scheduled = rawOptions
-    .map((r) => {
+  const rawScheduled = rawOptions
+    .map((r, idx) => {
       const sched = scheduleRoute(r, departInfo, data.lines);
       if (r._requireRealSchedule && !sched.hasRealSchedule) return null;
       sched.isLoopAlt = Boolean(r._loopAlt);
-      return sched;
+      return { sched, isPrimary: idx === 0 };
     })
-    .filter(Boolean)
+    .filter(Boolean);
+
+  const primarySched = rawScheduled.find((x) => x.isPrimary)?.sched || rawScheduled[0]?.sched || null;
+  if (primarySched && !primarySched.isFullRacket) {
+    for (const { sched } of rawScheduled) {
+      if (sched !== primarySched && sched.isFullRacket) {
+        sched.isLoopAlt = true;
+      }
+    }
+  }
+
+  const sortedScheduled = rawScheduled
+    .map((x) => x.sched)
     .sort((a, b) => a.arriveSec - b.arriveSec || a.totalMinutes - b.totalMinutes);
+
+  const dedupKeys = new Set();
+  const scheduled = [];
+  for (const s of sortedScheduled) {
+    const key = `${rideLineChain(s)}|${s.viaLabel || ""}|${s.isLoopAlt ? 1 : 0}`;
+    if (dedupKeys.has(key)) continue;
+    dedupKeys.add(key);
+    scheduled.push(s);
+  }
 
   // Label Tercepat/Paling lambat hanya membandingkan pilihan moda/jalur yang benar-benar berbeda.
   // Rute memutar (isLoopAlt) tidak ikut dibandingkan dan tidak diberi label.
