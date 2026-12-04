@@ -74,7 +74,12 @@ export function createTransitMap(container, data, callbacks = {}) {
   L.control.scale({ position: "bottomright", imperial: false, metric: true }).addTo(map);
   map.attributionControl.setPrefix("");
 
-  // Casing di layer terpisah di bawah garis warna agar tidak memotong jalur lain di persimpangan.
+  // Pane khusus casing di bawah overlayPane (400) agar casing putih tidak pernah menutup garis warna
+  // saat filter moda diubah atau di persimpangan antar jalur.
+  const casingPane = map.createPane("transitCasing");
+  casingPane.style.zIndex = "390";
+  casingPane.style.pointerEvents = "none";
+
   const casingGroup = L.layerGroup().addTo(map);
   const lineGroup = L.layerGroup().addTo(map);
   const stationGroup = L.layerGroup().addTo(map);
@@ -270,6 +275,7 @@ export function createTransitMap(container, data, callbacks = {}) {
       if (!path || path.length < 2) continue;
       const isBus = line.mode === "tj" || line.mode === "bsd";
       const casingLayer = L.polyline(path, {
+        pane: "transitCasing",
         color: casingColor,
         weight: line.mode === "tj" ? 0 : line.mode === "bsd" ? 7 : 8,
         opacity: 0.9,
@@ -433,13 +439,13 @@ export function createTransitMap(container, data, callbacks = {}) {
       const bundle = lineLayers[l.id];
       if (!bundle) continue;
       const on = show(l.mode);
-      for (const p of bundle.paths) {
-        if (on && !lineGroup.hasLayer(p)) p.addTo(lineGroup);
-        if (!on && lineGroup.hasLayer(p)) lineGroup.removeLayer(p);
-      }
       for (const c of bundle.casing) {
         if (on && !casingGroup.hasLayer(c)) c.addTo(casingGroup);
         if (!on && casingGroup.hasLayer(c)) casingGroup.removeLayer(c);
+      }
+      for (const p of bundle.paths) {
+        if (on && !lineGroup.hasLayer(p)) p.addTo(lineGroup);
+        if (!on && lineGroup.hasLayer(p)) lineGroup.removeLayer(p);
       }
     }
     for (const s of data.stations || []) {

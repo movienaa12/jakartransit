@@ -592,6 +592,10 @@
   opacity: 0.14 !important;
 }
 
+.map-dimmed .line-casing {
+  opacity: 0.2 !important;
+}
+
 .map-dimmed .transit-line.is-selected {
   opacity: 1 !important;
 }
