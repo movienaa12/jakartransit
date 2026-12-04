@@ -5,6 +5,7 @@ import {
   ChevronUp,
   Compass,
   Crosshair,
+  ExternalLink,
   Info,
   Layers,
   Map as MapIcon,
@@ -872,7 +873,7 @@ export default function App() {
                   </Badge>
                 </div>
                 <p className="truncate text-xs font-medium text-muted-foreground">
-                  MRT · Commuter · LRT · Kalayang · BSD Link
+                  MRT · Commuter · LRT · Kalayang
                 </p>
               </div>
             </div>
@@ -1638,16 +1639,18 @@ export default function App() {
                         </span>
                       </li>
 
-                      <li className="flex items-center gap-3">
-                        <span aria-hidden="true" className="flex w-10 shrink-0 items-center justify-center">
-                          <span className="flex size-4.5 items-center justify-center rounded-[5px] bg-chart-4 text-primary-foreground">
-                            <ModeIcon mode="bsd" className="size-3" />
+                      {MODE_ORDER.includes("bsd") && (
+                        <li className="flex items-center gap-3">
+                          <span aria-hidden="true" className="flex w-10 shrink-0 items-center justify-center">
+                            <span className="flex size-4.5 items-center justify-center rounded-[5px] bg-chart-4 text-primary-foreground">
+                              <ModeIcon mode="bsd" className="size-3" />
+                            </span>
                           </span>
-                        </span>
-                        <span className="min-w-0">
-                          <span className="block font-bold text-foreground">Halte BSD Link</span>
-                        </span>
-                      </li>
+                          <span className="min-w-0">
+                            <span className="block font-bold text-foreground">Halte BSD Link</span>
+                          </span>
+                        </li>
+                      )}
                     </ul>
                   </div>
 
@@ -1786,33 +1789,115 @@ export default function App() {
 
       {/* Dialog Tentang */}
       <Dialog open={aboutOpen} onOpenChange={setAboutOpen}>
-        <DialogContent className="rounded-3xl sm:max-w-md">
-          <DialogHeader>
+        <DialogContent className="flex max-h-[85dvh] flex-col gap-0 overflow-hidden rounded-3xl p-0 sm:max-w-lg">
+          <DialogHeader className="shrink-0 border-b border-border px-5 pt-5 pr-12 pb-3.5">
             <DialogTitle>Tentang Transit Jakarta</DialogTitle>
             <DialogDescription>
-              Peta interaktif jaringan transportasi rel Jakarta (MRT, Commuter Line, dan LRT)
-              berbasis OpenStreetMap.
+              Peta &amp; jadwal interaktif jaringan transportasi publik Jabodetabek berbasis data
+              terbuka dan pengumuman resmi operator.
             </DialogDescription>
           </DialogHeader>
-          <ul className="list-disc space-y-2 pl-5 text-xs leading-relaxed text-muted-foreground">
-            <li>
-              <strong className="text-foreground">Sumber data peta:</strong> kontributor
-              OpenStreetMap (ODbL) via Overpass API.
-            </li>
-            <li>
-              <strong className="text-foreground">Jadwal:</strong> jadwal rencana (bukan realtime) —
-              Commuter Line dari Gapeka 2026, MRT &amp; LRT dari kanal resmi operator.
-            </li>
-            <li>
-              <strong className="text-foreground">Perencana rute:</strong> menghitung jalur terpendek
-              lintas jalur dan transfer jalan kaki hingga 550 m.
-            </li>
-            <li>
-              <strong className="text-foreground">Bukan resmi:</strong> tidak berafiliasi dengan MRT
-              Jakarta, KAI Commuter, maupun LRT.
-            </li>
-          </ul>
-          <DialogFooter>
+          <div className="ptj-scroll min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4 text-xs leading-relaxed text-muted-foreground">
+            <div className="rounded-xl border border-border bg-muted/50 p-3">
+              <p className="font-semibold text-foreground">100% Informasi Publik &amp; Data Terbuka</p>
+              <p className="mt-1">
+                Seluruh peta, jalur, dan jadwal berasal dari halaman web serta dokumen publik resmi
+                operator yang dapat diakses bebas tanpa login, ditambah data terbuka berlisensi.
+                Tidak ada data internal maupun data pribadi.
+              </p>
+            </div>
+
+            <div className="overflow-hidden rounded-xl border border-border divide-y divide-border">
+              {[
+                {
+                  title: "Peta, Jalur & Stasiun",
+                  badge: "Open Data · ODbL",
+                  detail: "Kontributor OpenStreetMap via Overpass API · wajib atribusi © OpenStreetMap",
+                  href: "https://www.openstreetmap.org/copyright",
+                  linkLabel: "openstreetmap.org/copyright",
+                },
+                {
+                  title: "Commuter Line (KRL & Lokal)",
+                  badge: "PDF Publik Resmi",
+                  detail: "Gapeka 2026 — SK KP-DJKA No. 116 Tahun 2026 (5 PDF resmi KAI Commuter · berlaku 1 Des 2026)",
+                  href: "https://www.kci.id/layanan/info-pelanggan/jadwalcommuterline-gapeka2026",
+                  linkLabel: "kci.id/…/jadwalcommuterline-gapeka2026",
+                },
+                {
+                  title: "MRT Jakarta",
+                  badge: "Web Publik Resmi",
+                  detail: "Jadwal keberangkatan per stasiun (hari biasa & libur) · snapshot 4 Des 2026",
+                  href: "https://jakartamrt.co.id/jadwal-keberangkatan",
+                  linkLabel: "jakartamrt.co.id/jadwal-keberangkatan",
+                },
+                {
+                  title: "LRT Jabodebek",
+                  badge: "Web Publik Resmi",
+                  detail: "Jadwal keberangkatan resmi KAI · snapshot 1 Des 2026",
+                  href: "https://lrtjabodebek.kai.id/jadwal-keberangkatan",
+                  linkLabel: "lrtjabodebek.kai.id/jadwal-keberangkatan",
+                },
+                {
+                  title: "LRT Jakarta",
+                  badge: "Web Publik Resmi",
+                  detail: "Jadwal keberangkatan resmi PT LRT Jakarta · snapshot 1 Des 2026",
+                  href: "https://www.lrtjakarta.co.id/schedule",
+                  linkLabel: "lrtjakarta.co.id/schedule",
+                },
+                {
+                  title: "Kalayang / Skytrain Soetta",
+                  badge: "Web Publik Resmi",
+                  detail: "Tabel jadwal operasional InJourney Airports / Angkasa Pura II · diverifikasi 4 Des 2026",
+                  href: "https://airportskytrain.angkasapura2.co.id/skytrain/home/display/0/1",
+                  linkLabel: "airportskytrain.angkasapura2.co.id",
+                },
+                ...(MODE_ORDER.includes("bsd")
+                  ? [
+                      {
+                        title: "BSD Link",
+                        badge: "Web Publik",
+                        detail: "Informasi rute & interval operasional Sinarmas Land · snapshot 4 Des 2026",
+                        href: "https://www.bsdcity.com/access/shuttle-bus-bus-station/",
+                        linkLabel: "bsdcity.com/access/shuttle-bus-bus-station",
+                      },
+                    ]
+                  : []),
+                {
+                  title: "Info Jalur / Peron Stasiun",
+                  badge: "CC BY-SA 4.0",
+                  detail: "Referensi publik daftar peron stasiun dari Wikipedia Bahasa Indonesia",
+                  href: "https://id.wikipedia.org/wiki/Daftar_stasiun_kereta_api_di_Jabodetabek",
+                  linkLabel: "id.wikipedia.org",
+                },
+              ].map((src) => (
+                <div key={src.title} className="space-y-1 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="font-semibold text-foreground">{src.title}</span>
+                    <Badge variant="secondary" className="text-[10px] font-medium">
+                      {src.badge}
+                    </Badge>
+                  </div>
+                  <p>{src.detail}</p>
+                  <a
+                    href={src.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-8 items-center gap-1 font-medium text-primary underline decoration-border underline-offset-2 hover:decoration-primary"
+                  >
+                    <span className="break-all">{src.linkLabel}</span>
+                    <ExternalLink className="size-3 shrink-0" aria-hidden="true" />
+                  </a>
+                </div>
+              ))}
+            </div>
+
+            <p>
+              <strong className="text-foreground">Catatan:</strong> jadwal bersifat rencana (bukan
+              realtime) dan dapat berubah sewaktu-waktu sesuai kebijakan operator. Aplikasi ini
+              independen dan tidak berafiliasi dengan operator mana pun.
+            </p>
+          </div>
+          <DialogFooter className="mx-0 mb-0 shrink-0 rounded-none px-5 py-3.5">
             <Button
               type="button"
               onClick={() => setAboutOpen(false)}

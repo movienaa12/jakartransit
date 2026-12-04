@@ -88,19 +88,20 @@ test("search index filters stations vs lines and finds nearest station", () => {
   assert.ok(nearest && nearest.meters < 500);
 });
 
-test("filterTransitData hides TransJakarta, renames KRL to Commuter, separates LRT Jabodebek & Jakarta, includes Kalayang & BSD Link, and scrubs cross-mode refs", () => {
-  assert.deepEqual(MODE_ORDER, ["mrt", "krl", "lrt-jabodebek", "lrt-jakarta", "kalayang", "bsd"]);
+test("filterTransitData hides TransJakarta and BSD Link, renames KRL to Commuter, separates LRT Jabodebek & Jakarta, includes Kalayang, and scrubs cross-mode refs", () => {
+  assert.deepEqual(MODE_ORDER, ["mrt", "krl", "lrt-jabodebek", "lrt-jakarta", "kalayang"]);
   assert.equal(MODE_META.krl.short, "Commuter");
   assert.equal(MODE_META.krl.label, "Commuter Line");
   assert.equal(MODE_META["lrt-jabodebek"].label, "LRT Jabodebek");
   assert.equal(MODE_META["lrt-jakarta"].label, "LRT Jakarta");
   assert.equal(MODE_META.kalayang.label, "Kalayang Bandara");
   assert.equal(MODE_META.bsd.label, "BSD Link");
-  assert.equal(data.lines.some((l) => l.mode === "tj"), false);
-  assert.equal(data.stations.some((s) => s.mode === "tj"), false);
+  assert.equal(data.lines.some((l) => l.mode === "tj" || l.mode === "bsd"), false);
+  assert.equal(data.stations.some((s) => s.mode === "tj" || s.mode === "bsd"), false);
   for (const s of data.stations) {
     assert.equal((s.modes || []).includes("tj"), false);
-    assert.equal((s.lines || []).some((id) => id.startsWith("tj-")), false);
+    assert.equal((s.modes || []).includes("bsd"), false);
+    assert.equal((s.lines || []).some((id) => id.startsWith("tj-") || id.startsWith("bsd-")), false);
   }
 });
 
@@ -843,7 +844,9 @@ test("LRT Jakarta (lrt-S) includes all 11 stations with Manggarai & Rawamangun a
 });
 
 test("BSD Link corridors from OSM connect to Stasiun Cisauk via Intermoda walking transfer", () => {
-  const bsdLines = data.lines.filter((l) => l.mode === "bsd");
+  const bsdData = filterTransitData(rawData, [...MODE_ORDER, "bsd"]);
+  const bsdLineById = Object.fromEntries(bsdData.lines.map((l) => [l.id, l]));
+  const bsdLines = bsdData.lines.filter((l) => l.mode === "bsd");
   assert.deepEqual(
     bsdLines.map((l) => l.id).sort(),
     ["bsd-AS", "bsd-BA", "bsd-D1", "bsd-D2", "bsd-E1", "bsd-E2", "bsd-GS", "bsd-TB"]
@@ -868,7 +871,7 @@ test("BSD Link corridors from OSM connect to Stasiun Cisauk via Intermoda walkin
   }
 
   // Sambungan jalan kaki Stasiun KRL Cisauk <-> Terminal Intermoda BSD (~416 m)
-  const { connectingLinks } = getMapTopologyMeta(data);
+  const { connectingLinks } = getMapTopologyMeta(bsdData);
   assert.ok(
     connectingLinks.some(
       (link) =>
@@ -878,10 +881,10 @@ test("BSD Link corridors from OSM connect to Stasiun Cisauk via Intermoda walkin
   );
 
   // Perencana rute lintas moda: Tanah Abang (KRL) -> Q-Big 1 (BSD Link) transit jalan kaki di Cisauk <-> Intermoda
-  const thb = byName("Tanah Abang");
-  const qbig = data.stations.find((s) => s.mode === "bsd" && s.name === "Q-Big 1");
+  const thb = bsdData.stations.find((s) => s.name.toLowerCase().includes("tanah abang"));
+  const qbig = bsdData.stations.find((s) => s.mode === "bsd" && s.name === "Q-Big 1");
   assert.ok(thb && qbig);
-  const route = findRoute(data, thb.id, qbig.id);
+  const route = findRoute(bsdData, thb.id, qbig.id);
   assert.ok(route);
   assert.equal(route.transfers, 1);
   assert.ok(route.legs.some((l) => l.type === "ride" && l.line.id === "krl-R"));
@@ -893,21 +896,21 @@ test("BSD Link corridors from OSM connect to Stasiun Cisauk via Intermoda walkin
   assert.ok(route.legs.some((l) => l.type === "ride" && l.line.mode === "bsd"));
 
   // Loop bsd-D1: Digital Hub 1 -> Terminal Intermoda BSD langsung lewat loop (tanpa memutar jauh)
-  const digitalHub = data.stations.find((s) => s.mode === "bsd" && s.name === "Digital Hub 1");
-  const intermoda = data.stations.find((s) => s.mode === "bsd" && s.name === "Terminal Intermoda BSD");
-  const loopRoute = findRoute(data, digitalHub.id, intermoda.id);
+  const digitalHub = bsdData.stations.find((s) => s.mode === "bsd" && s.name === "Digital Hub 1");
+  const intermoda = bsdData.stations.find((s) => s.mode === "bsd" && s.name === "Terminal Intermoda BSD");
+  const loopRoute = findRoute(bsdData, digitalHub.id, intermoda.id);
   assert.ok(loopRoute && loopRoute.transfers === 0);
   assert.ok(loopRoute.totalStops <= 6, `expected short loop return, got ${loopRoute.totalStops} stops`);
 
   // Koridor bsd-BA & bsd-TB melayani AEON Mall 1 & 2, serta seluruh halte sisi berlawanan OSM cocok 1-ke-1
-  const aeon = data.stations.find((s) => s.mode === "bsd" && s.name === "AEON Mall 1");
-  const aeon2 = data.stations.find((s) => s.mode === "bsd" && s.name === "AEON Mall 2");
+  const aeon = bsdData.stations.find((s) => s.mode === "bsd" && s.name === "AEON Mall 1");
+  const aeon2 = bsdData.stations.find((s) => s.mode === "bsd" && s.name === "AEON Mall 2");
   assert.ok(aeon && aeon.lines.includes("bsd-BA") && aeon.lines.includes("bsd-TB"));
   assert.ok(aeon2 && aeon2.lines.includes("bsd-BA") && aeon2.lines.includes("bsd-TB"));
   for (const nm of ["Eka Hospital 1", "Eka Hospital 2", "Simplicity 1", "Simplicity 2", "ICE 1", "ICE 2", "ICE 5", "ICE 6", "De Park 1", "De Park 2"]) {
-    assert.ok(data.stations.some((s) => s.mode === "bsd" && s.name === nm), `missing 1-to-1 OSM stop ${nm}`);
+    assert.ok(bsdData.stations.some((s) => s.mode === "bsd" && s.name === nm), `missing 1-to-1 OSM stop ${nm}`);
   }
-  const thbToAeon = findRoute(data, thb.id, aeon.id);
+  const thbToAeon = findRoute(bsdData, thb.id, aeon.id);
   assert.ok(thbToAeon && thbToAeon.transfers === 1);
   assert.ok(thbToAeon.legs.some((l) => l.type === "ride" && l.line.id === "bsd-TB"));
 
@@ -954,7 +957,7 @@ test("BSD Link corridors from OSM connect to Stasiun Cisauk via Intermoda walkin
   const prevWindow = globalThis.window;
   globalThis.window = { TRANSIT_TIMETABLES: tt };
   try {
-    const interBoard = getStationBoard(intermoda, lineById, {
+    const interBoard = getStationBoard(intermoda, bsdLineById, {
       sec: 5 * 3600 + 55 * 60,
       dow: 2,
       d: 4,
@@ -971,7 +974,7 @@ test("BSD Link corridors from OSM connect to Stasiun Cisauk via Intermoda walkin
     assert.match(interBoard.srcText, /BSD Link/);
 
     // Verifikasi jeda tidak ada keberangkatan bsd-AS (17:30–18:38 WIB -> berangkat lagi 18:40)
-    const interBoardBreak = getStationBoard(intermoda, lineById, {
+    const interBoardBreak = getStationBoard(intermoda, bsdLineById, {
       sec: 18 * 3600 + 5 * 60,
       dow: 2,
       d: 4,
@@ -985,7 +988,7 @@ test("BSD Link corridors from OSM connect to Stasiun Cisauk via Intermoda walkin
     );
 
     // Verifikasi offset menit presisi pada bsd-BA di AEON Mall BSD (+9 mnt dari The Breeze 09:00 -> 09:09)
-    const aeonBoard = getStationBoard(aeon, lineById, {
+    const aeonBoard = getStationBoard(aeon, bsdLineById, {
       sec: 9 * 3600,
       dow: 2,
       d: 4,
@@ -1048,10 +1051,11 @@ test("estimateRouteFare calculates exact MRT matrix, free BSD Link, KA Lokal, LR
   assert.equal(mrtShortFare.totalFare, 3000);
   assert.equal(mrtShortFare.minPrepaidBalance, 14000);
 
-  // 3. BSD Link = Rp 0 gratis dan tidak perlu kartu untuk tap
-  const bsdIntermoda = data.stations.find((s) => s.mode === "bsd" && s.name === "Terminal Intermoda BSD");
-  const bsdAeon = data.stations.find((s) => s.mode === "bsd" && s.name === "AEON Mall 1");
-  const bsdRoute = findRoute(data, bsdIntermoda.id, bsdAeon.id);
+  // 3. BSD Link (saat diaktifkan) = Rp 0 gratis dan tidak perlu kartu untuk tap
+  const bsdData = filterTransitData(rawData, [...MODE_ORDER, "bsd"]);
+  const bsdIntermoda = bsdData.stations.find((s) => s.mode === "bsd" && s.name === "Terminal Intermoda BSD");
+  const bsdAeon = bsdData.stations.find((s) => s.mode === "bsd" && s.name === "AEON Mall 1");
+  const bsdRoute = findRoute(bsdData, bsdIntermoda.id, bsdAeon.id);
   const bsdFare = estimateRouteFare(bsdRoute);
   assert.equal(bsdFare.totalFare, 0);
   assert.equal(bsdFare.isFree, true);
@@ -1165,9 +1169,9 @@ test("getDepartureTripStops returns stop-by-stop times and route to terminus for
     TRANSIT_PLATFORMS: loadWin("../../js/platforms.js", "window.TRANSIT_PLATFORMS"),
   };
   try {
-    // 1. KRL Gapeka: Sudirman 21:47 KA 5162 ke Bekasi
+    // 1. KRL Gapeka (PDF resmi): Sudirman 21:44 KA 5162 ke Bekasi
     const sudirman = data.stations.find((s) => s.mode === "krl" && s.name === "Sudirman");
-    const board = getStationBoard(sudirman, lineById, { sec: 21 * 3600 + 47 * 60, dow: 2, d: 2, m: 12, y: 2026 });
+    const board = getStationBoard(sudirman, lineById, { sec: 21 * 3600 + 44 * 60, dow: 2, d: 2, m: 12, y: 2026 });
     const bekasiGrp = board.items.find((g) => g.dest === "Bekasi" || g.dests?.includes("Bekasi"));
     assert.ok(bekasiGrp && bekasiGrp.rows.length > 0);
     const firstRow = bekasiGrp.rows[0];
@@ -1393,10 +1397,11 @@ test("estimateRouteFare computes optimal gate-by-gate safe card balances for one
   assert.equal(lrtJkt.roundTrip.safePrepaidBalance, 13500);
   assert.equal(lrtJkt.roundTrip.remainingAfterPrepaid, 3500);
 
-  // 4. BSD Link PP tetap Rp 0 & tanpa kartu tap
-  const bsdA = data.stations.find((s) => s.mode === "bsd" && s.name === "Terminal Intermoda BSD");
-  const bsdB = data.stations.find((s) => s.mode === "bsd" && s.name === "AEON Mall 1");
-  const bsdPp = estimateRouteFare(findRoute(data, bsdA.id, bsdB.id));
+  // 4. BSD Link (saat diaktifkan) PP tetap Rp 0 & tanpa kartu tap
+  const bsdData = filterTransitData(rawData, [...MODE_ORDER, "bsd"]);
+  const bsdA = bsdData.stations.find((s) => s.mode === "bsd" && s.name === "Terminal Intermoda BSD");
+  const bsdB = bsdData.stations.find((s) => s.mode === "bsd" && s.name === "AEON Mall 1");
+  const bsdPp = estimateRouteFare(findRoute(bsdData, bsdA.id, bsdB.id));
   assert.equal(bsdPp.roundTrip.totalFare, 0);
   assert.equal(bsdPp.roundTrip.safePrepaidBalance, null);
 });
@@ -1541,7 +1546,7 @@ test("getDepartureTripStops locks Cisauk -> Tanah Abang and Nambo trips to valid
       tripMaja1763.stops.slice(0, 3).map((s) => [s.station.name, s.time]),
       [
         ["Maja", "17:54"],
-        ["Cikoya", "17:58"],
+        ["Cikoya", "17:57"],
         ["Tigaraksa", "18:02"],
       ]
     );
@@ -1605,6 +1610,44 @@ test("getDepartureTripStops locks Cisauk -> Tanah Abang and Nambo trips to valid
       ["Cisauk", "Serpong", "Palmerah", "Tanah Abang"]
     );
     assert.equal(guarded.stops.some((s) => s.station.name === "Cikoya" || s.station.name === "Maja"), false);
+  } finally {
+    globalThis.window = prevWindow;
+  }
+});
+
+test("MRT Jakarta and Kalayang official schedules match operator endpoints and per-station weekday/weekend counts", () => {
+  const loadWin = (rel, marker) => {
+    const txt = fs.readFileSync(new URL(rel, import.meta.url), "utf8");
+    const pos = txt.lastIndexOf(marker);
+    const eq = txt.indexOf("=", pos);
+    return JSON.parse(txt.slice(eq + 1).replace(/;?\s*$/, ""));
+  };
+  const sched = loadWin("../../js/schedules.js", "window.TRANSIT_SCHEDULES");
+  const timetables = loadWin("../../js/timetables.js", "window.TRANSIT_TIMETABLES");
+  const stById = Object.fromEntries(data.stations.map((s) => [s.id, s]));
+
+  // Official srcUrls present for all active modes
+  assert.equal(sched["mrt-M"].srcUrl, "https://jakartamrt.co.id/jadwal-keberangkatan");
+  assert.equal(sched["kalayang-CGK"].srcUrl, "https://airportskytrain.angkasapura2.co.id/skytrain/home/display/0/1");
+  assert.equal(sched["krl-B"].srcUrl, "https://www.kci.id/layanan/info-pelanggan/jadwalcommuterline-gapeka2026");
+  assert.equal(sched["kalayang-CGK"].groups[0].dirs[0].first, "04:27");
+  assert.equal(sched["kalayang-CGK"].groups[0].dirs[0].last, "00:10+1");
+
+  const prevWindow = globalThis.window;
+  globalThis.window = { TRANSIT_TIMETABLES: timetables };
+  try {
+    const lebakBulus = stById["6577753463"];
+    const wdBoard = getStationBoard(lebakBulus, lineById, { sec: 8 * 3600, dow: 3, d: 2, m: 12, y: 2026 });
+    const weBoard = getStationBoard(lebakBulus, lineById, { sec: 8 * 3600, dow: 0, d: 6, m: 12, y: 2026 });
+    assert.match(wdBoard.srcText, /jakartamrt\.co\.id\/jadwal-keberangkatan/);
+    assert.equal(wdBoard.allItems[0].totalCount, 142);
+    assert.equal(weBoard.allItems[0].totalCount, 109);
+
+    const kSt = stById["kalayang-st"];
+    const kBoard = getStationBoard(kSt, lineById, { sec: 5 * 3600, dow: 3, d: 2, m: 12, y: 2026 });
+    assert.match(kBoard.srcText, /airportskytrain\.angkasapura2\.co\.id/);
+    const kToT3 = kBoard.allItems.find((g) => g.dest.includes("Terminal 3"));
+    assert.equal(kToT3.firstTime, "04:31");
   } finally {
     globalThis.window = prevWindow;
   }

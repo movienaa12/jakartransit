@@ -1,8 +1,8 @@
 // Utilitas data transit, pencarian, papan jadwal (Gapeka 2026 / GTFS TJ / KCI / MRT-LRT),
 // dan perencana rute Dari -> Tujuan (Dijkstra lintas moda + jalan kaki transfer).
 
-// Fokus rail-based + Kalayang Bandara Soetta + shuttle BSD Link; TransJakarta ("tj") disembunyikan untuk dikembangkan nanti.
-export const MODE_ORDER = ["mrt", "krl", "lrt-jabodebek", "lrt-jakarta", "kalayang", "bsd"];
+// Fokus rail-based + Kalayang Bandara Soetta; TransJakarta ("tj") dan BSD Link ("bsd") disembunyikan untuk dikembangkan nanti.
+export const MODE_ORDER = ["mrt", "krl", "lrt-jabodebek", "lrt-jakarta", "kalayang"];
 
 // Ikon transportasi umum mengacu pada Material Icons Google Maps (viewBox 0 0 24 24)
 export const MODE_ICON_PATH = {
@@ -2795,16 +2795,21 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
       if (!dir) continue;
       const weekend = now.dow === 0 || now.dow === 6;
 
-      if (dir.deps) {
-        const deps = dir.deps.all || (weekend ? dir.deps.weekend : dir.deps.weekday) || [];
+      const stDepsObj = dir.byStation?.[st.id];
+      if (stDepsObj || dir.deps) {
+        const depsSource = stDepsObj || dir.deps;
+        const depOff = stDepsObj ? 0 : off;
+        const deps = depsSource.all || (weekend ? depsSource.weekend : depsSource.weekday) || [];
         if (deps.length > 0) {
-          addLast(lid, dir.to, deps[deps.length - 1] + off);
+          addLast(lid, dir.to, deps[deps.length - 1] + depOff);
           for (const t0 of deps) {
-            addAll(lid, dir.to, t0 + off, null, d);
-            addNext(lid, dir.to, t0 + off, null, d);
+            addAll(lid, dir.to, t0 + depOff, null, d);
+            addNext(lid, dir.to, t0 + depOff, null, d);
           }
           if (lid === "lrt-BK" || lid === "lrt-CB") srcs.add("lrt-jabodebek");
           else if (lid === "lrt-S") srcs.add("lrt-jakarta");
+          else if (lid === "mrt-M") srcs.add("mrt");
+          else if (lid.startsWith("kalayang-")) srcs.add("kalayang");
           else if (lid.startsWith("bsd-")) srcs.add("bsd");
           else anySynth = true;
         }
@@ -3006,9 +3011,11 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
 
   const srcBits = [];
   if (srcs.has("gapeka"))
-    srcBits.push("Gapeka 2026 · SK KP-DJKA 116/2026 (berlaku 1 Des 2026 · PDF resmi DJKA + Excel Breakdown 2026)");
+    srcBits.push("Gapeka 2026 · SK KP-DJKA 116/2026 (PDF resmi KAI Commuter · kci.id)");
   if (srcs.has("krl")) srcBits.push("KCI via open-krl (12 Okt & 11 Okt 2026)");
   if (srcs.has("tj")) srcBits.push("GTFS resmi TransJakarta (16 Nov 2026)");
+  if (srcs.has("mrt"))
+    srcBits.push("jadwal resmi MRT Jakarta (jakartamrt.co.id/jadwal-keberangkatan)");
   if (srcs.has("lrt-jabodebek"))
     srcBits.push("jadwal resmi LRT Jabodebek (lrtjabodebek.kai.id/jadwal-keberangkatan)");
   if (srcs.has("lrt-jakarta"))
@@ -3016,8 +3023,8 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
   if (srcs.has("bsd"))
     srcBits.push("jadwal rencana BSD Link (bsdcity.com · estimasi antar-halte)");
   if (srcs.has("kalayang"))
-    srcBits.push("jadwal operasional Kalayang / Skytrain Bandara Soekarno-Hatta (InJourney Airports · ±13 mnt)");
-  if (srcs.has("synth")) srcBits.push("jam operasi resmi MRT Jakarta (estimasi)");
+    srcBits.push("jadwal resmi Kalayang / Skytrain Soetta (airportskytrain.angkasapura2.co.id · ±13 mnt)");
+  if (srcs.has("synth")) srcBits.push("jam operasi resmi operator (estimasi)");
   if (items.some((g) => g.platform) || allItems.some((g) => g.platform))
     srcBits.push("jalur/peron dari Wikipedia ID");
 

@@ -38,7 +38,7 @@ import datetime
 import pdfplumber
 import openpyxl
 
-ROOT = r'C:\Users\Fathan\jakarta-transit-map'
+ROOT = os.path.dirname(os.path.abspath(__file__))
 PDFDIR = os.path.join(ROOT, 'gapeka2026', 'pdf')
 EXCEL = r'C:\Users\Fathan\Downloads\Breakdown_Relasi_Line_Stasiun_Commuter_Line_2026.xlsx'
 OUT = os.path.join(ROOT, 'js', 'gapeka.js')
@@ -111,7 +111,7 @@ LINTAS = {
     'rangkasbitung': {'name': 'Rangkasbitung',  'line': 'krl-R'},
     'tangerang':     {'name': 'Tangerang',      'line': 'krl-T'},
     'tanjungpriuk':  {'name': 'Tanjung Priok',  'line': 'krl-TP'},
-    'jatiluhur':     {'name': 'Jatiluhur',      'line': None},
+    'jatiluhur':     {'name': 'Jatiluhur',      'line': 'krl-LJ'},
     'garut':         {'name': 'Garut',          'line': None},
     'bandung-raya':  {'name': 'Bandung Raya',   'line': None},
 }
@@ -406,8 +406,9 @@ def resolve_dest(token, line):
         name = token
     sid = station_id(name)
     if sid:
-        return names[sid]
-    return DEST_FALLBACK.get(norm(name), name)
+        return 'Parung Panjang' if names[sid] == 'Parungpanjang' else names[sid]
+    res = DEST_FALLBACK.get(norm(name), name)
+    return 'Parung Panjang' if res == 'Parungpanjang' else res
 
 
 records = []
