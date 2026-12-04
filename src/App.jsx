@@ -3,18 +3,19 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  Compass,
   Crosshair,
   Info,
   Layers,
   Map as MapIcon,
-  MapPin,
+  MapPinned,
   Maximize2,
   Minus,
   Moon,
   Plus,
-  Route as RouteIcon,
   Search,
   Sun,
+  Waypoints,
   X,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -920,27 +921,36 @@ export default function App() {
           onValueChange={handleTabChange}
           className="flex min-h-0 flex-1 flex-col gap-0"
         >
-          <div className="hidden shrink-0 border-b border-border/70 bg-card px-4 pb-3 md:block">
-            <TabsList className="grid h-10 w-full grid-cols-3 rounded-full bg-muted p-1">
+          <div className="hidden shrink-0 border-b border-border/70 bg-card px-4 pb-3.5 md:block">
+            <TabsList className="grid h-13 w-full grid-cols-3 gap-1.5 rounded-2xl bg-muted p-1.5 group-data-horizontal/tabs:h-13">
               <TabsTrigger
                 value="rute"
-                className="h-full cursor-pointer gap-1.5 rounded-full text-xs font-bold text-muted-foreground transition-all data-active:bg-card data-active:text-foreground data-active:shadow-xs dark:data-active:border-transparent dark:data-active:bg-card"
+                onMouseUp={(e) => {
+                  if (e.detail > 0) e.currentTarget.blur();
+                }}
+                className="h-full cursor-pointer gap-2 rounded-xl px-3 text-sm font-bold text-muted-foreground transition-all hover:text-foreground data-active:bg-card data-active:text-primary data-active:shadow-xs dark:data-active:border-transparent dark:data-active:bg-card"
               >
-                <RouteIcon className="size-3.5" aria-hidden="true" />
+                <Compass className="size-4.5 shrink-0" aria-hidden="true" />
                 Rute
               </TabsTrigger>
               <TabsTrigger
                 value="jalur"
-                className="h-full cursor-pointer gap-1.5 rounded-full text-xs font-bold text-muted-foreground transition-all data-active:bg-card data-active:text-foreground data-active:shadow-xs dark:data-active:border-transparent dark:data-active:bg-card"
+                onMouseUp={(e) => {
+                  if (e.detail > 0) e.currentTarget.blur();
+                }}
+                className="h-full cursor-pointer gap-2 rounded-xl px-3 text-sm font-bold text-muted-foreground transition-all hover:text-foreground data-active:bg-card data-active:text-primary data-active:shadow-xs dark:data-active:border-transparent dark:data-active:bg-card"
               >
-                <ModeIcon mode="all" className="size-3.5" />
+                <Waypoints className="size-4.5 shrink-0" aria-hidden="true" />
                 Jalur
               </TabsTrigger>
               <TabsTrigger
                 value="stasiun"
-                className="h-full cursor-pointer gap-1.5 rounded-full text-xs font-bold text-muted-foreground transition-all data-active:bg-card data-active:text-foreground data-active:shadow-xs dark:data-active:border-transparent dark:data-active:bg-card"
+                onMouseUp={(e) => {
+                  if (e.detail > 0) e.currentTarget.blur();
+                }}
+                className="h-full cursor-pointer gap-2 rounded-xl px-3 text-sm font-bold text-muted-foreground transition-all hover:text-foreground data-active:bg-card data-active:text-primary data-active:shadow-xs dark:data-active:border-transparent dark:data-active:bg-card"
               >
-                <MapPin className="size-3.5" aria-hidden="true" />
+                <MapPinned className="size-4.5 shrink-0" aria-hidden="true" />
                 Stasiun
               </TabsTrigger>
             </TabsList>
@@ -1753,10 +1763,10 @@ export default function App() {
       >
         <div className="mx-auto grid max-w-md grid-cols-4 gap-2 rounded-full border border-border/80 bg-card/95 p-1.5 shadow-xl backdrop-blur-md">
           {[
-            { id: "peta", label: "Peta", icon: <MapIcon className="size-4" aria-hidden="true" />, badge: false },
-            { id: "rute", label: "Rute", icon: <RouteIcon className="size-4" aria-hidden="true" />, badge: hasActiveRoute },
-            { id: "jalur", label: "Jalur", icon: <ModeIcon mode="all" className="size-4" />, badge: Boolean(selectedLineId) },
-            { id: "stasiun", label: "Stasiun", icon: <MapPin className="size-4" aria-hidden="true" />, badge: Boolean(selectedStationId) },
+            { id: "peta", label: "Peta", icon: <MapIcon className="size-5" aria-hidden="true" />, badge: false },
+            { id: "rute", label: "Rute", icon: <Compass className="size-5" aria-hidden="true" />, badge: hasActiveRoute },
+            { id: "jalur", label: "Jalur", icon: <Waypoints className="size-5" aria-hidden="true" />, badge: Boolean(selectedLineId) },
+            { id: "stasiun", label: "Stasiun", icon: <MapPinned className="size-5" aria-hidden="true" />, badge: Boolean(selectedStationId) },
           ].map(({ id, label, icon, badge }) => {
             const active = id === "peta" ? !sheetOpen : sheetOpen && tab === id;
             return (
@@ -1765,7 +1775,7 @@ export default function App() {
                 type="button"
                 aria-current={active ? "page" : undefined}
                 onClick={() => handleMobileNavClick(id)}
-                className={`relative flex min-h-11 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-full px-2 py-1.5 text-xs font-bold transition-all duration-200 active:scale-95 ${
+                className={`relative flex min-h-12 cursor-pointer flex-col items-center justify-center gap-1 rounded-full px-2 py-1.5 text-xs font-bold transition-all duration-200 active:scale-95 ${
                   active
                     ? "bg-primary text-primary-foreground shadow-sm"
                     : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
