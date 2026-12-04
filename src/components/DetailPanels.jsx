@@ -38,6 +38,14 @@ function formatDotClock(timeStr) {
   return String(timeStr || "").replace(":", ".");
 }
 
+const STATION_PERIODS = [
+  { id: "all", label: "Semua", match: () => true },
+  { id: "pagi", label: "Pagi", match: (sec) => sec < 11 * 3600 },
+  { id: "siang", label: "Siang", match: (sec) => sec >= 11 * 3600 && sec < 15 * 3600 },
+  { id: "sore", label: "Sore", match: (sec) => sec >= 15 * 3600 && sec < 19 * 3600 },
+  { id: "malam", label: "Malam", match: (sec) => sec >= 19 * 3600 },
+];
+
 export function FareInfoCard({ fareInfo, className = "" }) {
   const [isRoundTrip, setIsRoundTrip] = useState(false);
 
@@ -510,7 +518,11 @@ export function LineDetailPanel({
 
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className={`text-[11px] font-bold tracking-wide uppercase ${vis.textClass}`}>
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
+                  <span
+                    aria-hidden="true"
+                    className={`size-2 shrink-0 rounded-full ${vis.bgClass}`}
+                  />
                   {meta.label}
                 </span>
                 {vis.colorName && (
@@ -653,13 +665,7 @@ export function LineDetailPanel({
                                     canToggle ? "pt-0.5" : "-mt-0.5"
                                   }`}
                                 >
-                                  <div
-                                    className={`flex flex-wrap gap-1.5 ${
-                                      times.length > 24
-                                        ? "ptj-scroll max-h-40 overflow-y-auto pr-1"
-                                        : ""
-                                    }`}
-                                  >
+                                  <div className="flex flex-wrap gap-1.5">
                                     {times.map((t, ti) => (
                                       <span
                                         key={`${t}-${ti}`}
@@ -1011,11 +1017,13 @@ export function StationDetailPanel({
   const [, setTick] = useState(0);
   const [showAllCodes, setShowAllCodes] = useState(false);
   const [boardTab, setBoardTab] = useState("upcoming"); // "upcoming" | "all"
+  const [allPeriod, setAllPeriod] = useState("all"); // "all" | "pagi" | "siang" | "sore" | "malam"
   const [expandedRowKey, setExpandedRowKey] = useState(null);
 
   useEffect(() => {
     setShowAllCodes(false);
     setBoardTab("upcoming");
+    setAllPeriod("all");
     setExpandedRowKey(null);
     const id = setInterval(() => setTick((t) => t + 1), 30000);
     return () => clearInterval(id);
@@ -1490,173 +1498,244 @@ export function StationDetailPanel({
               </>
             )
           ) : (
-            /* Tab Semua jadwal: tampilkan seluruh jadwal hari ini per arah + klik jam untuk lihat rute */
-            (board.allItems || []).map((g) => {
-              const lineObj = lineById[g.lineId];
-              const vis = getLineVisual(lineObj || g.lineId, g.mode);
-              const firstUpcomingIdx = g.allRows.findIndex((r) => !r.passed);
-              const activeRow = g.allRows.find(
-                (r, ri) => expandedRowKey === `all-${g.key}-${r.tid || r.depSec}-${ri}`
-              );
-              const activeTrip = activeRow
-                ? getDepartureTripStops(station, activeRow, g, { stationById, lineById })
-                : null;
+            /* Tab Semua jadwal: filter periode waktu + seluruh jadwal hari ini per arah tanpa nested scroll */
+            (() => {
+              const allItems = board.allItems || [];
+              const periodCounts = { all: 0, pagi: 0, siang: 0, sore: 0, malam: 0 };
+              for (const g of allItems) {
+                for (const r of g.allRows) {
+                  periodCounts.all++;
+                  for (const p of STATION_PERIODS) {
+                    if (p.id !== "all" && p.match(r.depSec)) {
+                      periodCounts[p.id]++;
+                      break;
+                    }
+                  }
+                }
+              }
+              const activePeriodObj =
+                STATION_PERIODS.find((p) => p.id === allPeriod) || STATION_PERIODS[0];
 
               return (
-                <Card
-                  key={`all-${g.key}`}
-                  size="sm"
-                  className="gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card py-0 shadow-xs ring-0"
-                >
-                  <CardHeader className="flex flex-row items-center justify-between gap-2 bg-muted/45 px-4 py-3">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <ModeRingBadge mode={g.mode} line={lineObj} lineId={g.lineId} size="xs" />
-                      <div className="min-w-0">
-                        <CardTitle className="truncate text-[13px] font-extrabold leading-snug text-foreground">
-                          Arah {g.dest}
-                        </CardTitle>
-                        <p className="truncate text-xs font-medium tabular-nums text-muted-foreground">
-                          {g.totalCount} jadwal · {formatDotClock(g.firstTime)}–
-                          {formatDotClock(g.lastTime)}
-                        </p>
-                      </div>
-                    </div>
-                    {(g.platform || g.viaGroup) && (
-                      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
-                        {g.platform && (
-                          <Badge
-                            variant="secondary"
-                            className="h-5 shrink-0 whitespace-nowrap px-2 text-[11px] font-bold tabular-nums"
-                          >
-                            {g.platform}
-                          </Badge>
-                        )}
-                        {g.viaGroup && (
-                          <Badge
-                            variant="outline"
-                            className="h-5 shrink-0 whitespace-nowrap border-border bg-card px-2 text-[11px] font-semibold text-muted-foreground"
-                          >
-                            {g.viaGroup}
-                          </Badge>
-                        )}
-                      </div>
-                    )}
-                  </CardHeader>
+                <div className="space-y-3">
+                  <div
+                    role="tablist"
+                    aria-label="Filter periode waktu keberangkatan"
+                    className="grid grid-cols-5 gap-1 rounded-2xl bg-muted p-1"
+                  >
+                    {STATION_PERIODS.map((p) => {
+                      const count = periodCounts[p.id] || 0;
+                      const active = allPeriod === p.id;
+                      const disabled = p.id !== "all" && count === 0;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          role="tab"
+                          disabled={disabled}
+                          aria-selected={active}
+                          onClick={() => {
+                            setAllPeriod(p.id);
+                            setExpandedRowKey(null);
+                            onPreviewTrip?.(null);
+                          }}
+                          className={`min-h-9 rounded-xl px-1 text-[11px] font-bold transition-all md:h-8 md:min-h-0 ${
+                            disabled
+                              ? "cursor-not-allowed text-muted-foreground opacity-50"
+                              : active
+                              ? "cursor-pointer bg-card text-foreground shadow-2xs"
+                              : "cursor-pointer text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          {p.label}
+                        </button>
+                      );
+                    })}
+                  </div>
 
-                  <Separator />
+                  {allItems.map((g) => {
+                    const lineObj = lineById[g.lineId];
+                    const vis = getLineVisual(lineObj || g.lineId, g.mode);
+                    const filteredRows =
+                      allPeriod === "all"
+                        ? g.allRows
+                        : g.allRows.filter((r) => activePeriodObj.match(r.depSec));
+                    const nextUpcomingRow = g.allRows.find((r) => !r.passed) || null;
+                    const rowKeyOf = (r) => `all-${g.key}-${r.tid || ""}-${r.depSec}-${r.dest || ""}`;
+                    const activeRow = filteredRows.find((r) => expandedRowKey === rowKeyOf(r));
+                    const activeTrip = activeRow
+                      ? getDepartureTripStops(station, activeRow, g, { stationById, lineById })
+                      : null;
 
-                  <CardContent className="space-y-2.5 px-3.5 py-3">
-                    <div
-                      className={`grid grid-cols-3 gap-2 sm:grid-cols-4 ${
-                        g.allRows.length > 36 ? "ptj-scroll max-h-72 overflow-y-auto pr-1" : ""
-                      }`}
-                    >
-                      {g.allRows.map((r, ri) => {
-                        const rowKey = `all-${g.key}-${r.tid || r.depSec}-${ri}`;
-                        const isPicked = expandedRowKey === rowKey;
-                        const isNextUp = ri === firstUpcomingIdx;
-                        return (
-                          <button
-                            key={rowKey}
-                            type="button"
-                            aria-pressed={isPicked}
-                            title={
-                              r.tid
-                                ? `KA ${r.tid}${r.dest ? ` · Berakhir di ${r.dest}` : ""}${r.via ? ` · ${r.via}` : ""}`
-                                : `Berangkat ${formatDotClock(r.time)}${r.dest ? ` · Berakhir di ${r.dest}` : ""}`
-                            }
-                            onClick={() => {
-                              if (isPicked) {
-                                setExpandedRowKey(null);
-                                onPreviewTrip?.(null);
-                              } else {
-                                const nextTrip = getDepartureTripStops(station, r, g, {
-                                  stationById,
-                                  lineById,
-                                });
-                                setExpandedRowKey(rowKey);
-                                onPreviewTrip?.(nextTrip?.route || null);
-                              }
-                            }}
-                            className={`flex min-h-10 w-full cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl border px-2 py-1.5 text-xs font-bold tabular-nums transition-colors ${
-                              isPicked
-                                ? "border-primary bg-primary text-primary-foreground shadow-2xs"
-                                : isNextUp
-                                ? "border-primary/50 bg-accent text-accent-foreground"
-                                : r.passed
-                                ? "border-border/50 bg-muted/35 text-muted-foreground/65 hover:bg-muted"
-                                : "border-border/80 bg-card text-foreground hover:bg-muted/70"
-                            }`}
-                          >
-                            <span className="leading-none">{formatDotClock(r.time)}</span>
-                            {r.tid && (
-                              <span
-                                className={`text-[11px] leading-none font-semibold ${
-                                  isPicked ? "opacity-85" : "text-muted-foreground"
-                                }`}
-                              >
-                                KA {r.tid}
-                              </span>
-                            )}
-                            {g.dests?.length > 1 && r.dest && (
-                              <span
-                                className={`max-w-full truncate text-[10.5px] leading-tight font-medium ${
-                                  isPicked ? "opacity-90" : "text-muted-foreground"
-                                }`}
-                              >
-                                {r.dest}
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {activeRow && (
-                      <div className="rounded-2xl bg-muted/40 px-3 py-2.5">
-                        <div className="mb-1.5 space-y-1">
-                          <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-foreground">
-                            <span>Berakhir di {activeRow.dest || g.dest}</span>
-                            {activeRow.tid && (
-                              <span className="rounded-md bg-card px-1.5 py-0.5 text-[11px] font-bold tabular-nums text-foreground">
-                                KA {activeRow.tid}
-                              </span>
-                            )}
-                            {activeRow.racket && (
-                              <Badge
-                                variant="outline"
-                                title="Full Racket"
-                                className="h-5 px-1.5 text-[11px] font-bold"
-                              >
-                                Full Racket
-                              </Badge>
-                            )}
-                            {activeRow.via && (
-                              <span className="text-xs font-medium text-muted-foreground">
-                                · {activeRow.via}
-                              </span>
-                            )}
+                    return (
+                      <Card
+                        key={`all-${g.key}`}
+                        size="sm"
+                        className="gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card py-0 shadow-xs ring-0"
+                      >
+                        <CardHeader className="flex flex-row items-center justify-between gap-2 bg-muted/45 px-4 py-3">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <ModeRingBadge mode={g.mode} line={lineObj} lineId={g.lineId} size="xs" />
+                            <div className="min-w-0">
+                              <CardTitle className="truncate text-[13px] font-extrabold leading-snug text-foreground">
+                                Arah {g.dest}
+                              </CardTitle>
+                              <p className="truncate text-xs font-medium tabular-nums text-muted-foreground">
+                                {allPeriod === "all"
+                                  ? `${g.totalCount} jadwal · ${formatDotClock(g.firstTime)}–${formatDotClock(g.lastTime)}`
+                                  : `${filteredRows.length} dari ${g.totalCount} jadwal · ${activePeriodObj.label}`}
+                              </p>
+                            </div>
                           </div>
-                          {activeRow.ket && (
-                            <p className="text-xs leading-snug text-muted-foreground">
-                              {activeRow.ket}
-                            </p>
+                          {(g.platform || g.viaGroup) && (
+                            <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                              {g.platform && (
+                                <Badge
+                                  variant="secondary"
+                                  className="h-5 shrink-0 whitespace-nowrap px-2 text-[11px] font-bold tabular-nums"
+                                >
+                                  {g.platform}
+                                </Badge>
+                              )}
+                              {g.viaGroup && (
+                                <Badge
+                                  variant="outline"
+                                  className="h-5 shrink-0 whitespace-nowrap border-border bg-card px-2 text-[11px] font-semibold text-muted-foreground"
+                                >
+                                  {g.viaGroup}
+                                </Badge>
+                              )}
+                            </div>
                           )}
-                        </div>
-                        <TripStopTimeline
-                          trip={activeTrip}
-                          group={g}
-                          lineObj={lineObj}
-                          lineById={lineById}
-                          vis={vis}
-                          onSelectStation={onSelectStation}
-                        />
-                      </div>
-                    )}
-                  </CardContent>
-                </Card>
+                        </CardHeader>
+
+                        <Separator />
+
+                        <CardContent className="space-y-2.5 px-3.5 py-3">
+                          {filteredRows.length === 0 ? (
+                            <p className="py-2 text-center text-xs text-muted-foreground">
+                              Tidak ada jadwal pada periode {activePeriodObj.label.toLowerCase()}.
+                            </p>
+                          ) : (
+                            <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                              {filteredRows.map((r) => {
+                                const rowKey = rowKeyOf(r);
+                                const isPicked = expandedRowKey === rowKey;
+                                const isNextUp = r === nextUpcomingRow;
+                                return (
+                                  <button
+                                    key={rowKey}
+                                    type="button"
+                                    aria-pressed={isPicked}
+                                    title={
+                                      r.tid
+                                        ? `KA ${r.tid}${r.dest ? ` · Berakhir di ${r.dest}` : ""}${r.via ? ` · ${r.via}` : ""}`
+                                        : `Berangkat ${formatDotClock(r.time)}${r.dest ? ` · Berakhir di ${r.dest}` : ""}`
+                                    }
+                                    onClick={() => {
+                                      if (isPicked) {
+                                        setExpandedRowKey(null);
+                                        onPreviewTrip?.(null);
+                                      } else {
+                                        const nextTrip = getDepartureTripStops(station, r, g, {
+                                          stationById,
+                                          lineById,
+                                        });
+                                        setExpandedRowKey(rowKey);
+                                        onPreviewTrip?.(nextTrip?.route || null);
+                                      }
+                                    }}
+                                    className={`flex min-h-10 w-full cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl border px-2 py-1.5 text-xs font-bold tabular-nums transition-colors ${
+                                      isPicked
+                                        ? "border-primary bg-primary text-primary-foreground shadow-2xs"
+                                        : isNextUp
+                                        ? "border-primary/50 bg-accent text-accent-foreground"
+                                        : r.passed
+                                        ? "border-border/60 bg-muted/40 text-muted-foreground hover:bg-muted"
+                                        : "border-border/80 bg-card text-foreground hover:bg-muted/70"
+                                    }`}
+                                  >
+                                    <span
+                                      className={`leading-none ${
+                                        r.passed && !isPicked
+                                          ? "line-through decoration-muted-foreground/60"
+                                          : ""
+                                      }`}
+                                    >
+                                      {formatDotClock(r.time)}
+                                    </span>
+                                    {r.tid && (
+                                      <span
+                                        className={`text-[11px] leading-none font-semibold ${
+                                          isPicked ? "opacity-90" : "text-muted-foreground"
+                                        }`}
+                                      >
+                                        KA {r.tid}
+                                      </span>
+                                    )}
+                                    {g.dests?.length > 1 && r.dest && (
+                                      <span
+                                        className={`max-w-full truncate text-[10.5px] leading-tight font-medium ${
+                                          isPicked ? "opacity-90" : "text-muted-foreground"
+                                        }`}
+                                      >
+                                        {r.dest}
+                                      </span>
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+
+                          {activeRow && (
+                            <div className="rounded-2xl bg-muted/40 px-3 py-2.5">
+                              <div className="mb-1.5 space-y-1">
+                                <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-foreground">
+                                  <span>Berakhir di {activeRow.dest || g.dest}</span>
+                                  {activeRow.tid && (
+                                    <span className="rounded-md bg-card px-1.5 py-0.5 text-[11px] font-bold tabular-nums text-foreground">
+                                      KA {activeRow.tid}
+                                    </span>
+                                  )}
+                                  {activeRow.racket && (
+                                    <Badge
+                                      variant="outline"
+                                      title="Full Racket"
+                                      className="h-5 px-1.5 text-[11px] font-bold"
+                                    >
+                                      Full Racket
+                                    </Badge>
+                                  )}
+                                  {activeRow.via && (
+                                    <span className="text-xs font-medium text-muted-foreground">
+                                      · {activeRow.via}
+                                    </span>
+                                  )}
+                                </div>
+                                {activeRow.ket && (
+                                  <p className="text-xs leading-snug text-muted-foreground">
+                                    {activeRow.ket}
+                                  </p>
+                                )}
+                              </div>
+                              <TripStopTimeline
+                                trip={activeTrip}
+                                group={g}
+                                lineObj={lineObj}
+                                lineById={lineById}
+                                vis={vis}
+                                onSelectStation={onSelectStation}
+                              />
+                            </div>
+                          )}
+                        </CardContent>
+                      </Card>
+                    );
+                  })}
+                </div>
               );
-            })
+            })()
           )}
         </div>
       )}

@@ -13,6 +13,7 @@ import {
   Navigation,
   Repeat,
   RotateCcw,
+  SlidersHorizontal,
   Sun,
   Sunrise,
   Sunset,
@@ -56,9 +57,9 @@ const SPEED_TAG_META = {
   },
   slowest: {
     label: "Paling lambat",
-    variant: "destructive",
+    variant: "secondary",
     className:
-      "h-5 rounded-full border border-destructive/30 bg-destructive/15 px-2 text-[11px] font-bold text-destructive",
+      "h-5 rounded-full border border-border/80 bg-muted px-2 text-[11px] font-bold text-muted-foreground",
   },
 };
 
@@ -401,6 +402,7 @@ export default function RoutePlanner({
   const [showFareDetail, setShowFareDetail] = useState(false);
   const [showGateSim, setShowGateSim] = useState(false);
   const [showTimePicker, setShowTimePicker] = useState(false);
+  const [showRoutePrefs, setShowRoutePrefs] = useState(false);
   const [showDateInput, setShowDateInput] = useState(false);
   const [selectedBufferStationId, setSelectedBufferStationId] = useState(null);
   const [depPeriod, setDepPeriod] = useState("pagi");
@@ -410,6 +412,7 @@ export default function RoutePlanner({
   useEffect(() => {
     setDepPeriod("pagi");
     setDepLimit(8);
+    setShowRoutePrefs(false);
   }, [originId, destId, departDate, departTime]);
   const timeInputRef = useRef(null);
   const isRoundTrip = tripType === "roundtrip";
@@ -490,6 +493,22 @@ export default function RoutePlanner({
   const activeStationBufferMin =
     (activeBufferStation && transferBuffers[activeBufferStation.id]) || 3;
   const customBufferCount = Object.keys(transferBuffers).length;
+  const hasTransferPrefs = transferStations.length > 0 || customBufferCount > 0;
+  const hasLoopPrefs = Boolean(loopRouteOption && directRouteOption);
+  const hasRoutePrefs = hasTransferPrefs || hasLoopPrefs;
+  const routePrefsSummary = [
+    hasTransferPrefs
+      ? customBufferCount === 0
+        ? "Jeda normal"
+        : transferStations.length === 1
+        ? `Jeda ${formatDuration(activeStationBufferMin)}`
+        : `${customBufferCount} jeda`
+      : null,
+    hasLoopPrefs ? (useLoopRoute ? "Memutar" : "Langsung") : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const hasCustomRoutePrefs = customBufferCount > 0 || (hasLoopPrefs && useLoopRoute);
   const routeFare = useMemo(() => estimateRouteFare(route, departInfo), [route, departInfo]);
   const activeTripFare = routeFare ? (isRoundTrip ? routeFare.roundTrip : routeFare.oneWay) : null;
   const activeGateSteps = routeFare
@@ -565,7 +584,7 @@ export default function RoutePlanner({
                 }}
                 className={`flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 transition-all md:min-h-10 ${
                   count === 0
-                    ? "cursor-not-allowed text-muted-foreground/45 opacity-50"
+                    ? "cursor-not-allowed text-muted-foreground opacity-50"
                     : active
                     ? "cursor-pointer bg-card text-foreground shadow-2xs"
                     : "cursor-pointer text-muted-foreground hover:bg-muted/60 hover:text-foreground"
@@ -876,7 +895,7 @@ export default function RoutePlanner({
                       }}
                       className={`min-h-10 rounded-lg px-2 text-xs font-bold transition-all md:h-9 md:min-h-0 ${
                         !isToday
-                          ? "cursor-not-allowed text-muted-foreground/50 opacity-50"
+                          ? "cursor-not-allowed text-muted-foreground opacity-50"
                           : isLiveNow
                           ? "cursor-pointer bg-card text-foreground shadow-2xs"
                           : "cursor-pointer text-muted-foreground hover:text-foreground"
@@ -968,149 +987,187 @@ export default function RoutePlanner({
             </Card>
           ) : (
             <div className="space-y-3">
-              {/* Pengaturan Jeda Transit Kontekstual per Stasiun Transit */}
-              {(transferStations.length > 0 || customBufferCount > 0) && (
+              {/* Opsi Rute Ringkas (Progressive Disclosure: Jeda Transit & Rute Memutar) */}
+              {hasRoutePrefs && (
                 <Card
                   size="sm"
-                  className="gap-2 rounded-3xl border border-border/80 bg-card px-3.5 py-3 shadow-xs ring-0"
+                  className="gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card py-0 shadow-xs ring-0"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-bold text-foreground">
-                      <Clock className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-                      <span className="truncate">
-                        Jeda transit
-                        {transferStations.length === 1 && activeBufferStation
-                          ? ` di ${activeBufferStation.name}`
-                          : ""}
-                      </span>
-                    </span>
-                    <span className="shrink-0 text-[11px] font-medium text-muted-foreground">
-                      {customBufferCount === 0
-                        ? "Normal (3 mnt)"
-                        : transferStations.length === 1
-                        ? `Min. ${formatDuration(activeStationBufferMin)}`
-                        : `${customBufferCount} stasiun diatur`}
-                    </span>
-                  </div>
-
-                  {transferStations.length > 1 && (
-                    <div
-                      role="group"
-                      aria-label="Pilih stasiun untuk atur jeda transit"
-                      className="flex flex-wrap items-center gap-1.5"
-                    >
-                      <span className="text-[11px] font-semibold text-muted-foreground">
-                        Stasiun:
-                      </span>
-                      {transferStations.map((st) => {
-                        const picked = activeBufferStation?.id === st.id;
-                        const stMin = transferBuffers[st.id] || 3;
-                        return (
-                          <button
-                            key={st.id}
-                            type="button"
-                            aria-pressed={picked}
-                            onClick={() => setSelectedBufferStationId(st.id)}
-                            className={`inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full border px-2.5 text-xs font-bold transition-colors ${
-                              picked
-                                ? "border-primary bg-primary text-primary-foreground shadow-2xs"
-                                : "border-border/80 bg-muted/40 text-foreground hover:bg-muted"
-                            }`}
-                          >
-                            <span>{st.name}</span>
-                            {stMin > 3 && (
-                              <span
-                                className={`text-[11px] font-semibold tabular-nums ${
-                                  picked ? "opacity-90" : "text-primary"
-                                }`}
-                              >
-                                · {formatDuration(stMin)}
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {activeBufferStation && (
-                    <div
-                      role="group"
-                      aria-label={`Pilih minimal jeda tunggu di ${activeBufferStation.name}`}
-                      className="grid grid-cols-5 gap-1 rounded-xl bg-muted p-1"
-                    >
-                      {TRANSFER_BUFFERS.map((b) => {
-                        const active = activeStationBufferMin === b.min;
-                        return (
-                          <button
-                            key={b.min}
-                            type="button"
-                            aria-pressed={active}
-                            onClick={() =>
-                              onChangeTransferBuffer?.(activeBufferStation.id, b.min)
-                            }
-                            className={`min-h-9 cursor-pointer rounded-lg px-1 text-[11px] font-bold transition-all md:h-8 md:min-h-0 ${
-                              active
-                                ? "bg-card text-foreground shadow-2xs"
-                                : "text-muted-foreground hover:text-foreground"
-                            }`}
-                          >
-                            {b.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </Card>
-              )}
-
-              {/* Pilihan rute memutar (mis. lingkar Cikarang via Kampung Bandan) */}
-              {loopRouteOption && directRouteOption && (
-                <Card
-                  size="sm"
-                  className="gap-2 rounded-3xl border border-border/80 bg-card px-3.5 py-3 shadow-xs ring-0"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-bold text-foreground">
-                      <Repeat className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-                      <span className="truncate">Rute memutar</span>
-                    </span>
-                    <span className="min-w-0 truncate text-[11px] font-medium text-muted-foreground">
-                      {useLoopRoute ? loopRouteOption.viaLabel : directRouteOption.viaLabel}
-                    </span>
-                  </div>
-                  <div
-                    role="radiogroup"
-                    aria-label="Pilih rute memutar atau tidak"
-                    className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1"
+                  <button
+                    type="button"
+                    aria-expanded={showRoutePrefs}
+                    onClick={() => setShowRoutePrefs((v) => !v)}
+                    className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 px-4 py-2.5 text-left transition-colors hover:bg-muted/50 md:min-h-10"
                   >
-                    {[
-                      { val: false, label: "Tidak memutar", opt: directRouteOption },
-                      { val: true, label: "Memutar", opt: loopRouteOption },
-                    ].map(({ val, label, opt }) => {
-                      const active = useLoopRoute === val;
-                      return (
-                        <button
-                          key={label}
-                          type="button"
-                          role="radio"
-                          aria-checked={active}
-                          onClick={() => onChangeUseLoopRoute?.(val)}
-                          className={`flex min-h-10 cursor-pointer flex-col items-center justify-center rounded-lg px-2 py-1 text-center transition-all md:min-h-9 ${
-                            active
-                              ? "bg-card text-foreground shadow-2xs"
-                              : "text-muted-foreground hover:text-foreground"
+                    <span className="flex min-w-0 items-center gap-2">
+                      <SlidersHorizontal
+                        className="size-3.5 shrink-0 text-primary"
+                        aria-hidden="true"
+                      />
+                      <span className="truncate text-xs font-bold text-foreground">
+                        Opsi rute
+                        <span
+                          className={`font-medium ${
+                            hasCustomRoutePrefs ? "text-primary" : "text-muted-foreground"
                           }`}
                         >
-                          <span className="text-xs font-bold">{label}</span>
-                          <span className="text-[11px] font-medium tabular-nums opacity-80">
-                            {formatDuration(opt.totalMinutes)}
-                            {opt.transfers > 0 ? ` · ${opt.transfers}× transit` : " · langsung"}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
+                          {routePrefsSummary ? ` · ${routePrefsSummary}` : ""}
+                        </span>
+                      </span>
+                    </span>
+                    <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-primary">
+                      {showRoutePrefs ? "Tutup" : "Atur"}
+                      {showRoutePrefs ? (
+                        <ChevronUp className="size-3.5" aria-hidden="true" />
+                      ) : (
+                        <ChevronDown className="size-3.5" aria-hidden="true" />
+                      )}
+                    </span>
+                  </button>
+
+                  {showRoutePrefs && (
+                    <div className="divide-y divide-border/60 border-t border-border/60">
+                      {/* Pengaturan Jeda Transit Kontekstual per Stasiun Transit */}
+                      {hasTransferPrefs && (
+                        <div className="space-y-2.5 px-4 py-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-bold text-foreground">
+                              <Clock className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                              <span className="truncate">
+                                Jeda transit
+                                {transferStations.length === 1 && activeBufferStation
+                                  ? ` di ${activeBufferStation.name}`
+                                  : ""}
+                              </span>
+                            </span>
+                            <span className="shrink-0 text-[11px] font-medium text-muted-foreground">
+                              {customBufferCount === 0
+                                ? "Normal (3 mnt)"
+                                : transferStations.length === 1
+                                ? `Min. ${formatDuration(activeStationBufferMin)}`
+                                : `${customBufferCount} stasiun diatur`}
+                            </span>
+                          </div>
+
+                          {transferStations.length > 1 && (
+                            <div
+                              role="group"
+                              aria-label="Pilih stasiun untuk atur jeda transit"
+                              className="flex flex-wrap items-center gap-1.5"
+                            >
+                              <span className="text-[11px] font-semibold text-muted-foreground">
+                                Stasiun:
+                              </span>
+                              {transferStations.map((st) => {
+                                const picked = activeBufferStation?.id === st.id;
+                                const stMin = transferBuffers[st.id] || 3;
+                                return (
+                                  <button
+                                    key={st.id}
+                                    type="button"
+                                    aria-pressed={picked}
+                                    onClick={() => setSelectedBufferStationId(st.id)}
+                                    className={`inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full border px-2.5 text-xs font-bold transition-colors ${
+                                      picked
+                                        ? "border-primary bg-primary text-primary-foreground shadow-2xs"
+                                        : "border-border/80 bg-muted/40 text-foreground hover:bg-muted"
+                                    }`}
+                                  >
+                                    <span>{st.name}</span>
+                                    {stMin > 3 && (
+                                      <span
+                                        className={`text-[11px] font-semibold tabular-nums ${
+                                          picked ? "opacity-90" : "text-primary"
+                                        }`}
+                                      >
+                                        · {formatDuration(stMin)}
+                                      </span>
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+
+                          {activeBufferStation && (
+                            <div
+                              role="group"
+                              aria-label={`Pilih minimal jeda tunggu di ${activeBufferStation.name}`}
+                              className="grid grid-cols-5 gap-1 rounded-xl bg-muted p-1"
+                            >
+                              {TRANSFER_BUFFERS.map((b) => {
+                                const active = activeStationBufferMin === b.min;
+                                return (
+                                  <button
+                                    key={b.min}
+                                    type="button"
+                                    aria-pressed={active}
+                                    onClick={() =>
+                                      onChangeTransferBuffer?.(activeBufferStation.id, b.min)
+                                    }
+                                    className={`min-h-9 cursor-pointer rounded-lg px-1 text-[11px] font-bold transition-all md:h-8 md:min-h-0 ${
+                                      active
+                                        ? "bg-card text-foreground shadow-2xs"
+                                        : "text-muted-foreground hover:text-foreground"
+                                    }`}
+                                  >
+                                    {b.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Pilihan rute memutar (mis. lingkar Cikarang via Kampung Bandan) */}
+                      {hasLoopPrefs && (
+                        <div className="space-y-2.5 px-4 py-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-bold text-foreground">
+                              <Repeat className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                              <span className="truncate">Rute memutar</span>
+                            </span>
+                            <span className="min-w-0 truncate text-[11px] font-medium text-muted-foreground">
+                              {useLoopRoute ? loopRouteOption.viaLabel : directRouteOption.viaLabel}
+                            </span>
+                          </div>
+                          <div
+                            role="radiogroup"
+                            aria-label="Pilih rute memutar atau tidak"
+                            className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1"
+                          >
+                            {[
+                              { val: false, label: "Tidak memutar", opt: directRouteOption },
+                              { val: true, label: "Memutar", opt: loopRouteOption },
+                            ].map(({ val, label, opt }) => {
+                              const active = useLoopRoute === val;
+                              return (
+                                <button
+                                  key={label}
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={active}
+                                  onClick={() => onChangeUseLoopRoute?.(val)}
+                                  className={`flex min-h-10 cursor-pointer flex-col items-center justify-center rounded-lg px-2 py-1 text-center transition-all md:min-h-9 ${
+                                    active
+                                      ? "bg-card text-foreground shadow-2xs"
+                                      : "text-muted-foreground hover:text-foreground"
+                                  }`}
+                                >
+                                  <span className="text-xs font-bold">{label}</span>
+                                  <span className="text-[11px] font-medium tabular-nums opacity-80">
+                                    {formatDuration(opt.totalMinutes)}
+                                    {opt.transfers > 0 ? ` · ${opt.transfers}× transit` : " · langsung"}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </Card>
               )}
 
@@ -1214,18 +1271,11 @@ export default function RoutePlanner({
                               )}
                             </div>
 
-                            {/* Baris 3: Ringkasan jam naik, nomor KA & tunggu/jalan */}
+                            {/* Baris 3: Ringkasan transit, jalan kaki & estimasi tarif */}
                             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
                               <span className="tabular-nums">
-                                Naik <strong className="text-foreground">{opt.departTime}</strong> dari{" "}
-                                {originStation?.name}
+                                {opt.transfers === 0 ? "Langsung" : `${opt.transfers}× transit`}
                               </span>
-                              {firstRide?.trainId && (
-                                <span className="tabular-nums">· KA {firstRide.trainId}</span>
-                              )}
-                              {opt.waitMinutes > 0 && (
-                                <span className="tabular-nums">· tunggu {opt.waitMinutes} mnt</span>
-                              )}
                               {totalWalkMin > 0 && (
                                 <span className="inline-flex items-center gap-0.5 tabular-nums">
                                   · <Footprints className="size-3" aria-hidden="true" />
@@ -1261,10 +1311,10 @@ export default function RoutePlanner({
                 size="sm"
                 className="gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card py-0 shadow-sm ring-0"
               >
-                <div className="bg-primary px-4 pt-4 pb-4 text-primary-foreground">
+                <div className="bg-primary px-4 pt-4 pb-4 text-primary-foreground dark:bg-accent dark:text-accent-foreground">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="text-[11px] font-bold tracking-wider uppercase opacity-80">
+                      <p className="text-[11px] font-bold tracking-wider text-primary-foreground/90 uppercase dark:text-muted-foreground">
                         {route.viaLabel || "Estimasi perjalanan"}
                         {route.speedTag && SPEED_TAG_META[route.speedTag]
                           ? ` · ${SPEED_TAG_META[route.speedTag].label}`
@@ -1273,25 +1323,25 @@ export default function RoutePlanner({
                       </p>
                       <div className="mt-0.5 flex flex-wrap items-baseline gap-2">
                         {route.departTime && route.arriveTime ? (
-                          <span className="text-xl font-extrabold leading-none tabular-nums">
+                          <span className="text-xl font-extrabold leading-none tabular-nums dark:text-foreground">
                             {route.departTime} → {route.arriveTime}
                           </span>
                         ) : (
-                          <span className="text-2xl font-extrabold leading-none tabular-nums">
+                          <span className="text-2xl font-extrabold leading-none tabular-nums dark:text-foreground">
                             {formatDuration(route.totalMinutes)}
                           </span>
                         )}
-                        <span className="rounded-full bg-primary-foreground/15 px-2.5 py-0.5 text-[11px] font-bold tabular-nums">
+                        <span className="rounded-full bg-primary-foreground/15 px-2.5 py-0.5 text-[11px] font-bold tabular-nums dark:bg-primary/20 dark:text-accent-foreground">
                           {formatDuration(route.totalMinutes)}
                         </span>
                         {activeTripFare && (
-                          <span className="rounded-full bg-primary-foreground/20 px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums">
+                          <span className="rounded-full bg-primary-foreground/20 px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums dark:bg-primary/25 dark:text-foreground">
                             {activeTripFare.totalFareLabel}
                             {isRoundTrip && !routeFare.isFree ? " PP" : ""}
                           </span>
                         )}
                       </div>
-                      <p className="mt-1 text-[11px] font-medium opacity-85 tabular-nums">
+                      <p className="mt-1 text-[11px] font-medium text-primary-foreground/90 tabular-nums dark:text-muted-foreground">
                         {route.transfers === 0 ? "Langsung" : `${route.transfers}× transit`} ·{" "}
                         {route.totalStops} pemberhentian
                         {route.waitMinutes > 0 ? ` · tunggu ${route.waitMinutes} mnt` : ""}
@@ -1303,7 +1353,7 @@ export default function RoutePlanner({
                       variant="secondary"
                       size="sm"
                       onClick={onFocusRoute}
-                      className="h-9 shrink-0 cursor-pointer rounded-full bg-primary-foreground/15 px-3 text-xs font-bold text-primary-foreground hover:bg-primary-foreground/25"
+                      className="h-9 shrink-0 cursor-pointer rounded-full bg-primary-foreground/15 px-3 text-xs font-bold text-primary-foreground hover:bg-primary-foreground/25 dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/90"
                     >
                       <Navigation className="size-3.5" aria-hidden="true" />
                       Fokus
@@ -1311,29 +1361,29 @@ export default function RoutePlanner({
                   </div>
 
                   {/* Strip Visual Asal --- [Ikon Moda] --- Tujuan */}
-                  <div className="mt-3.5 flex items-center gap-2.5 rounded-2xl bg-primary-foreground/10 px-3 py-2.5">
+                  <div className="mt-3.5 flex items-center gap-2.5 rounded-2xl bg-primary-foreground/12 px-3 py-2.5 dark:border dark:border-border/60 dark:bg-background/50">
                     <div className="min-w-0 flex-1">
-                      <span className="block text-[11px] font-semibold uppercase opacity-75">
+                      <span className="block text-[11px] font-semibold text-primary-foreground/90 uppercase dark:text-muted-foreground">
                         Dari {route.departTime ? `· ${route.departTime}` : ""}
                       </span>
-                      <span className="block truncate text-xs font-extrabold">
+                      <span className="block truncate text-xs font-extrabold dark:text-foreground">
                         {originStation?.name}
                       </span>
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-1.5 opacity-90" aria-hidden="true">
-                      <span className="h-px w-4 border-t border-dashed border-primary-foreground/60" />
-                      <span className="flex size-7 items-center justify-center rounded-full bg-primary-foreground text-primary shadow-2xs">
+                    <div className="flex shrink-0 items-center gap-1.5" aria-hidden="true">
+                      <span className="h-px w-4 border-t border-dashed border-primary-foreground/60 dark:border-border" />
+                      <span className="flex size-7 items-center justify-center rounded-full bg-primary-foreground text-primary shadow-2xs dark:bg-primary dark:text-primary-foreground">
                         <ModeIcon mode={primaryRideMode} className="size-3.5" />
                       </span>
-                      <span className="h-px w-4 border-t border-dashed border-primary-foreground/60" />
+                      <span className="h-px w-4 border-t border-dashed border-primary-foreground/60 dark:border-border" />
                     </div>
 
                     <div className="min-w-0 flex-1 text-right">
-                      <span className="block text-[11px] font-semibold uppercase opacity-75">
+                      <span className="block text-[11px] font-semibold text-primary-foreground/90 uppercase dark:text-muted-foreground">
                         Tujuan {route.arriveTime ? `· ~${route.arriveTime}` : ""}
                       </span>
-                      <span className="block truncate text-xs font-extrabold">
+                      <span className="block truncate text-xs font-extrabold dark:text-foreground">
                         {destStation?.name}
                       </span>
                     </div>
