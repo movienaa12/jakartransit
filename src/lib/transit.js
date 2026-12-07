@@ -4369,3 +4369,164 @@ export function evaluateTrackingProgress(session, gpsFix = null, previousProgres
     updatedAt: gpsFix?.timestamp ?? Date.now(),
   };
 }
+
+export const TRACKING_MAX_FUTURE_MINUTES = 120;
+export const TRACKING_MAX_PAST_MINUTES = 45;
+
+export function getTrackingTripId(route) {
+  if (!route || route.sameStation || !Array.isArray(route.legs) || route.legs.length === 0) {
+    return null;
+  }
+  const rawDepSec = Number.isFinite(route.departSec)
+    ? route.departSec
+    : parseClockToSec(route.departTime);
+  if (!Number.isFinite(rawDepSec)) return null;
+  const departureSec = ((Math.round(rawDepSec) % 86400) + 86400) % 86400;
+  const trainSig = route.legs
+    .filter((l) => l.type === "ride")
+    .map((l) => `${l.line?.id || ""}:${l.trainId || ""}`)
+    .join(">");
+  return `${route.from?.id || ""}|${route.to?.id || ""}|${departureSec}|${route.viaLabel || ""}|${trainSig}`;
+}
+
+// Memastikan live GPS tracking hanya mengunci keberangkatan hari ini yang relevan dengan jam sekarang.
+// Pada mode "any" (Kapan saja), memilih keberangkatan terdekat dengan `now` tanpa mengubah scheduleTimeFilter.
+export function resolveTrackableRoute(
+  route,
+  {
+    scheduleTimeFilter = "",
+    isToday = true,
+    dayDepartures = [],
+    data = null,
+    transferBuffers = {},
+    now = nowWIB(),
+    maxFutureMinutes = TRACKING_MAX_FUTURE_MINUTES,
+    maxPastMinutes = TRACKING_MAX_PAST_MINUTES,
+  } = {}
+) {
+  if (!route || route.sameStation || !Array.isArray(route.legs) || route.legs.length === 0) {
+    return {
+      canTrack: false,
+      reason: "Pilih rute perjalanan terlebih dahulu",
+      targetRoute: null,
+      resolvedFromAnytime: false,
+    };
+  }
+
+  if (!isToday) {
+    return {
+      canTrack: false,
+      reason: "Live GPS hanya untuk keberangkatan hari ini",
+      targetRoute: null,
+      resolvedFromAnytime: false,
+    };
+  }
+
+  const nowSec = Number.isFinite(now?.sec) ? now.sec : nowWIB().sec;
+  const maxFutureSec = maxFutureMinutes * 60;
+  const maxPastSec = maxPastMinutes * 60;
+
+  if (scheduleTimeFilter === "any") {
+    let candidates = Array.isArray(dayDepartures) && dayDepartures.length > 0 ? dayDepartures : [];
+    if (candidates.length === 0 && data) {
+      candidates = getRouteDayDepartures(data, route, now?.dow ?? nowWIB().dow, {
+        afterSec: 4 * 3600,
+        limit: 200,
+        transferBuffers,
+      });
+    }
+
+    let best = null;
+    let bestScore = Infinity;
+
+    for (const slot of candidates) {
+      if (!slot || slot.nextDay) continue;
+      const rawDep = Number.isFinite(slot.departSec) ? slot.departSec : parseClockToSec(slot.departTime);
+      if (!Number.isFinite(rawDep)) continue;
+      const depSec = ((Math.round(rawDep) % 86400) + 86400) % 86400;
+      const relNow = resolveRelativeTripSec(nowSec, depSec);
+      const rawArr = Number.isFinite(slot.arriveSec)
+        ? resolveRelativeTripSec(slot.arriveSec, depSec)
+        : depSec + Math.max(60, Math.round((slot.totalMinutes || 15) * 60));
+      const relArr = Math.max(depSec, rawArr);
+
+      const isUpcoming = depSec >= relNow && depSec - relNow <= maxFutureSec;
+      const isInProgress = relNow >= depSec && relNow <= relArr && relNow - depSec <= Math.max(maxPastSec, relArr - depSec);
+      if (!isUpcoming && !isInProgress) continue;
+
+      // Utamakan keberangkatan paling dekat dengan jam sekarang (sedikit prioritaskan yang akan segera berangkat)
+      const dist = Math.abs(depSec - relNow) + (isUpcoming ? 0 : 120);
+      if (dist < bestScore) {
+        bestScore = dist;
+        best = slot;
+      }
+    }
+
+    if (best) {
+      return {
+        canTrack: true,
+        reason: "",
+        targetRoute: best,
+        resolvedFromAnytime: true,
+      };
+    }
+
+    return {
+      canTrack: false,
+      reason: "Tidak ada keberangkatan dekat jam sekarang",
+      targetRoute: null,
+      resolvedFromAnytime: false,
+    };
+  }
+
+  if (route.nextDay) {
+    return {
+      canTrack: false,
+      reason: "Live GPS hanya untuk keberangkatan hari ini",
+      targetRoute: null,
+      resolvedFromAnytime: false,
+    };
+  }
+
+  const rawDep = Number.isFinite(route.departSec) ? route.departSec : parseClockToSec(route.departTime);
+  if (!Number.isFinite(rawDep)) {
+    return {
+      canTrack: true,
+      reason: "",
+      targetRoute: route,
+      resolvedFromAnytime: false,
+    };
+  }
+
+  const depSec = ((Math.round(rawDep) % 86400) + 86400) % 86400;
+  const relNow = resolveRelativeTripSec(nowSec, depSec);
+  const rawArr = Number.isFinite(route.arriveSec)
+    ? resolveRelativeTripSec(route.arriveSec, depSec)
+    : depSec + Math.max(60, Math.round((route.totalMinutes || 15) * 60));
+  const relArr = Math.max(depSec, rawArr);
+
+  if (relNow > relArr + 5 * 60) {
+    return {
+      canTrack: false,
+      reason: "Jadwal keberangkatan ini sudah lewat",
+      targetRoute: null,
+      resolvedFromAnytime: false,
+    };
+  }
+
+  if (depSec - relNow > maxFutureSec) {
+    return {
+      canTrack: false,
+      reason: "Jadwal terlalu jauh dari jam sekarang",
+      targetRoute: null,
+      resolvedFromAnytime: false,
+    };
+  }
+
+  return {
+    canTrack: true,
+    reason: "",
+    targetRoute: route,
+    resolvedFromAnytime: false,
+  };
+}

@@ -80,6 +80,7 @@ import {
   normalize,
   nowWIB,
   resolveScheduleFilterSec,
+  resolveTrackableRoute,
   sortLines,
 } from "@/lib/transit.js";
 
@@ -568,9 +569,34 @@ export default function App() {
     [stationById, showToast]
   );
 
+  const trackingEligibility = useMemo(
+    () =>
+      resolveTrackableRoute(route, {
+        scheduleTimeFilter,
+        isToday: activeDateIso === todayIso,
+        dayDepartures,
+        data,
+        transferBuffers,
+        now: nowWIB(),
+      }),
+    [route, scheduleTimeFilter, activeDateIso, todayIso, dayDepartures, data, transferBuffers, clockTick]
+  );
+
   const handleStartTracking = useCallback(
     (targetRoute) => {
       if (!targetRoute || targetRoute.sameStation) return;
+      const resolved = resolveTrackableRoute(targetRoute, {
+        scheduleTimeFilter,
+        isToday: activeDateIso === todayIso,
+        dayDepartures,
+        data,
+        transferBuffers,
+        now: nowWIB(),
+      });
+      if (!resolved.canTrack || !resolved.targetRoute) {
+        showToast(resolved.reason || "Jadwal ini tidak dapat dilacak secara langsung", 3600);
+        return;
+      }
       if (!navigator.geolocation) {
         showToast("Perangkat ini tidak mendukung GPS");
         return;
@@ -580,7 +606,7 @@ export default function App() {
         watchIdRef.current = null;
       }
 
-      const session = createTrackingSession(targetRoute, {
+      const session = createTrackingSession(resolved.targetRoute, {
         startedAt: Date.now(),
         isFollowingMap: true,
       });
@@ -591,7 +617,12 @@ export default function App() {
       setActiveTrackingSession(session);
       setTrackingProgress(evaluateTrackingProgress(session, null, null));
       mapApiRef.current?.highlightRoute(session.route);
-      showToast(`Live tracking aktif (${session.departureTime})`, 3200);
+      showToast(
+        resolved.resolvedFromAnytime
+          ? `Live tracking terkunci ke jadwal terdekat (${session.departureTime})`
+          : `Live tracking aktif (${session.departureTime})`,
+        3200
+      );
 
       watchIdRef.current = navigator.geolocation.watchPosition(
         (pos) => {
@@ -626,7 +657,7 @@ export default function App() {
         { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 }
       );
     },
-    [showToast]
+    [showToast, scheduleTimeFilter, activeDateIso, todayIso, dayDepartures, data, transferBuffers]
   );
 
   const handleStopTracking = useCallback(() => {
@@ -1177,6 +1208,7 @@ export default function App() {
                     locatingOrigin={locatingOrigin}
                     activeTrackingSession={activeTrackingSession}
                     trackingProgress={trackingProgress}
+                    trackingEligibility={trackingEligibility}
                     onStartTracking={handleStartTracking}
                     onStopTracking={handleStopTracking}
                     onToggleFollowMap={handleToggleFollowMap}

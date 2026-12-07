@@ -39,6 +39,7 @@ import {
   getLineDisplayName,
   getLineVisual,
   getStationCodes,
+  getTrackingTripId,
   isSchedulePeriod,
   matchesSchedulePeriod,
   SCHEDULE_PERIOD_RANGES,
@@ -388,6 +389,7 @@ export default function RoutePlanner({
   locatingOrigin,
   activeTrackingSession = null,
   trackingProgress = null,
+  trackingEligibility = null,
   onStartTracking,
   onStopTracking,
   onToggleFollowMap,
@@ -487,6 +489,11 @@ export default function RoutePlanner({
   };
 
   const primaryRideMode = route?.legs?.find((l) => l.type !== "walk")?.line?.mode || "mrt";
+  const trackableTripId = getTrackingTripId(trackingEligibility?.targetRoute || route);
+  const isTrackingThisTrip = Boolean(
+    activeTrackingSession && trackableTripId && activeTrackingSession.lockedTripId === trackableTripId
+  );
+  const canTrackRoute = Boolean(trackingEligibility?.canTrack);
   const transferStations = useMemo(() => {
     if (!route || route.sameStation || !route.legs?.length) return [];
     const list = [];
@@ -1491,19 +1498,49 @@ export default function RoutePlanner({
                         {route.totalStops} pemberhentian
                         {route.waitMinutes > 0 ? ` · tunggu ${route.waitMinutes} mnt` : ""}
                       </p>
+                      {isTrackingThisTrip ? (
+                        <p className="mt-1 inline-flex items-center gap-1 rounded-full bg-primary-foreground/20 px-2 py-0.5 text-[11px] font-bold text-primary-foreground dark:bg-primary/25 dark:text-foreground">
+                          <Radio className="size-3" aria-hidden="true" />
+                          Sedang dilacak · {activeTrackingSession.departureTime}
+                        </p>
+                      ) : !canTrackRoute && trackingEligibility?.reason ? (
+                        <p className="mt-1 text-[11px] font-semibold text-primary-foreground/85 dark:text-muted-foreground">
+                          {trackingEligibility.reason}
+                        </p>
+                      ) : trackingEligibility?.resolvedFromAnytime && trackingEligibility?.targetRoute?.departTime ? (
+                        <p className="mt-1 text-[11px] font-medium text-primary-foreground/85 tabular-nums dark:text-muted-foreground">
+                          Lacak GPS akan mengunci jadwal terdekat ({trackingEligibility.targetRoute.departTime})
+                        </p>
+                      ) : null}
                     </div>
 
                     <div className="flex shrink-0 flex-col items-end gap-1.5 sm:flex-row sm:items-center">
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => onStartTracking?.(route)}
-                        className="h-11 shrink-0 cursor-pointer rounded-full bg-primary-foreground text-primary px-3.5 text-xs font-bold hover:bg-primary-foreground/90 dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/90 md:h-9"
-                      >
-                        <Radio className="size-3.5" aria-hidden="true" />
-                        Lacak GPS
-                      </Button>
+                      {isTrackingThisTrip ? (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          aria-pressed={true}
+                          onClick={onStopTracking}
+                          className="h-11 shrink-0 cursor-pointer rounded-full bg-primary-foreground text-primary px-3.5 text-xs font-bold hover:bg-primary-foreground/90 dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/90 md:h-9"
+                        >
+                          <Square className="size-3" aria-hidden="true" />
+                          Hentikan GPS
+                        </Button>
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          disabled={!canTrackRoute}
+                          title={!canTrackRoute ? trackingEligibility?.reason : undefined}
+                          onClick={() => onStartTracking?.(route)}
+                          className="h-11 shrink-0 cursor-pointer rounded-full bg-primary-foreground text-primary px-3.5 text-xs font-bold hover:bg-primary-foreground/90 disabled:cursor-not-allowed disabled:opacity-55 dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/90 md:h-9"
+                        >
+                          <Radio className="size-3.5" aria-hidden="true" />
+                          {activeTrackingSession ? "Ganti tracking" : "Lacak GPS"}
+                        </Button>
+                      )}
                       <Button
                         type="button"
                         variant="secondary"

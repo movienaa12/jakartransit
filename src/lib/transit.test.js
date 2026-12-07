@@ -24,6 +24,7 @@ import {
   getStationCodes,
   getStationFareGroups,
   getStationLineCode,
+  getTrackingTripId,
   GPS_LOW_ACCURACY_METERS,
   haversineMeters,
   isSchedulePeriod,
@@ -33,6 +34,7 @@ import {
   MODE_ORDER,
   resolveRelativeTripSec,
   resolveScheduleFilterSec,
+  resolveTrackableRoute,
   runSearch,
 } from "./transit.js";
 
@@ -1884,4 +1886,90 @@ test("midnight-crossing tracking computes non-negative relative timings and ETA 
   assert.equal(prog.remainingStops, 1);
   assert.equal(prog.remainingMinutes, 15);
   assert.equal(prog.etaTime, "00:20");
+});
+
+test("resolveTrackableRoute locks nearest-to-now departure in anytime mode and blocks non-today or stale/far schedules", () => {
+  const from = byName("Lebak Bulus");
+  const to = byName("Bundaran HI");
+  const baseRoute = findRoute(data, from.id, to.id);
+  assert.ok(baseRoute);
+
+  const makeSlot = (depH, depM, durM = 26, extra = {}) => {
+    const depSec = depH * 3600 + depM * 60;
+    const arrSec = depSec + durM * 60;
+    const pad = (n) => String(n).padStart(2, "0");
+    return {
+      ...baseRoute,
+      departSec: depSec,
+      departTime: `${pad(depH)}:${pad(depM)}`,
+      arriveSec: arrSec,
+      arriveTime: `${pad(Math.floor(arrSec / 3600) % 24)}:${pad(Math.floor(arrSec / 60) % 60)}`,
+      totalMinutes: durM,
+      ...extra,
+    };
+  };
+
+  const slot0500 = makeSlot(5, 0);
+  const slot1405 = makeSlot(14, 5);
+  const slot1420 = makeSlot(14, 20);
+  const slot2100 = makeSlot(21, 0);
+  const dayDeps = [slot0500, slot1405, slot1420, slot2100];
+
+  // 1. Mode "any" pada pukul 14:12 -> pilih 14:20 (terdekat & relevan), BUKAN 05:00 hipotetis
+  const now1412 = { sec: 14 * 3600 + 12 * 60, dow: 2, d: 7, m: 12, y: 2026 };
+  const anyRes = resolveTrackableRoute(slot0500, {
+    scheduleTimeFilter: "any",
+    isToday: true,
+    dayDepartures: dayDeps,
+    now: now1412,
+  });
+  assert.equal(anyRes.canTrack, true);
+  assert.equal(anyRes.resolvedFromAnytime, true);
+  assert.equal(anyRes.targetRoute.departTime, "14:20");
+
+  // Konsistensi ID trip antara tombol tiket & activeTrackingSession
+  const session = createTrackingSession(anyRes.targetRoute, { startedAt: 1700000000000 });
+  assert.equal(getTrackingTripId(anyRes.targetRoute), session.lockedTripId);
+
+  // 2. Jadwal besok / bukan hari ini -> diblokir dengan alasan jelas
+  const tomorrowRes = resolveTrackableRoute(slot1420, {
+    scheduleTimeFilter: "any",
+    isToday: false,
+    dayDepartures: dayDeps,
+    now: now1412,
+  });
+  assert.equal(tomorrowRes.canTrack, false);
+  assert.equal(tomorrowRes.targetRoute, null);
+  assert.match(tomorrowRes.reason, /hari ini/i);
+
+  // 3. Jadwal hari ini yang sudah lewat jauh (05:00 saat jam 14:12) -> diblokir
+  const staleRes = resolveTrackableRoute(slot0500, {
+    scheduleTimeFilter: "pagi",
+    isToday: true,
+    dayDepartures: dayDeps,
+    now: now1412,
+  });
+  assert.equal(staleRes.canTrack, false);
+  assert.match(staleRes.reason, /lewat/i);
+
+  // 4. Jadwal terlalu jauh dari jam sekarang (21:00 saat jam 14:12) -> diblokir
+  const farRes = resolveTrackableRoute(slot2100, {
+    scheduleTimeFilter: "21:00",
+    isToday: true,
+    dayDepartures: dayDeps,
+    now: now1412,
+  });
+  assert.equal(farRes.canTrack, false);
+  assert.match(farRes.reason, /jauh/i);
+
+  // 5. Jadwal dekat jam sekarang (14:20 saat jam 14:12) -> diizinkan langsung
+  const validRes = resolveTrackableRoute(slot1420, {
+    scheduleTimeFilter: "14:20",
+    isToday: true,
+    dayDepartures: dayDeps,
+    now: now1412,
+  });
+  assert.equal(validRes.canTrack, true);
+  assert.equal(validRes.resolvedFromAnytime, false);
+  assert.equal(validRes.targetRoute.departTime, "14:20");
 });
