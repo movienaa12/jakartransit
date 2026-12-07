@@ -1265,6 +1265,50 @@ export default function RoutePlanner({
               />
             )}
 
+            {/* Selector cepat multi-stasiun di kawasan hub/TOD (mis. Sudirman, BNI City, Dukuh Atas MRT/LRT) */}
+            {!quickOnboard.locating && quickOnboard.nearbyStations?.length > 1 && (
+              <div className="space-y-1.5">
+                <span className="block text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
+                  Stasiun terdekat di sekitarmu
+                </span>
+                <div
+                  role="group"
+                  aria-label="Pilih stasiun terdekat di sekitar lokasimu"
+                  className="flex flex-wrap gap-1.5"
+                >
+                  {quickOnboard.nearbyStations.map((item) => {
+                    const active = quickOnboard.station?.id === item.station.id;
+                    return (
+                      <button
+                        key={item.station.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => {
+                          setShowManualOnboardStation(false);
+                          setExpandedOnboardOptionId(null);
+                          onSelectQuickOnboardStation?.(item.station.id, { keepNearby: true });
+                        }}
+                        className={`inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold transition-colors md:min-h-9 ${
+                          active
+                            ? "border-primary bg-primary text-primary-foreground shadow-2xs"
+                            : "border-border/80 bg-muted/50 text-foreground hover:bg-muted"
+                        }`}
+                      >
+                        <span className="truncate">{item.station.name}</span>
+                        <span
+                          className={`shrink-0 text-[11px] font-semibold ${
+                            active ? "opacity-90" : "text-muted-foreground"
+                          }`}
+                        >
+                          · {item.modeLabel}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {quickOnboard.station && !quickOnboard.locating && (
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-semibold text-muted-foreground">

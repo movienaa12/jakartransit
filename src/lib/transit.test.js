@@ -2110,3 +2110,63 @@ test("Quick Onboard detects nearest station within 1.5km, separates via Pasar Se
     globalThis.window = prevWindow;
   }
 });
+
+test("Quick Onboard detects multi-station TOD cluster at Sudirman / Dukuh Atas in distance order with per-mode direction options", () => {
+  const loadWin = (rel, marker) => {
+    const txt = fs.readFileSync(new URL(rel, import.meta.url), "utf8");
+    const i = txt.lastIndexOf(marker);
+    const b = txt.indexOf("{", i);
+    return JSON.parse(txt.slice(b, txt.lastIndexOf("}") + 1));
+  };
+
+  const stById = Object.fromEntries(data.stations.map((s) => [s.id, s]));
+  const sudirman = data.stations.find((s) => s.mode === "krl" && s.name === "Sudirman");
+  const bniCity = data.stations.find((s) => s.mode === "krl" && s.name === "BNI City");
+  const dukuhMrt = data.stations.find((s) => s.mode === "mrt" && s.name.includes("Dukuh Atas"));
+  const dukuhLrt = data.stations.find((s) => s.mode === "lrt-jabodebek" && s.name.includes("Dukuh Atas"));
+  assert.ok(sudirman && bniCity && dukuhMrt && dukuhLrt);
+
+  // Koordinat di tengah kawasan TOD Dukuh Atas / Sudirman (sekitar jembatan penyeberangan Sudirman <-> Dukuh Atas)
+  const hubLat = (sudirman.lat + dukuhMrt.lat + bniCity.lat + dukuhLrt.lat) / 4;
+  const hubLng = (sudirman.lng + dukuhMrt.lng + bniCity.lng + dukuhLrt.lng) / 4;
+
+  const detected = findQuickOnboardStation(data.stations, hubLat, hubLng);
+  assert.equal(detected.ok, true);
+  assert.ok(
+    detected.nearbyStations.length >= 3 && detected.nearbyStations.length <= 4,
+    `expected 3..4 hub stations, got ${detected.nearbyStations.length}`
+  );
+  // Stasiun pertama selalu menjadi stasiun aktif default & terurut dari yang terdekat
+  assert.equal(detected.station.id, detected.nearbyStations[0].station.id);
+  for (let i = 1; i < detected.nearbyStations.length; i++) {
+    assert.ok(
+      detected.nearbyStations[i].meters >= detected.nearbyStations[i - 1].meters,
+      "nearbyStations must be sorted ascending by distance"
+    );
+  }
+  const detectedModes = new Set(detected.nearbyStations.map((x) => x.modeLabel));
+  assert.ok(detectedModes.has("KRL"), "expected KRL station in Sudirman/Dukuh Atas cluster");
+  assert.ok(detectedModes.has("MRT"), "expected MRT station in Sudirman/Dukuh Atas cluster");
+  assert.ok(detectedModes.has("LRT"), "expected LRT station in Sudirman/Dukuh Atas cluster");
+
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    TRANSIT_DATA: data,
+    TRANSIT_GAPEKA: loadWin("../../js/gapeka.js", "window.TRANSIT_GAPEKA"),
+    TRANSIT_RELASI: loadWin("../../js/relasi.js", "window.TRANSIT_RELASI"),
+    TRANSIT_TIMETABLES: loadWin("../../js/timetables.js", "window.TRANSIT_TIMETABLES"),
+  };
+  try {
+    const now0800 = { sec: 8 * 3600, dow: 2, d: 7, m: 12, y: 2026 };
+    for (const item of detected.nearbyStations) {
+      const opts = getQuickOnboardOptions(item.station, {
+        stationById: stById,
+        lineById,
+        now: now0800,
+      });
+      assert.ok(opts.length >= 1, `expected active direction options for ${item.station.name} (${item.modeLabel})`);
+    }
+  } finally {
+    globalThis.window = prevWindow;
+  }
+});

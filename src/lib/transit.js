@@ -4559,14 +4559,30 @@ export function resolveTrackableRoute(
 /* ───────────────── Quick Onboard ("Udah di kereta") ───────────────── */
 
 export const QUICK_ONBOARD_MAX_STATION_METERS = 1500;
+export const QUICK_ONBOARD_CLUSTER_RADIUS_METERS = 550;
+export const QUICK_ONBOARD_CLUSTER_DELTA_METERS = 350;
+export const QUICK_ONBOARD_CLUSTER_MAX_STATIONS = 4;
 export const QUICK_ONBOARD_WINDOW_MINUTES = 15;
 export const QUICK_ONBOARD_FALLBACK_MINUTES = 60;
+
+function shortOnboardModeLabel(mode) {
+  if (mode === "krl") return "KRL";
+  if (mode === "mrt") return "MRT";
+  if (mode === "lrt-jabodebek" || mode === "lrt-jakarta" || mode === "lrt") return "LRT";
+  if (mode === "kalayang") return "Kalayang";
+  return MODE_META[mode]?.short || String(mode || "").toUpperCase();
+}
 
 export function findQuickOnboardStation(
   stations,
   lat,
   lng,
-  { maxMeters = QUICK_ONBOARD_MAX_STATION_METERS } = {}
+  {
+    maxMeters = QUICK_ONBOARD_MAX_STATION_METERS,
+    clusterRadiusMeters = QUICK_ONBOARD_CLUSTER_RADIUS_METERS,
+    clusterDeltaMeters = QUICK_ONBOARD_CLUSTER_DELTA_METERS,
+    maxClusterStations = QUICK_ONBOARD_CLUSTER_MAX_STATIONS,
+  } = {}
 ) {
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
     return {
@@ -4575,9 +4591,23 @@ export function findQuickOnboardStation(
       reason: "Koordinat GPS tidak valid. Pilih stasiun saat ini secara manual.",
       station: null,
       meters: null,
+      nearbyStations: [],
     };
   }
-  const nearest = findNearestStation(stations, lat, lng, { operationalOnly: true });
+
+  const ranked = [];
+  for (const s of stations || []) {
+    if (!isStationOperational(s)) continue;
+    if (!Number.isFinite(s.lat) || !Number.isFinite(s.lng)) continue;
+    ranked.push({
+      station: s,
+      meters: Math.round(haversineMeters({ lat, lng }, s)),
+      modeLabel: shortOnboardModeLabel(s.mode),
+    });
+  }
+  ranked.sort((a, b) => a.meters - b.meters || a.station.name.localeCompare(b.station.name, "id"));
+
+  const nearest = ranked[0] || null;
   if (!nearest) {
     return {
       ok: false,
@@ -4585,6 +4615,7 @@ export function findQuickOnboardStation(
       reason: "Tidak ada stasiun operasional ditemukan.",
       station: null,
       meters: null,
+      nearbyStations: [],
     };
   }
   if (nearest.meters > maxMeters) {
@@ -4595,14 +4626,26 @@ export function findQuickOnboardStation(
       reason: `Jarak ke stasiun terdekat (${nearest.station.name}) terlalu jauh (~${km} km). Pilih stasiun saat ini secara manual.`,
       station: nearest.station,
       meters: nearest.meters,
+      nearbyStations: [],
     };
   }
+
+  const nearbyStations = ranked
+    .filter(
+      (item, idx) =>
+        idx === 0 ||
+        item.meters <= clusterRadiusMeters ||
+        item.meters - nearest.meters <= clusterDeltaMeters
+    )
+    .slice(0, maxClusterStations);
+
   return {
     ok: true,
     tooFar: false,
     reason: "",
     station: nearest.station,
     meters: nearest.meters,
+    nearbyStations,
   };
 }
 

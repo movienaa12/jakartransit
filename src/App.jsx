@@ -234,6 +234,7 @@ export default function App() {
     locating: false,
     station: null,
     meters: null,
+    nearbyStations: [],
     error: "",
     options: [],
   });
@@ -721,6 +722,7 @@ export default function App() {
         locating: false,
         station: null,
         meters: null,
+        nearbyStations: [],
         error: "Perangkat tidak mendukung GPS. Pilih stasiun saat ini secara manual.",
         options: [],
       });
@@ -732,6 +734,7 @@ export default function App() {
       locating: true,
       station: null,
       meters: null,
+      nearbyStations: [],
       error: "",
       options: [],
     });
@@ -747,6 +750,7 @@ export default function App() {
             locating: false,
             station: null,
             meters: detected.meters,
+            nearbyStations: [],
             error: detected.reason,
             options: [],
           });
@@ -762,6 +766,7 @@ export default function App() {
           locating: false,
           station: detected.station,
           meters: detected.meters,
+          nearbyStations: detected.nearbyStations || [],
           error: options.length ? "" : `Belum ada keberangkatan aktif di sekitar ${detected.station.name} saat ini.`,
           options,
         });
@@ -776,6 +781,7 @@ export default function App() {
           locating: false,
           station: null,
           meters: null,
+          nearbyStations: [],
           error: reason,
           options: [],
         });
@@ -785,7 +791,7 @@ export default function App() {
   }, [data, stationById, lineById]);
 
   const handleSelectQuickOnboardStation = useCallback(
-    (stationId) => {
+    (stationId, { keepNearby = false } = {}) => {
       const st = stationId ? stationById[stationId] : null;
       if (!st) return;
       const options = getQuickOnboardOptions(st, {
@@ -793,13 +799,18 @@ export default function App() {
         lineById,
         now: nowWIB(),
       });
-      setQuickOnboard({
-        open: true,
-        locating: false,
-        station: st,
-        meters: null,
-        error: options.length ? "" : `Belum ada keberangkatan aktif di sekitar ${st.name} saat ini.`,
-        options,
+      setQuickOnboard((prev) => {
+        const nearby = keepNearby ? prev.nearbyStations || [] : [];
+        const matched = nearby.find((item) => item.station.id === st.id);
+        return {
+          open: true,
+          locating: false,
+          station: st,
+          meters: matched ? matched.meters : null,
+          nearbyStations: nearby,
+          error: options.length ? "" : `Belum ada keberangkatan aktif di sekitar ${st.name} saat ini.`,
+          options,
+        };
       });
     },
     [stationById, lineById]
