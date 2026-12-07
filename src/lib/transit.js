@@ -2019,6 +2019,26 @@ function classifyRouteVia(route) {
   return { viaLabel: hub ? `Transit ${hub}` : `${rideLegs.length - 1}× transit`, isFullRacket: false };
 }
 
+function resolveLegPlatform(boardStationId, line, stops, trainId, trainDest, lineById) {
+  if (!boardStationId || !line?.id) return "";
+  let viaKey = "";
+  if (line.id === "krl-C") {
+    const rl =
+      trainId && typeof window !== "undefined" && window.TRANSIT_RELASI
+        ? window.TRANSIT_RELASI[String(trainId)] ||
+          window.TRANSIT_RELASI[String(trainId).toUpperCase()]
+        : null;
+    if (rl) {
+      viaKey = rl[3] & 1 ? "via Pasar Senen" : rl[3] & 2 ? "via Manggarai" : "";
+    } else if (Array.isArray(stops)) {
+      if (stops.some((s) => KRL_C_NORTH_IDS.has(s.id))) viaKey = "via Pasar Senen";
+      else if (stops.some((s) => KRL_C_SOUTH_IDS.has(s.id))) viaKey = "via Manggarai";
+    }
+  }
+  const dest = trainDest || stops?.[stops.length - 1]?.name || "";
+  return resolveStationPlatform(boardStationId, line.id, dest, viaKey, lineById);
+}
+
 export function scheduleRoute(route, departInfo = null, allLines = null) {
   if (!route || route.sameStation) return route;
   const baseNow = nowWIB();
@@ -2027,6 +2047,9 @@ export function scheduleRoute(route, departInfo = null, allLines = null) {
   const transferBuffers = departInfo?.transferBuffers || null;
   const fallbackBufferMin = Math.max(3, Number(departInfo?.transferBufferMin) || 3);
   const fallbackStationId = departInfo?.transferBufferStationId || null;
+  const lineById = Array.isArray(allLines)
+    ? Object.fromEntries(allLines.map((l) => [l.id, l]))
+    : null;
 
   let cursor = baseSec;
   let firstBoardSec = null;
@@ -2102,6 +2125,14 @@ export function scheduleRoute(route, departInfo = null, allLines = null) {
       waitMinutes,
       trainId: res.trainId,
       trainDest: res.trainDest,
+      platform: resolveLegPlatform(
+        boardStationId,
+        chosenLine,
+        leg.stops,
+        res.trainId,
+        res.trainDest,
+        lineById
+      ),
       isFullRacket: res.isFullRacket,
       stopTimes: res.stopTimes,
       scheduleSource: res.scheduleSource,

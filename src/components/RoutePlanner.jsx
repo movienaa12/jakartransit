@@ -9,14 +9,10 @@ import {
   CreditCard,
   Crosshair,
   Footprints,
-  Moon,
   Navigation,
   Repeat,
   RotateCcw,
   SlidersHorizontal,
-  Sun,
-  Sunrise,
-  Sunset,
   Ticket,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -25,8 +21,11 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
   BsdLinkNotice,
+  DEPARTURE_PERIODS,
   ModeIcon,
   ModeRingBadge,
+  PeriodFilterTabs,
+  PlatformBadge,
   TransitLineRings,
 } from "@/components/DetailPanels.jsx";
 import TransitSearchBox from "@/components/TransitSearchBox.jsx";
@@ -244,8 +243,11 @@ function RouteLegItem({ leg, legFare, onSelectStation, onSelectLine }) {
                 />
               </span>
             </span>
-            <span className="shrink-0 font-extrabold tabular-nums text-primary">
-              {firstTime || "Naik"}
+            <span className="flex shrink-0 items-center gap-2">
+              {leg.platform && <PlatformBadge platform={leg.platform} size="sm" />}
+              <span className="font-extrabold tabular-nums text-primary">
+                {firstTime || "Naik"}
+              </span>
             </span>
           </button>
 
@@ -334,12 +336,6 @@ function RouteLegItem({ leg, legFare, onSelectStation, onSelectLine }) {
 
 const HARI_SHORT = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
 const BULAN_SHORT = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
-const DEP_PERIODS = [
-  { id: "pagi", label: "Pagi", range: "04–11", icon: Sunrise, match: (sec) => sec < 11 * 3600 },
-  { id: "siang", label: "Siang", range: "11–15", icon: Sun, match: (sec) => sec >= 11 * 3600 && sec < 15 * 3600 },
-  { id: "sore", label: "Sore", range: "15–19", icon: Sunset, match: (sec) => sec >= 15 * 3600 && sec < 19 * 3600 },
-  { id: "malam", label: "Malam", range: "19–24", icon: Moon, match: (sec) => sec >= 19 * 3600 },
-];
 const TRANSFER_BUFFERS = [
   { min: 3, label: "Normal" },
   { min: 15, label: "15 mnt" },
@@ -523,11 +519,11 @@ export default function RoutePlanner({
   const showDayDepartures =
     route && !route.sameStation && dayDepartures.length > (isPlanAhead ? 0 : 1);
 
-  const showPeriodTabs = isAnytime && dayDepartures.length > 8;
+  const showPeriodTabs = isAnytime && dayDepartures.length > 0;
   const periodCounts = useMemo(() => {
     const counts = { pagi: 0, siang: 0, sore: 0, malam: 0 };
     for (const s of dayDepartures) {
-      const p = DEP_PERIODS.find((item) => item.match(s.departSec));
+      const p = DEPARTURE_PERIODS.find((item) => item.match(s.departSec));
       if (p) counts[p.id]++;
     }
     return counts;
@@ -536,8 +532,8 @@ export default function RoutePlanner({
   const activePeriod =
     periodCounts[depPeriod] > 0
       ? depPeriod
-      : DEP_PERIODS.find((p) => periodCounts[p.id] > 0)?.id || "pagi";
-  const activePeriodObj = DEP_PERIODS.find((p) => p.id === activePeriod) || DEP_PERIODS[0];
+      : DEPARTURE_PERIODS.find((p) => periodCounts[p.id] > 0)?.id || "pagi";
+  const activePeriodObj = DEPARTURE_PERIODS.find((p) => p.id === activePeriod) || DEPARTURE_PERIODS[0];
   const filteredDepartures = showPeriodTabs
     ? dayDepartures.filter((s) => activePeriodObj.match(s.departSec))
     : dayDepartures;
@@ -561,49 +557,19 @@ export default function RoutePlanner({
         </Badge>
       </div>
       {showPeriodTabs && (
-        <div
-          role="tablist"
-          aria-label="Kelompok waktu keberangkatan"
+        <PeriodFilterTabs
+          periods={DEPARTURE_PERIODS}
+          counts={periodCounts}
+          activeId={activePeriod}
+          ariaLabel="Kelompok waktu keberangkatan"
+          disableAllEmpty
+          onSelect={(id) => {
+            setDepPeriod(id);
+            setDepLimit(8);
+          }}
           className="grid grid-cols-4 gap-2 border-b border-border/60 bg-muted/25 p-1.5"
-        >
-          {DEP_PERIODS.map((p) => {
-            const PeriodIcon = p.icon;
-            const count = periodCounts[p.id] || 0;
-            const active = activePeriod === p.id;
-            return (
-              <button
-                key={p.id}
-                type="button"
-                role="tab"
-                disabled={count === 0}
-                aria-selected={active}
-                title={`${p.label} (${p.range} WIB) · ${count} jadwal`}
-                onClick={() => {
-                  setDepPeriod(p.id);
-                  setDepLimit(8);
-                }}
-                className={`flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 transition-all md:min-h-10 ${
-                  count === 0
-                    ? "cursor-not-allowed text-muted-foreground opacity-50"
-                    : active
-                    ? "cursor-pointer bg-card text-foreground shadow-2xs"
-                    : "cursor-pointer text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-                }`}
-              >
-                <span className="inline-flex items-center gap-1 text-xs font-bold leading-none">
-                  <PeriodIcon
-                    className={`size-3.5 shrink-0 ${active ? "text-primary" : ""}`}
-                    aria-hidden="true"
-                  />
-                  <span>{p.label}</span>
-                </span>
-                <span className="text-[11px] font-medium leading-none tabular-nums text-muted-foreground">
-                  {p.range}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+          inactiveClassName="hover:bg-muted/60 hover:text-foreground"
+        />
       )}
       <div className="divide-y divide-border/60">
         {visibleDepartures.map((slot, si) => {

@@ -210,6 +210,7 @@ export default function App() {
   const [departTime, setDepartTime] = useState(""); // "" = sekarang (WIB), "any" = kapan saja, atau "HH:MM"
   const [transferBuffers, setTransferBuffers] = useState({}); // { [stationId]: menit }
   const [selectedRouteVia, setSelectedRouteVia] = useState(null);
+  const [pickedDeparture, setPickedDeparture] = useState(null);
   const [useLoopRoute, setUseLoopRoute] = useState(false); // pilih rute memutar (lingkar Cikarang arah sebaliknya)
   const [clockTick, setClockTick] = useState(0);
 
@@ -221,12 +222,14 @@ export default function App() {
 
   useEffect(() => {
     setSelectedRouteVia(null);
+    setPickedDeparture(null);
     setTransferBuffers({});
     setUseLoopRoute(false);
   }, [originId, destId]);
 
   const handleChangeTransferBuffer = useCallback((stationId, minutes) => {
     if (!stationId) return;
+    setPickedDeparture(null);
     setTransferBuffers((prev) => {
       const next = { ...prev };
       if (!minutes || minutes <= 3) delete next[stationId];
@@ -333,18 +336,30 @@ export default function App() {
     return idx >= 0 ? idx : 0;
   }, [routeOptions, selectedRouteVia]);
 
-  const route = routeOptions[activeRouteIdx] || routeOptions[0] || null;
+  const baseRoute = routeOptions[activeRouteIdx] || routeOptions[0] || null;
 
   const dayDepartures = useMemo(() => {
-    if (!data || !route || route.sameStation) return [];
+    if (!data || !baseRoute || baseRoute.sameStation) return [];
     const isAnytime = departTime === "any";
     const scanFrom = isAnytime ? 4 * 3600 : departInfo.sec;
-    return getRouteDayDepartures(data, route, departInfo.dow, {
+    return getRouteDayDepartures(data, baseRoute, departInfo.dow, {
       afterSec: scanFrom,
       limit: isAnytime ? 200 : 8,
       transferBuffers,
     });
-  }, [data, route, departTime, departInfo, transferBuffers]);
+  }, [data, baseRoute, departTime, departInfo, transferBuffers]);
+
+  const route = useMemo(() => {
+    if (!baseRoute || baseRoute.sameStation) return baseRoute;
+    if (departTime !== "any" || !pickedDeparture) return baseRoute;
+    return (
+      dayDepartures.find(
+        (s) =>
+          s.departSec === pickedDeparture.departSec &&
+          s.arriveSec === pickedDeparture.arriveSec
+      ) || baseRoute
+    );
+  }, [baseRoute, departTime, pickedDeparture, dayDepartures]);
 
   const groupedLines = useMemo(() => {
     if (!data) return [];
@@ -1022,6 +1037,7 @@ export default function App() {
                     onChangeUseLoopRoute={(val) => {
                       setUseLoopRoute(val);
                       setSelectedRouteVia(null);
+                      setPickedDeparture(null);
                     }}
                     dayDepartures={dayDepartures}
                     selectedRouteIdx={activeRouteIdx}
@@ -1035,16 +1051,19 @@ export default function App() {
                     locatingOrigin={locatingOrigin}
                     onSetOrigin={setOriginId}
                     onSetDest={setDestId}
-                    onSelectRouteIdx={(idx) =>
-                      setSelectedRouteVia(routeOptionKey(routeOptions[idx]) || null)
-                    }
+                    onSelectRouteIdx={(idx) => {
+                      setPickedDeparture(null);
+                      setSelectedRouteVia(routeOptionKey(routeOptions[idx]) || null);
+                    }}
                     onChangeTransferBuffer={handleChangeTransferBuffer}
                     onChangeDepartDate={(nextIso) => {
                       const next = !nextIso || nextIso === todayIso ? "" : nextIso;
+                      setPickedDeparture(null);
                       setDepartDate(next);
                       setDepartTime(next ? "any" : "");
                     }}
                     onChangeDepartTime={(val) => {
+                      setPickedDeparture(null);
                       if (!val && activeDateIso !== todayIso) {
                         setDepartTime("any");
                       } else {
@@ -1052,6 +1071,13 @@ export default function App() {
                       }
                     }}
                     onPickDeparture={(slot) => {
+                      if (departTime === "any") {
+                        setPickedDeparture({
+                          departSec: slot.departSec,
+                          arriveSec: slot.arriveSec,
+                        });
+                        return;
+                      }
                       setSelectedRouteVia(routeOptionKey(slot) || routeOptionKey(route) || null);
                       setDepartTime(clockOf(slot.departSec));
                     }}
@@ -1066,6 +1092,7 @@ export default function App() {
                       setDepartTime("");
                       setTransferBuffers({});
                       setSelectedRouteVia(null);
+                      setPickedDeparture(null);
                       setUseLoopRoute(false);
                       mapApiRef.current?.clearHighlights();
                     }}

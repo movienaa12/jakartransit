@@ -9,7 +9,11 @@ import {
   CreditCard,
   Flag,
   MapPin,
+  Moon,
   Navigation,
+  Sun,
+  Sunrise,
+  Sunset,
   Ticket,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -38,13 +42,114 @@ function formatDotClock(timeStr) {
   return String(timeStr || "").replace(":", ".");
 }
 
-const STATION_PERIODS = [
-  { id: "all", label: "Semua", match: () => true },
-  { id: "pagi", label: "Pagi", match: (sec) => sec < 11 * 3600 },
-  { id: "siang", label: "Siang", match: (sec) => sec >= 11 * 3600 && sec < 15 * 3600 },
-  { id: "sore", label: "Sore", match: (sec) => sec >= 15 * 3600 && sec < 19 * 3600 },
-  { id: "malam", label: "Malam", match: (sec) => sec >= 19 * 3600 },
+function formatPlatformParts(raw) {
+  const s = String(raw || "").trim();
+  const m = s.match(/^(Peron|Jalur)\s+(.+)$/i);
+  if (!m) return { kind: "Peron", text: s };
+  const kind = m[1][0].toUpperCase() + m[1].slice(1).toLowerCase();
+  const nums = m[2].split(/\s*,\s*/);
+  const allInt = nums.length >= 3 && nums.every((n) => /^\d+$/.test(n));
+  if (allInt) {
+    const ints = nums.map(Number);
+    const consecutive = ints.every((n, i) => i === 0 || n === ints[i - 1] + 1);
+    if (consecutive) return { kind, text: `${ints[0]}–${ints[ints.length - 1]}` };
+  }
+  return { kind, text: m[2] };
+}
+
+export function PlatformBadge({ platform, size = "md", className = "" }) {
+  if (!platform) return null;
+  const { kind, text } = formatPlatformParts(platform);
+  const title = `Peron / ${platform} (acuan umum, cek papan stasiun)`;
+
+  if (size === "sm") {
+    return (
+      <span
+        title={title}
+        aria-label={`Berangkat dari ${platform}`}
+        className={`inline-flex h-5 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-primary/25 bg-accent px-2 text-[11px] font-bold leading-none tabular-nums text-accent-foreground select-none ${className}`}
+      >
+        <span className="font-semibold opacity-80">{kind}</span>
+        <span className="font-extrabold">{text}</span>
+      </span>
+    );
+  }
+
+  return (
+    <span
+      title={title}
+      aria-label={`Berangkat dari ${platform}`}
+      className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-primary/25 bg-accent px-2.5 text-xs leading-none tabular-nums text-accent-foreground shadow-2xs select-none ${className}`}
+    >
+      <span className="font-semibold opacity-80">{kind}</span>
+      <span className="font-extrabold">{text}</span>
+    </span>
+  );
+}
+
+export const DEPARTURE_PERIODS = [
+  { id: "pagi", label: "Pagi", range: "04–11", icon: Sunrise, match: (sec) => sec < 11 * 3600 },
+  { id: "siang", label: "Siang", range: "11–15", icon: Sun, match: (sec) => sec >= 11 * 3600 && sec < 15 * 3600 },
+  { id: "sore", label: "Sore", range: "15–19", icon: Sunset, match: (sec) => sec >= 15 * 3600 && sec < 19 * 3600 },
+  { id: "malam", label: "Malam", range: "19–24", icon: Moon, match: (sec) => sec >= 19 * 3600 },
 ];
+
+const STATION_PERIODS = [
+  { id: "all", label: "Semua", range: "04–24", icon: Clock, match: () => true },
+  ...DEPARTURE_PERIODS,
+];
+
+export function PeriodFilterTabs({
+  periods,
+  counts,
+  activeId,
+  onSelect,
+  ariaLabel,
+  className = "",
+  itemClassName = "",
+  inactiveClassName = "hover:text-foreground",
+  disableAllEmpty = false,
+}) {
+  return (
+    <div role="tablist" aria-label={ariaLabel} className={className}>
+      {periods.map((p) => {
+        const PeriodIcon = p.icon;
+        const count = counts[p.id] || 0;
+        const active = activeId === p.id;
+        const disabled = (disableAllEmpty || p.id !== "all") && count === 0;
+        return (
+          <button
+            key={p.id}
+            type="button"
+            role="tab"
+            disabled={disabled}
+            aria-selected={active}
+            title={`${p.label} (${p.range} WIB) · ${count} jadwal`}
+            onClick={() => onSelect(p.id)}
+            className={`flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 transition-all md:min-h-10 ${itemClassName} ${
+              disabled
+                ? "cursor-not-allowed text-muted-foreground opacity-50"
+                : active
+                ? "cursor-pointer bg-card text-foreground shadow-2xs"
+                : `cursor-pointer text-muted-foreground ${inactiveClassName}`
+            }`}
+          >
+            <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-bold leading-none">
+              <PeriodIcon
+                className={`size-3.5 shrink-0 ${active ? "text-primary" : ""}`}
+                aria-hidden="true"
+              />
+              <span>{p.label}</span>
+            </span>
+            <span className="whitespace-nowrap text-[11px] font-medium leading-none tabular-nums text-muted-foreground">
+              {p.range}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 export function FareInfoCard({ fareInfo, className = "" }) {
   const [isRoundTrip, setIsRoundTrip] = useState(false);
@@ -1324,31 +1429,26 @@ export function StationDetailPanel({
                       size="sm"
                       className="gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card py-0 shadow-xs ring-0"
                     >
-                      {/* Header grup arah — 2 baris konsisten agar judul tidak terjepit badge */}
-                      <CardHeader className="flex flex-col gap-1.5 bg-muted/45 px-4 py-3">
-                        <CardTitle className="w-full break-words text-sm font-extrabold leading-snug text-foreground">
-                          Arah {g.dest}
-                        </CardTitle>
-                        {(g.platform || firstVia) && (
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {g.platform && (
-                              <Badge
-                                variant="secondary"
-                                className="h-5 shrink-0 whitespace-nowrap px-2 text-xs font-bold tabular-nums"
-                              >
-                                {g.platform}
-                              </Badge>
-                            )}
+                      {/* Header grup arah — judul + info via di kiri, penanda peron kontras tinggi di kanan */}
+                      <CardHeader className="flex flex-col items-stretch gap-1.5 bg-muted/45 px-4 py-3">
+                        <div className="flex w-full items-start justify-between gap-3">
+                          <div className="min-w-0 flex-1">
+                            <CardTitle className="w-full break-words text-sm font-extrabold leading-snug text-foreground">
+                              Arah {g.dest}
+                            </CardTitle>
                             {firstVia && (
-                              <Badge
-                                variant="outline"
-                                className="h-5 max-w-full truncate whitespace-nowrap border-border bg-card px-2 text-xs font-semibold text-muted-foreground"
-                              >
-                                {firstVia}
-                              </Badge>
+                              <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                <Badge
+                                  variant="outline"
+                                  className="h-5 max-w-full truncate whitespace-nowrap border-border bg-card px-2 text-xs font-semibold text-muted-foreground"
+                                >
+                                  {firstVia}
+                                </Badge>
+                              </div>
                             )}
                           </div>
-                        )}
+                          {g.platform && <PlatformBadge platform={g.platform} size="md" />}
+                        </div>
                       </CardHeader>
 
                       <Separator />
@@ -1530,40 +1630,19 @@ export function StationDetailPanel({
 
               return (
                 <div className="space-y-4">
-                  <div
-                    role="tablist"
-                    aria-label="Filter periode waktu keberangkatan"
-                    className="ptj-no-scrollbar flex items-center gap-2 overflow-x-auto rounded-2xl bg-muted p-1.5"
-                  >
-                    {STATION_PERIODS.map((p) => {
-                      const count = periodCounts[p.id] || 0;
-                      const active = allPeriod === p.id;
-                      const disabled = p.id !== "all" && count === 0;
-                      return (
-                        <button
-                          key={p.id}
-                          type="button"
-                          role="tab"
-                          disabled={disabled}
-                          aria-selected={active}
-                          onClick={() => {
-                            setAllPeriod(p.id);
-                            setExpandedRowKey(null);
-                            onPreviewTrip?.(null);
-                          }}
-                          className={`min-h-11 min-w-0 flex-1 shrink-0 rounded-xl px-2.5 text-xs font-bold transition-all md:h-9 md:min-h-0 ${
-                            disabled
-                              ? "cursor-not-allowed text-muted-foreground opacity-50"
-                              : active
-                              ? "cursor-pointer bg-card text-foreground shadow-2xs"
-                              : "cursor-pointer text-muted-foreground hover:text-foreground"
-                          }`}
-                        >
-                          {p.label}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <PeriodFilterTabs
+                    periods={STATION_PERIODS}
+                    counts={periodCounts}
+                    activeId={allPeriod}
+                    ariaLabel="Filter periode waktu keberangkatan"
+                    onSelect={(id) => {
+                      setAllPeriod(id);
+                      setExpandedRowKey(null);
+                      onPreviewTrip?.(null);
+                    }}
+                    className="ptj-no-scrollbar flex items-center gap-1 overflow-x-auto rounded-2xl bg-muted p-1.5"
+                    itemClassName="min-w-[60px] flex-1 shrink-0"
+                  />
 
                   {allItems.map((g) => {
                     const lineObj = lineById[g.lineId];
@@ -1585,38 +1664,37 @@ export function StationDetailPanel({
                         size="sm"
                         className="gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card py-0 shadow-xs ring-0"
                       >
-                        <CardHeader className="flex flex-col gap-1.5 bg-muted/45 px-4 py-3">
-                          <div className="flex min-w-0 items-center gap-2">
-                            <ModeRingBadge mode={g.mode} line={lineObj} lineId={g.lineId} size="xs" />
-                            <div className="min-w-0 flex-1">
-                              <CardTitle className="break-words text-sm font-extrabold leading-snug text-foreground">
-                                Arah {g.dest}
-                              </CardTitle>
-                              <p className="truncate text-xs font-medium tabular-nums text-muted-foreground">
-                                {allPeriod === "all"
-                                  ? `${g.totalCount} jadwal · ${formatDotClock(g.firstTime)}–${formatDotClock(g.lastTime)}`
-                                  : `${filteredRows.length} dari ${g.totalCount} jadwal · ${activePeriodObj.label}`}
-                              </p>
+                        <CardHeader className="flex flex-col items-stretch gap-1.5 bg-muted/45 px-4 py-3">
+                          <div className="flex w-full min-w-0 items-start justify-between gap-3">
+                            <div className="flex min-w-0 flex-1 items-start gap-2">
+                              <ModeRingBadge
+                                mode={g.mode}
+                                line={lineObj}
+                                lineId={g.lineId}
+                                size="xs"
+                                className="mt-0.5"
+                              />
+                              <div className="min-w-0 flex-1">
+                                <CardTitle className="break-words text-sm font-extrabold leading-snug text-foreground">
+                                  Arah {g.dest}
+                                </CardTitle>
+                                <p className="truncate text-xs font-medium tabular-nums text-muted-foreground">
+                                  {allPeriod === "all"
+                                    ? `${g.totalCount} jadwal · ${formatDotClock(g.firstTime)}–${formatDotClock(g.lastTime)}`
+                                    : `${filteredRows.length} dari ${g.totalCount} jadwal · ${activePeriodObj.label}`}
+                                </p>
+                              </div>
                             </div>
+                            {g.platform && <PlatformBadge platform={g.platform} size="md" />}
                           </div>
-                          {(g.platform || g.viaGroup) && (
+                          {g.viaGroup && (
                             <div className="flex flex-wrap items-center gap-1.5 pl-8">
-                              {g.platform && (
-                                <Badge
-                                  variant="secondary"
-                                  className="h-5 shrink-0 whitespace-nowrap px-2 text-xs font-bold tabular-nums"
-                                >
-                                  {g.platform}
-                                </Badge>
-                              )}
-                              {g.viaGroup && (
-                                <Badge
-                                  variant="outline"
-                                  className="h-5 shrink-0 whitespace-nowrap border-border bg-card px-2 text-xs font-semibold text-muted-foreground"
-                                >
-                                  {g.viaGroup}
-                                </Badge>
-                              )}
+                              <Badge
+                                variant="outline"
+                                className="h-5 shrink-0 whitespace-nowrap border-border bg-card px-2 text-xs font-semibold text-muted-foreground"
+                              >
+                                {g.viaGroup}
+                              </Badge>
                             </div>
                           )}
                         </CardHeader>

@@ -1693,3 +1693,34 @@ test("findRouteOptions prevents Full Racket loop leak, deduplicates options, and
     }
   }
 });
+
+test("scheduleRoute resolves boarding platform per ride leg including Cikarang via branches", () => {
+  const loadWin = (rel, marker) => {
+    const txt = fs.readFileSync(new URL(rel, import.meta.url), "utf8");
+    const i = txt.lastIndexOf(marker);
+    const b = txt.indexOf("{", i);
+    return JSON.parse(txt.slice(b, txt.lastIndexOf("}") + 1));
+  };
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    TRANSIT_DATA: data,
+    TRANSIT_GAPEKA: loadWin("../../js/gapeka.js", "window.TRANSIT_GAPEKA"),
+    TRANSIT_RELASI: loadWin("../../js/relasi.js", "window.TRANSIT_RELASI"),
+    TRANSIT_TIMETABLES: loadWin("../../js/timetables.js", "window.TRANSIT_TIMETABLES"),
+    TRANSIT_PLATFORMS: loadWin("../../js/platforms.js", "window.TRANSIT_PLATFORMS"),
+  };
+  try {
+    const opts = findRouteOptions(data, byName("Blok M BCA").id, byName("Karawang").id, {
+      sec: 5 * 3600,
+      dow: 0,
+    });
+    const direct = opts.find((o) => !o.isLoopAlt);
+    assert.ok(direct);
+    const rides = direct.legs.filter((l) => l.type === "ride");
+    assert.equal(rides[0].platform, "Peron 3");
+    assert.ok(rides[1].platform, "expected KRL boarding platform on scheduled leg");
+    assert.equal(rides[2].platform, "Jalur 5");
+  } finally {
+    globalThis.window = prevWindow;
+  }
+});
