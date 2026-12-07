@@ -3,6 +3,7 @@ import fs from "node:fs";
 import test from "node:test";
 import {
   applyScheduleDepartureClick,
+  buildQuickOnboardRoute,
   buildSearchIndex,
   createTrackingSession,
   estimateRouteFare,
@@ -11,6 +12,7 @@ import {
   FARE_INFO,
   filterTransitData,
   findNearestStation,
+  findQuickOnboardStation,
   findRoute,
   findRouteOptions,
   formatRupiah,
@@ -19,6 +21,7 @@ import {
   getLineFareInfo,
   getLineVisual,
   getMapTopologyMeta,
+  getQuickOnboardOptions,
   getRouteDayDepartures,
   getStationBoard,
   getStationCodes,
@@ -2026,4 +2029,84 @@ test("evaluateTrackingProgress triggers auto-stop within 250m of destination on 
   assert.equal(pArrived.remainingMinutes, 0);
   // Filter jadwal tetap utuh setelah auto-stop
   assert.equal(scheduleTimeFilter, "any");
+});
+
+test("Quick Onboard detects nearest station within 1.5km, separates via Pasar Senen vs via Manggarai, and builds tracking route", () => {
+  const loadWin = (rel, marker) => {
+    const txt = fs.readFileSync(new URL(rel, import.meta.url), "utf8");
+    const i = txt.lastIndexOf(marker);
+    const b = txt.indexOf("{", i);
+    return JSON.parse(txt.slice(b, txt.lastIndexOf("}") + 1));
+  };
+
+  const stById = Object.fromEntries(data.stations.map((s) => [s.id, s]));
+  const bekasi = byName("Bekasi");
+  assert.ok(bekasi);
+
+  // 1. Deteksi stasiun terdekat: dekat Bekasi (~100m) -> ok; jauh (> 1.5km) -> tooFar
+  const nearRes = findQuickOnboardStation(data.stations, bekasi.lat + 0.0009, bekasi.lng);
+  assert.equal(nearRes.ok, true);
+  assert.equal(nearRes.tooFar, false);
+  assert.equal(nearRes.station.id, bekasi.id);
+  assert.ok(nearRes.meters <= 200);
+
+  const farRes = findQuickOnboardStation(data.stations, -6.5, 107.2);
+  assert.equal(farRes.ok, false);
+  assert.equal(farRes.tooFar, true);
+  assert.match(farRes.reason, /terlalu jauh/i);
+
+  // 2. Opsi arah di Stasiun Bekasi pukul 07:30 WIB: membedakan via Pasar Senen vs via Manggarai
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    TRANSIT_DATA: data,
+    TRANSIT_GAPEKA: loadWin("../../js/gapeka.js", "window.TRANSIT_GAPEKA"),
+    TRANSIT_RELASI: loadWin("../../js/relasi.js", "window.TRANSIT_RELASI"),
+    TRANSIT_TIMETABLES: loadWin("../../js/timetables.js", "window.TRANSIT_TIMETABLES"),
+  };
+  try {
+    const now0730 = { sec: 7 * 3600 + 30 * 60, dow: 2, d: 7, m: 12, y: 2026 };
+    const options = getQuickOnboardOptions(bekasi, {
+      stationById: stById,
+      lineById,
+      now: now0730,
+    });
+    assert.ok(options.length >= 2, `expected multiple onboard options at Bekasi, got ${options.length}`);
+
+    const viaPse = options.find((o) => o.lineId === "krl-C" && o.viaLabel === "via Pasar Senen");
+    const viaMri = options.find((o) => o.lineId === "krl-C" && o.viaLabel === "via Manggarai");
+    assert.ok(viaPse, "expected Kampung Bandan option via Pasar Senen");
+    assert.ok(viaMri, "expected Kampung Bandan option via Manggarai");
+    assert.ok(Math.abs(viaPse.deltaMinutes) <= 15, `expected near-now departure for via Pasar Senen, got ${viaPse.deltaMinutes}m`);
+    assert.ok(Math.abs(viaMri.deltaMinutes) <= 15, `expected near-now departure for via Manggarai, got ${viaMri.deltaMinutes}m`);
+
+    // 3. Bangun rute tracking default (ke terminus) maupun stasiun turun pilihan & mulai sesi tracking
+    const fullRoute = buildQuickOnboardRoute(viaMri);
+    assert.ok(fullRoute);
+    assert.equal(fullRoute.from.id, bekasi.id);
+    assert.equal(fullRoute.viaLabel, "via Manggarai");
+    assert.equal(fullRoute.departTime, viaMri.departureTime);
+
+    const manggarai = byName("Manggarai");
+    const shortRoute = buildQuickOnboardRoute(viaMri, manggarai.id);
+    assert.ok(shortRoute);
+    assert.equal(shortRoute.from.id, bekasi.id);
+    assert.equal(shortRoute.to.id, manggarai.id);
+    assert.ok(shortRoute.legs[0].stops.length < fullRoute.legs[0].stops.length);
+
+    const session = createTrackingSession(shortRoute, { startedAt: 1700000000000 });
+    assert.ok(session && session.lockedTripId);
+    assert.equal(session.departureTime, viaMri.departureTime);
+
+    // Auto-stop bekerja saat tiba di Manggarai
+    const arrived = evaluateTrackingProgress(
+      session,
+      { lat: manggarai.lat, lng: manggarai.lng, accuracy: 20, timestamp: 1700001800000 },
+      null,
+      session.arriveSec
+    );
+    assert.equal(arrived.shouldAutoStop, true);
+    assert.equal(arrived.arrivedStationName, "Manggarai");
+  } finally {
+    globalThis.window = prevWindow;
+  }
 });

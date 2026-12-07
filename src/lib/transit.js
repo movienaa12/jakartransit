@@ -4555,3 +4555,214 @@ export function resolveTrackableRoute(
     resolvedFromAnytime: false,
   };
 }
+
+/* ───────────────── Quick Onboard ("Udah di kereta") ───────────────── */
+
+export const QUICK_ONBOARD_MAX_STATION_METERS = 1500;
+export const QUICK_ONBOARD_WINDOW_MINUTES = 15;
+export const QUICK_ONBOARD_FALLBACK_MINUTES = 60;
+
+export function findQuickOnboardStation(
+  stations,
+  lat,
+  lng,
+  { maxMeters = QUICK_ONBOARD_MAX_STATION_METERS } = {}
+) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    return {
+      ok: false,
+      tooFar: false,
+      reason: "Koordinat GPS tidak valid. Pilih stasiun saat ini secara manual.",
+      station: null,
+      meters: null,
+    };
+  }
+  const nearest = findNearestStation(stations, lat, lng, { operationalOnly: true });
+  if (!nearest) {
+    return {
+      ok: false,
+      tooFar: false,
+      reason: "Tidak ada stasiun operasional ditemukan.",
+      station: null,
+      meters: null,
+    };
+  }
+  if (nearest.meters > maxMeters) {
+    const km = (nearest.meters / 1000).toFixed(1).replace(".", ",");
+    return {
+      ok: false,
+      tooFar: true,
+      reason: `Jarak ke stasiun terdekat (${nearest.station.name}) terlalu jauh (~${km} km). Pilih stasiun saat ini secara manual.`,
+      station: nearest.station,
+      meters: nearest.meters,
+    };
+  }
+  return {
+    ok: true,
+    tooFar: false,
+    reason: "",
+    station: nearest.station,
+    meters: nearest.meters,
+  };
+}
+
+export function getQuickOnboardOptions(
+  station,
+  {
+    stationById = {},
+    lineById = {},
+    now = nowWIB(),
+    windowMinutes = QUICK_ONBOARD_WINDOW_MINUTES,
+    fallbackMinutes = QUICK_ONBOARD_FALLBACK_MINUTES,
+  } = {}
+) {
+  if (!station || !isStationOperational(station)) return [];
+  const board = getStationBoard(station, lineById, now);
+  const groups = board?.allItems || board?.items || [];
+  if (!groups.length) return [];
+
+  const nowSec = Number.isFinite(now?.sec) ? now.sec : nowWIB().sec;
+  const nowOpSec = nowSec < 4 * 3600 ? nowSec + 86400 : nowSec;
+  const bucketMap = new Map();
+
+  for (const g of groups) {
+    const rows = g.allRows?.length ? g.allRows : g.rows || [];
+    for (const r of rows) {
+      if (!r || !Number.isFinite(r.depSec)) continue;
+      const viaLabel = g.viaKey || r.via || "";
+      const destLabel = r.dest || g.dest || "";
+      const key = `${g.lineId}|${destLabel}|${viaLabel}`;
+      let bucket = bucketMap.get(key);
+      if (!bucket) {
+        bucket = {
+          lineId: g.lineId,
+          dest: destLabel,
+          viaLabel,
+          group: g,
+          rows: [],
+        };
+        bucketMap.set(key, bucket);
+      }
+      bucket.rows.push(r);
+    }
+  }
+
+  const options = [];
+  for (const bucket of bucketMap.values()) {
+    let bestRow = null;
+    let bestDeltaMin = Infinity;
+    let bestAbs = Infinity;
+
+    for (const r of bucket.rows) {
+      const rowOpSec = r.depSec < 4 * 3600 ? r.depSec + 86400 : r.depSec;
+      const deltaMin = Math.round((rowOpSec - nowOpSec) / 60);
+      const absMin = Math.abs(deltaMin);
+      if (absMin > fallbackMinutes) continue;
+      // Prioritaskan selisih waktu terkecil terhadap jam sekarang; bila seri, utamakan yang baru/akan berangkat
+      if (absMin < bestAbs || (absMin === bestAbs && deltaMin >= 0 && bestDeltaMin < 0)) {
+        bestAbs = absMin;
+        bestDeltaMin = deltaMin;
+        bestRow = r;
+      }
+    }
+
+    if (!bestRow) continue;
+
+    const trip = getDepartureTripStops(station, bestRow, bucket.group, {
+      stationById,
+      lineById,
+    });
+    const stops = trip?.stops?.length >= 2 ? trip.stops : [];
+    const line = trip?.line || lineById[bucket.lineId] || null;
+    if (!stops.length || !line) continue;
+
+    const defaultDestStation = stops[stops.length - 1].station;
+    if (!defaultDestStation || defaultDestStation.id === station.id) continue;
+
+    options.push({
+      id: `${bucket.lineId}|${bucket.dest}|${bucket.viaLabel}|${bestRow.depSec}|${bestRow.tid || ""}`,
+      lineId: bucket.lineId,
+      line,
+      lineName: getLineDisplayName(line) || bucket.lineId,
+      dest: bucket.dest || defaultDestStation.name,
+      viaLabel: bucket.viaLabel,
+      departureTime: bestRow.time || safeClockOf(bestRow.depSec),
+      departSec: bestRow.depSec,
+      deltaMinutes: bestDeltaMin,
+      trainId: bestRow.tid || "",
+      isWithinWindow: bestAbs <= windowMinutes,
+      stops,
+      defaultDestStation,
+      row: bestRow,
+      group: bucket.group,
+    });
+  }
+
+  options.sort((a, b) => {
+    if (a.isWithinWindow !== b.isWithinWindow) return a.isWithinWindow ? -1 : 1;
+    const da = Math.abs(a.deltaMinutes);
+    const db = Math.abs(b.deltaMinutes);
+    if (da !== db) return da - db;
+    return (
+      a.lineName.localeCompare(b.lineName, "id") ||
+      a.dest.localeCompare(b.dest, "id") ||
+      a.viaLabel.localeCompare(b.viaLabel, "id")
+    );
+  });
+
+  return options;
+}
+
+export function buildQuickOnboardRoute(option, destStationId = null) {
+  if (!option || !Array.isArray(option.stops) || option.stops.length < 2 || !option.line) {
+    return null;
+  }
+  let endIdx = option.stops.length - 1;
+  if (destStationId) {
+    const foundIdx = option.stops.findIndex((s, i) => i > 0 && s.station?.id === destStationId);
+    if (foundIdx > 0) endIdx = foundIdx;
+  }
+  const slice = option.stops.slice(0, endIdx + 1);
+  if (slice.length < 2) return null;
+
+  const first = slice[0];
+  const last = slice[slice.length - 1];
+  const depSec = first.sec;
+  const arrSec = resolveRelativeTripSec(last.sec, depSec);
+  const totalMinutes = Math.max(1, Math.round((arrSec - depSec) / 60));
+
+  return {
+    from: first.station,
+    to: last.station,
+    sameStation: false,
+    viaLabel: option.viaLabel || "Langsung",
+    departSec: depSec,
+    departTime: first.time || safeClockOf(depSec),
+    arriveSec: arrSec,
+    arriveTime: last.time || safeClockOf(arrSec),
+    totalMinutes,
+    totalStops: slice.length - 1,
+    transfers: 0,
+    waitMinutes: 0,
+    hasRealSchedule: true,
+    legs: [
+      {
+        type: "ride",
+        line: option.line,
+        trainId: option.trainId || null,
+        trainDest: option.dest,
+        departSec: depSec,
+        departTime: first.time || safeClockOf(depSec),
+        arriveSec: arrSec,
+        arriveTime: last.time || safeClockOf(arrSec),
+        minutes: totalMinutes,
+        stops: slice.map((s) => s.station),
+        stopTimes: slice.map((s) => ({
+          sec: s.sec,
+          time: s.time || safeClockOf(s.sec),
+          exact: Boolean(s.exact),
+        })),
+      },
+    ],
+  };
+}

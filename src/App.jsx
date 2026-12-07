@@ -56,17 +56,20 @@ import { createTransitMap } from "@/lib/map.js";
 import {
   applyScheduleDepartureClick,
   BSD_LINE_META,
+  buildQuickOnboardRoute,
   buildSearchIndex,
   clockOf,
   createTrackingSession,
   evaluateTrackingProgress,
   filterTransitData,
   findNearestStation,
+  findQuickOnboardStation,
   findRouteOptions,
   getLineDisplayName,
   getLineFareInfo,
   getLineRouteLabel,
   getLineVisual,
+  getQuickOnboardOptions,
   getRouteDayDepartures,
   getStationCodes,
   GPS_LOW_ACCURACY_METERS,
@@ -226,6 +229,14 @@ export default function App() {
   const [activeTrackingSession, setActiveTrackingSession] = useState(null);
   const [trackingProgress, setTrackingProgress] = useState(null);
   const [trackingCompletedSummary, setTrackingCompletedSummary] = useState(null);
+  const [quickOnboard, setQuickOnboard] = useState({
+    open: false,
+    locating: false,
+    station: null,
+    meters: null,
+    error: "",
+    options: [],
+  });
   const watchIdRef = useRef(null);
   const trackingSessionRef = useRef(null);
   const trackingProgressRef = useRef(null);
@@ -585,35 +596,23 @@ export default function App() {
     [route, scheduleTimeFilter, activeDateIso, todayIso, dayDepartures, data, transferBuffers, clockTick]
   );
 
-  const handleStartTracking = useCallback(
-    (targetRoute) => {
-      if (!targetRoute || targetRoute.sameStation) return;
-      const resolved = resolveTrackableRoute(targetRoute, {
-        scheduleTimeFilter,
-        isToday: activeDateIso === todayIso,
-        dayDepartures,
-        data,
-        transferBuffers,
-        now: nowWIB(),
-      });
-      if (!resolved.canTrack || !resolved.targetRoute) {
-        showToast(resolved.reason || "Jadwal ini tidak dapat dilacak secara langsung", 3600);
-        return;
-      }
+  const beginTrackingForRoute = useCallback(
+    (resolvedRoute, toastMsg) => {
+      if (!resolvedRoute || resolvedRoute.sameStation) return false;
       if (!navigator.geolocation) {
         showToast("Perangkat ini tidak mendukung GPS");
-        return;
+        return false;
       }
       if (watchIdRef.current !== null) {
         navigator.geolocation.clearWatch(watchIdRef.current);
         watchIdRef.current = null;
       }
 
-      const session = createTrackingSession(resolved.targetRoute, {
+      const session = createTrackingSession(resolvedRoute, {
         startedAt: Date.now(),
         isFollowingMap: true,
       });
-      if (!session) return;
+      if (!session) return false;
 
       lastGpsFixRef.current = null;
       trackingSessionRef.current = session;
@@ -623,12 +622,7 @@ export default function App() {
       setActiveTrackingSession(session);
       setTrackingProgress(initialProgress);
       mapApiRef.current?.highlightRoute(session.route);
-      showToast(
-        resolved.resolvedFromAnytime
-          ? `Live tracking terkunci ke jadwal terdekat (${session.departureTime})`
-          : `Live tracking aktif (${session.departureTime})`,
-        3200
-      );
+      showToast(toastMsg || `Live tracking aktif (${session.departureTime})`, 3200);
 
       watchIdRef.current = navigator.geolocation.watchPosition(
         (pos) => {
@@ -689,8 +683,144 @@ export default function App() {
         },
         { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 }
       );
+      return true;
     },
-    [showToast, scheduleTimeFilter, activeDateIso, todayIso, dayDepartures, data, transferBuffers]
+    [showToast]
+  );
+
+  const handleStartTracking = useCallback(
+    (targetRoute) => {
+      if (!targetRoute || targetRoute.sameStation) return;
+      const resolved = resolveTrackableRoute(targetRoute, {
+        scheduleTimeFilter,
+        isToday: activeDateIso === todayIso,
+        dayDepartures,
+        data,
+        transferBuffers,
+        now: nowWIB(),
+      });
+      if (!resolved.canTrack || !resolved.targetRoute) {
+        showToast(resolved.reason || "Jadwal ini tidak dapat dilacak secara langsung", 3600);
+        return;
+      }
+      beginTrackingForRoute(
+        resolved.targetRoute,
+        resolved.resolvedFromAnytime
+          ? `Live tracking terkunci ke jadwal terdekat (${resolved.targetRoute.departTime})`
+          : `Live tracking aktif (${resolved.targetRoute.departTime})`
+      );
+    },
+    [beginTrackingForRoute, showToast, scheduleTimeFilter, activeDateIso, todayIso, dayDepartures, data, transferBuffers]
+  );
+
+  const handleOpenQuickOnboard = useCallback(() => {
+    if (!data) return;
+    if (!navigator.geolocation) {
+      setQuickOnboard({
+        open: true,
+        locating: false,
+        station: null,
+        meters: null,
+        error: "Perangkat tidak mendukung GPS. Pilih stasiun saat ini secara manual.",
+        options: [],
+      });
+      return;
+    }
+
+    setQuickOnboard({
+      open: true,
+      locating: true,
+      station: null,
+      meters: null,
+      error: "",
+      options: [],
+    });
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const { latitude: lat, longitude: lng, accuracy } = pos.coords;
+        mapApiRef.current?.showUserLocation(lat, lng, accuracy, { follow: true });
+        const detected = findQuickOnboardStation(data.stations, lat, lng);
+        if (!detected.ok) {
+          setQuickOnboard({
+            open: true,
+            locating: false,
+            station: null,
+            meters: detected.meters,
+            error: detected.reason,
+            options: [],
+          });
+          return;
+        }
+        const options = getQuickOnboardOptions(detected.station, {
+          stationById,
+          lineById,
+          now: nowWIB(),
+        });
+        setQuickOnboard({
+          open: true,
+          locating: false,
+          station: detected.station,
+          meters: detected.meters,
+          error: options.length ? "" : `Belum ada keberangkatan aktif di sekitar ${detected.station.name} saat ini.`,
+          options,
+        });
+      },
+      (err) => {
+        const reason =
+          err.code === 1
+            ? "Izin lokasi ditolak. Pilih stasiun saat ini secara manual."
+            : "Sinyal GPS gagal terdeteksi. Pilih stasiun saat ini secara manual.";
+        setQuickOnboard({
+          open: true,
+          locating: false,
+          station: null,
+          meters: null,
+          error: reason,
+          options: [],
+        });
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
+    );
+  }, [data, stationById, lineById]);
+
+  const handleSelectQuickOnboardStation = useCallback(
+    (stationId) => {
+      const st = stationId ? stationById[stationId] : null;
+      if (!st) return;
+      const options = getQuickOnboardOptions(st, {
+        stationById,
+        lineById,
+        now: nowWIB(),
+      });
+      setQuickOnboard({
+        open: true,
+        locating: false,
+        station: st,
+        meters: null,
+        error: options.length ? "" : `Belum ada keberangkatan aktif di sekitar ${st.name} saat ini.`,
+        options,
+      });
+    },
+    [stationById, lineById]
+  );
+
+  const handleConfirmQuickOnboard = useCallback(
+    (option, destStationId = null) => {
+      const onboardRoute = buildQuickOnboardRoute(option, destStationId);
+      if (!onboardRoute) {
+        showToast("Gagal menyusun rute pelacakan untuk kereta ini");
+        return;
+      }
+      const started = beginTrackingForRoute(
+        onboardRoute,
+        `Live tracking aktif · arah ${onboardRoute.to.name} (${onboardRoute.departTime})`
+      );
+      if (started) {
+        setQuickOnboard((prev) => ({ ...prev, open: false }));
+      }
+    },
+    [beginTrackingForRoute, showToast]
   );
 
   const handleStopTracking = useCallback(() => {
@@ -1245,6 +1375,11 @@ export default function App() {
                     trackingEligibility={trackingEligibility}
                     trackingCompletedSummary={trackingCompletedSummary}
                     onDismissTrackingSummary={() => setTrackingCompletedSummary(null)}
+                    quickOnboard={quickOnboard}
+                    onOpenQuickOnboard={handleOpenQuickOnboard}
+                    onCloseQuickOnboard={() => setQuickOnboard((prev) => ({ ...prev, open: false }))}
+                    onSelectQuickOnboardStation={handleSelectQuickOnboardStation}
+                    onConfirmQuickOnboard={handleConfirmQuickOnboard}
                     onStartTracking={handleStartTracking}
                     onStopTracking={handleStopTracking}
                     onToggleFollowMap={handleToggleFollowMap}
