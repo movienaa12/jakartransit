@@ -4061,3 +4061,311 @@ export function estimateRouteFare(route, departInfo = null) {
     legFareByIndex,
   };
 }
+
+/* ───────── Pemisahan Mode Jadwal (Schedule Filter) & Live GPS Tracking ───────── */
+
+export const SCHEDULE_PERIOD_RANGES = {
+  pagi: { id: "pagi", label: "Pagi", startSec: 4 * 3600, endSec: 11 * 3600 },
+  siang: { id: "siang", label: "Siang", startSec: 11 * 3600, endSec: 15 * 3600 },
+  sore: { id: "sore", label: "Sore", startSec: 15 * 3600, endSec: 19 * 3600 },
+  malam: { id: "malam", label: "Malam", startSec: 19 * 3600, endSec: 28 * 3600 },
+};
+
+export const GPS_LOW_ACCURACY_METERS = 150;
+export const GPS_ARRIVAL_RADIUS_METERS = 250;
+export const GPS_CORRIDOR_MAX_METERS = 3000;
+
+export function isSchedulePeriod(filter) {
+  return Boolean(filter && Object.prototype.hasOwnProperty.call(SCHEDULE_PERIOD_RANGES, filter));
+}
+
+export function parseClockToSec(clockStr) {
+  if (typeof clockStr !== "string") return null;
+  const m = clockStr.trim().match(/^(\d{1,2})[:.](\d{2})(?:\+(\d+))?$/);
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  const extraDays = m[3] ? Number(m[3]) : 0;
+  if (h < 0 || h > 29 || min < 0 || min > 59) return null;
+  return h * 3600 + min * 60 + extraDays * 86400;
+}
+
+export function matchesSchedulePeriod(departSec, periodId) {
+  const range = SCHEDULE_PERIOD_RANGES[periodId];
+  if (!range || !Number.isFinite(departSec)) return true;
+  const norm = ((departSec % 86400) + 86400) % 86400;
+  const eff = norm < 4 * 3600 ? norm + 86400 : norm;
+  return eff >= range.startSec && eff < range.endSec;
+}
+
+export function resolveScheduleFilterSec(scheduleTimeFilter, { isToday = true, nowSec = nowWIB().sec } = {}) {
+  if (scheduleTimeFilter === "any") return 4 * 3600;
+  if (isSchedulePeriod(scheduleTimeFilter)) return SCHEDULE_PERIOD_RANGES[scheduleTimeFilter].startSec;
+  if (typeof scheduleTimeFilter === "string" && scheduleTimeFilter.trim()) {
+    const parsed = parseClockToSec(scheduleTimeFilter);
+    if (parsed !== null) return parsed;
+  }
+  return isToday ? nowSec : 4 * 3600;
+}
+
+// Klik item jadwal di daftar keberangkatan hanya memilih preview slot (pickedDeparture)
+// tanpa menimpa scheduleTimeFilter (khususnya mode "any" maupun periode pagi/siang/sore/malam).
+export function applyScheduleDepartureClick(scheduleTimeFilter, slot) {
+  return {
+    scheduleTimeFilter,
+    pickedDeparture: slot
+      ? {
+          departSec: slot.departSec,
+          arriveSec: slot.arriveSec,
+        }
+      : null,
+  };
+}
+
+// Membuka bungkus waktu lintas tengah malam (00:00) secara relatif terhadap departureSec trip terkunci
+// agar selisih waktu tidak pernah negatif atau melompat ±24 jam.
+export function resolveRelativeTripSec(clockSec, departureSec) {
+  if (!Number.isFinite(clockSec) || !Number.isFinite(departureSec)) return clockSec;
+  let sec = clockSec;
+  if (sec < departureSec) {
+    const wrapped = sec + 86400;
+    if (wrapped - departureSec <= 12 * 3600) sec = wrapped;
+  } else if (sec - departureSec > 12 * 3600) {
+    sec -= 86400;
+  }
+  return sec;
+}
+
+function safeClockOf(sec) {
+  const norm = ((Math.round(sec) % 86400) + 86400) % 86400;
+  return clockOf(norm);
+}
+
+export function createTrackingSession(route, { startedAt = Date.now(), isFollowingMap = true } = {}) {
+  if (!route || route.sameStation || !Array.isArray(route.legs) || route.legs.length === 0) {
+    return null;
+  }
+
+  const rawDepSec = Number.isFinite(route.departSec)
+    ? route.departSec
+    : parseClockToSec(route.departTime) ?? nowWIB().sec;
+  const departureSec = ((Math.round(rawDepSec) % 86400) + 86400) % 86400;
+  const departureTime = route.departTime || safeClockOf(departureSec);
+
+  const legTimings = [];
+  const stops = [];
+  let cursorSec = departureSec;
+
+  route.legs.forEach((leg, legIndex) => {
+    if (leg.type === "walk") {
+      const walkSec = Math.max(60, Math.round((leg.minutes || 2) * 60));
+      const rawStart = Number.isFinite(leg.departSec)
+        ? resolveRelativeTripSec(leg.departSec, departureSec)
+        : parseClockToSec(leg.departTime) !== null
+          ? resolveRelativeTripSec(parseClockToSec(leg.departTime), departureSec)
+          : cursorSec;
+      const startRelSec = Math.max(cursorSec, rawStart);
+      const endRelSec = startRelSec + walkSec;
+      cursorSec = endRelSec;
+      legTimings.push({
+        legIndex,
+        type: "walk",
+        fromId: leg.from?.id || null,
+        toId: leg.to?.id || null,
+        departRelSec: startRelSec,
+        arriveRelSec: endRelSec,
+        minutes: Math.round(walkSec / 60),
+      });
+      return;
+    }
+
+    const legStops = Array.isArray(leg.stops) ? leg.stops : [];
+    const rawStopTimes = Array.isArray(leg.stopTimes) ? leg.stopTimes : [];
+    const legMinSec = Math.max(60, Math.round((leg.minutes || Math.max(2, legStops.length * 2)) * 60));
+    const rawLegDep = Number.isFinite(leg.departSec)
+      ? resolveRelativeTripSec(leg.departSec, departureSec)
+      : parseClockToSec(leg.departTime) !== null
+        ? resolveRelativeTripSec(parseClockToSec(leg.departTime), departureSec)
+        : cursorSec;
+    const legStartSec = Math.max(cursorSec, rawLegDep);
+
+    const stopEntries = [];
+    const lastStopIdx = Math.max(1, legStops.length - 1);
+    let prevStopSec = legStartSec;
+
+    legStops.forEach((st, idx) => {
+      const stTimeObj = rawStopTimes[idx];
+      let relSec;
+      if (Number.isFinite(stTimeObj?.sec)) {
+        relSec = resolveRelativeTripSec(stTimeObj.sec, departureSec);
+      } else if (stTimeObj?.time && parseClockToSec(stTimeObj.time) !== null) {
+        relSec = resolveRelativeTripSec(parseClockToSec(stTimeObj.time), departureSec);
+      } else {
+        relSec = Math.round(legStartSec + (legMinSec * idx) / lastStopIdx);
+      }
+      if (idx === 0) relSec = Math.max(legStartSec, relSec);
+      else if (relSec < prevStopSec) relSec = prevStopSec + 60;
+      prevStopSec = relSec;
+
+      const entry = {
+        station: st,
+        stationId: st.id,
+        stationName: st.name,
+        legIndex,
+        stopIndex: idx,
+        relSec,
+        relMinutes: Math.round((relSec - departureSec) / 60),
+        time: stTimeObj?.time || safeClockOf(relSec),
+        lineId: leg.line?.id || null,
+        lineName: getLineDisplayName(leg.line),
+      };
+      stopEntries.push(entry);
+
+      // Hindari duplikasi stasiun transit berurutan yang sama persis
+      if (!stops.length || stops[stops.length - 1].stationId !== st.id) {
+        stops.push(entry);
+      } else {
+        stops[stops.length - 1] = {
+          ...stops[stops.length - 1],
+          relSec: Math.max(stops[stops.length - 1].relSec, relSec),
+          relMinutes: Math.round((Math.max(stops[stops.length - 1].relSec, relSec) - departureSec) / 60),
+          isTransfer: true,
+        };
+      }
+    });
+
+    const legEndSec = stopEntries.length ? stopEntries[stopEntries.length - 1].relSec : legStartSec + legMinSec;
+    cursorSec = Math.max(cursorSec, legEndSec);
+
+    legTimings.push({
+      legIndex,
+      type: "ride",
+      lineId: leg.line?.id || null,
+      trainId: leg.trainId || null,
+      departRelSec: legStartSec,
+      arriveRelSec: legEndSec,
+      stopTimings: stopEntries.map((e) => ({
+        stationId: e.stationId,
+        stationName: e.stationName,
+        relSec: e.relSec,
+        relMinutes: e.relMinutes,
+        time: e.time,
+      })),
+    });
+  });
+
+  const rawArrSec = Number.isFinite(route.arriveSec)
+    ? resolveRelativeTripSec(route.arriveSec, departureSec)
+    : parseClockToSec(route.arriveTime) !== null
+      ? resolveRelativeTripSec(parseClockToSec(route.arriveTime), departureSec)
+      : cursorSec;
+  const arriveSec = Math.max(cursorSec, rawArrSec, departureSec);
+  const arriveTime = route.arriveTime || safeClockOf(arriveSec);
+
+  const trainSig = route.legs
+    .filter((l) => l.type === "ride")
+    .map((l) => `${l.line?.id || ""}:${l.trainId || ""}`)
+    .join(">");
+  const lockedTripId = `${route.from?.id || ""}|${route.to?.id || ""}|${departureSec}|${route.viaLabel || ""}|${trainSig}`;
+
+  return {
+    lockedTripId,
+    departureTime,
+    departureSec,
+    arriveTime,
+    arriveSec,
+    legTimings,
+    stops,
+    startedAt,
+    isFollowingMap: Boolean(isFollowingMap),
+    route,
+  };
+}
+
+export function evaluateTrackingProgress(session, gpsFix = null, previousProgress = null, nowSec = null) {
+  if (!session || !Array.isArray(session.stops) || session.stops.length === 0) return null;
+
+  const stops = session.stops;
+  const lastIdx = stops.length - 1;
+  const effectiveNowSec = Number.isFinite(nowSec) ? nowSec : nowWIB().sec;
+  const relNowSec = resolveRelativeTripSec(effectiveNowSec, session.departureSec);
+
+  const hasValidCoords = Boolean(
+    gpsFix && Number.isFinite(gpsFix.lat) && Number.isFinite(gpsFix.lng)
+  );
+  const accuracy = Number.isFinite(gpsFix?.accuracy) ? gpsFix.accuracy : null;
+  const isLowSignal = !hasValidCoords || (accuracy !== null && accuracy > GPS_LOW_ACCURACY_METERS);
+
+  let passedStopIndex = Math.min(lastIdx, Math.max(0, previousProgress?.passedStopIndex ?? 0));
+  let isArrived = Boolean(previousProgress?.isArrived);
+  let distanceToNearestMeters = previousProgress?.distanceToNearestMeters ?? null;
+  let coords = previousProgress?.coords ?? null;
+  let signalStatus = isLowSignal ? "low" : "good";
+
+  if (!isLowSignal) {
+    coords = { lat: gpsFix.lat, lng: gpsFix.lng };
+    let bestIdx = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < stops.length; i++) {
+      const st = stops[i].station;
+      if (!st || !Number.isFinite(st.lat) || !Number.isFinite(st.lng)) continue;
+      const d = haversineMeters(coords, st);
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = i;
+      }
+    }
+    distanceToNearestMeters = Number.isFinite(bestDist) ? Math.round(bestDist) : null;
+
+    if (bestDist <= GPS_CORRIDOR_MAX_METERS) {
+      passedStopIndex = previousProgress
+        ? Math.min(lastIdx, Math.max(previousProgress.passedStopIndex ?? 0, bestIdx))
+        : bestIdx;
+      const destStation = stops[lastIdx].station;
+      const distToDest =
+        destStation && Number.isFinite(destStation.lat) && Number.isFinite(destStation.lng)
+          ? haversineMeters(coords, destStation)
+          : Infinity;
+      isArrived = passedStopIndex === lastIdx && distToDest <= GPS_ARRIVAL_RADIUS_METERS;
+    }
+  }
+
+  const currentStop = stops[passedStopIndex];
+  const nextStop = passedStopIndex < lastIdx ? stops[passedStopIndex + 1] : null;
+  const remainingStops = Math.max(0, lastIdx - passedStopIndex);
+
+  const destRelSec = session.arriveSec;
+  const currentRelSec = currentStop?.relSec ?? session.departureSec;
+  const scheduledRemainingSec = Math.max(0, destRelSec - currentRelSec);
+
+  let etaSec;
+  let remainingMinutes;
+  if (isArrived) {
+    etaSec = relNowSec;
+    remainingMinutes = 0;
+  } else if (relNowSec < session.departureSec) {
+    etaSec = destRelSec;
+    remainingMinutes = Math.max(0, Math.round((destRelSec - relNowSec) / 60));
+  } else {
+    etaSec = relNowSec + scheduledRemainingSec;
+    remainingMinutes = Math.max(0, Math.round(scheduledRemainingSec / 60));
+  }
+
+  return {
+    lockedTripId: session.lockedTripId,
+    signalStatus,
+    accuracy,
+    coords,
+    passedStopIndex,
+    currentStop,
+    nextStop,
+    remainingStops,
+    totalStops: stops.length,
+    distanceToNearestMeters,
+    isArrived,
+    etaSec,
+    etaTime: safeClockOf(etaSec),
+    remainingMinutes,
+    updatedAt: gpsFix?.timestamp ?? Date.now(),
+  };
+}

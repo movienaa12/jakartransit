@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
   ArrowRight,
   ArrowUpDown,
   ChevronDown,
@@ -9,10 +10,13 @@ import {
   CreditCard,
   Crosshair,
   Footprints,
+  LocateFixed,
   Navigation,
+  Radio,
   Repeat,
   RotateCcw,
   SlidersHorizontal,
+  Square,
   Ticket,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -35,6 +39,9 @@ import {
   getLineDisplayName,
   getLineVisual,
   getStationCodes,
+  isSchedulePeriod,
+  matchesSchedulePeriod,
+  SCHEDULE_PERIOD_RANGES,
 } from "@/lib/transit.js";
 
 const SPEED_TAG_META = {
@@ -374,16 +381,21 @@ export default function RoutePlanner({
   departDate = "",
   todayIso = "",
   tomorrowIso = "",
-  departTime = "",
+  scheduleTimeFilter = "",
   departInfo = null,
   transferBuffers = {},
   defaultTimeLabel = "",
   locatingOrigin,
+  activeTrackingSession = null,
+  trackingProgress = null,
+  onStartTracking,
+  onStopTracking,
+  onToggleFollowMap,
   onSetOrigin,
   onSetDest,
   onSelectRouteIdx,
   onChangeDepartDate,
-  onChangeDepartTime,
+  onChangeScheduleTimeFilter,
   onChangeTransferBuffer,
   onPickDeparture,
   onSwap,
@@ -406,10 +418,10 @@ export default function RoutePlanner({
   const dateInputRef = useRef(null);
 
   useEffect(() => {
-    setDepPeriod("pagi");
+    setDepPeriod(isSchedulePeriod(scheduleTimeFilter) ? scheduleTimeFilter : "pagi");
     setDepLimit(8);
     setShowRoutePrefs(false);
-  }, [originId, destId, departDate, departTime]);
+  }, [originId, destId, departDate, scheduleTimeFilter]);
   const timeInputRef = useRef(null);
   const isRoundTrip = tripType === "roundtrip";
   const originStation = originId ? stationById[originId] : null;
@@ -417,12 +429,19 @@ export default function RoutePlanner({
   const isToday = !departDate || departDate === todayIso;
   const isTomorrow = Boolean(tomorrowIso && departDate === tomorrowIso);
   const isCustomDate = !isToday && !isTomorrow;
-  const isAnytime = departTime === "any";
-  const isSpecificTime = Boolean(departTime && departTime !== "any");
-  const isLiveNow = isToday && !departTime;
-  const isPlanAhead = !isToday || isAnytime;
+  const isAnytime = scheduleTimeFilter === "any";
+  const isPeriodFilter = isSchedulePeriod(scheduleTimeFilter);
+  const isSpecificTime = Boolean(scheduleTimeFilter && !isAnytime && !isPeriodFilter);
+  const isLiveNow = isToday && !scheduleTimeFilter;
+  const isPlanAhead = !isToday || isAnytime || isPeriodFilter;
   const dateMeta = formatPlanDate(departDate || todayIso, todayIso, tomorrowIso);
-  const timeSummary = isLiveNow ? "Sekarang" : isAnytime ? "Kapan saja" : departTime;
+  const timeSummary = isLiveNow
+    ? "Sekarang"
+    : isAnytime
+      ? "Kapan saja"
+      : isPeriodFilter
+        ? SCHEDULE_PERIOD_RANGES[scheduleTimeFilter].label
+        : scheduleTimeFilter;
 
   const quickRoutes = useMemo(() => {
     const find = (q) => stations.find((s) => s.name.toLowerCase().includes(q.toLowerCase()));
@@ -519,23 +538,27 @@ export default function RoutePlanner({
   const showDayDepartures =
     route && !route.sameStation && dayDepartures.length > (isPlanAhead ? 0 : 1);
 
-  const showPeriodTabs = isAnytime && dayDepartures.length > 0;
+  const showPeriodTabs = (isAnytime || isPeriodFilter) && dayDepartures.length > 0;
   const periodCounts = useMemo(() => {
     const counts = { pagi: 0, siang: 0, sore: 0, malam: 0 };
     for (const s of dayDepartures) {
-      const p = DEPARTURE_PERIODS.find((item) => item.match(s.departSec));
-      if (p) counts[p.id]++;
+      for (const p of DEPARTURE_PERIODS) {
+        if (matchesSchedulePeriod(s.departSec, p.id)) {
+          counts[p.id]++;
+          break;
+        }
+      }
     }
     return counts;
   }, [dayDepartures]);
 
+  const preferredPeriod = isPeriodFilter ? scheduleTimeFilter : depPeriod;
   const activePeriod =
-    periodCounts[depPeriod] > 0
-      ? depPeriod
+    periodCounts[preferredPeriod] > 0
+      ? preferredPeriod
       : DEPARTURE_PERIODS.find((p) => periodCounts[p.id] > 0)?.id || "pagi";
-  const activePeriodObj = DEPARTURE_PERIODS.find((p) => p.id === activePeriod) || DEPARTURE_PERIODS[0];
   const filteredDepartures = showPeriodTabs
-    ? dayDepartures.filter((s) => activePeriodObj.match(s.departSec))
+    ? dayDepartures.filter((s) => matchesSchedulePeriod(s.departSec, activePeriod))
     : dayDepartures;
   const visibleDepartures = filteredDepartures.slice(0, depLimit);
   const remainingDepartures = filteredDepartures.length - visibleDepartures.length;
@@ -566,6 +589,7 @@ export default function RoutePlanner({
           onSelect={(id) => {
             setDepPeriod(id);
             setDepLimit(8);
+            if (isPeriodFilter) onChangeScheduleTimeFilter?.(id);
           }}
           className="grid grid-cols-4 gap-2 border-b border-border/60 bg-muted/25 p-1.5"
           inactiveClassName="hover:bg-muted/60 hover:text-foreground"
@@ -635,6 +659,115 @@ export default function RoutePlanner({
 
   return (
     <div className="flex flex-col gap-4">
+      {/* Kartu Live GPS Tracking Aktif (terisolasi dari filter jadwal & jelajah rute lain) */}
+      {activeTrackingSession && trackingProgress && (
+        <Card
+          size="sm"
+          className="gap-0 overflow-hidden rounded-2xl border border-primary/40 bg-card py-0 shadow-sm ring-0"
+        >
+          <div className="flex items-start justify-between gap-2 bg-primary/10 px-4 py-3">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Badge className="h-5 gap-1 rounded-full bg-primary px-2 text-[11px] font-bold text-primary-foreground">
+                  <Radio className="size-3" aria-hidden="true" />
+                  Live GPS · {activeTrackingSession.departureTime}
+                </Badge>
+                {trackingProgress.signalStatus === "low" && (
+                  <Badge variant="destructive" className="h-5 gap-1 rounded-full px-2 text-[11px] font-bold">
+                    <AlertTriangle className="size-3" aria-hidden="true" />
+                    Sinyal GPS rendah
+                  </Badge>
+                )}
+              </div>
+              <p className="mt-1.5 truncate text-xs font-extrabold text-foreground">
+                {activeTrackingSession.route.from?.name} → {activeTrackingSession.route.to?.name}
+              </p>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">
+                Progress &amp; ETA terkunci pada trip ini meski filter jadwal diubah.
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={onStopTracking}
+              className="h-11 shrink-0 cursor-pointer rounded-full px-3 text-xs font-bold md:h-9"
+            >
+              <Square className="size-3" aria-hidden="true" />
+              Selesai
+            </Button>
+          </div>
+
+          <CardContent className="space-y-2.5 px-4 py-3">
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              <div className="rounded-xl bg-muted/50 px-3 py-2">
+                <span className="block text-[11px] font-semibold text-muted-foreground">
+                  {trackingProgress.isArrived ? "Status" : "Posisi stasiun"}
+                </span>
+                <span className="mt-0.5 block truncate font-extrabold text-foreground">
+                  {trackingProgress.isArrived
+                    ? "Tiba di tujuan"
+                    : trackingProgress.currentStop?.stationName || activeTrackingSession.route.from?.name}
+                </span>
+                {!trackingProgress.isArrived && trackingProgress.nextStop && (
+                  <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
+                    Berikutnya: {trackingProgress.nextStop.stationName}
+                  </span>
+                )}
+              </div>
+
+              <div className="rounded-xl bg-muted/50 px-3 py-2">
+                <span className="block text-[11px] font-semibold text-muted-foreground">
+                  Estimasi tiba (ETA)
+                </span>
+                <span className="mt-0.5 block text-sm font-extrabold tabular-nums text-foreground">
+                  ~{trackingProgress.etaTime}
+                </span>
+                <span className="mt-0.5 block text-[11px] tabular-nums text-muted-foreground">
+                  {trackingProgress.isArrived
+                    ? "0 stasiun tersisa"
+                    : `${trackingProgress.remainingMinutes} mnt · sisa ${trackingProgress.remainingStops} stasiun`}
+                </span>
+              </div>
+            </div>
+
+            {trackingProgress.signalStatus === "low" && (
+              <p className="rounded-xl bg-destructive/10 px-3 py-2 text-[11px] font-medium text-destructive">
+                Akurasi GPS rendah
+                {Number.isFinite(trackingProgress.accuracy)
+                  ? ` (±${Math.round(trackingProgress.accuracy)} m)`
+                  : ""}
+                . Progres stasiun terakhir tetap dipertahankan.
+              </p>
+            )}
+
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant={activeTrackingSession.isFollowingMap ? "default" : "outline"}
+                size="sm"
+                aria-pressed={activeTrackingSession.isFollowingMap}
+                onClick={onToggleFollowMap}
+                className="h-11 flex-1 cursor-pointer rounded-xl text-xs font-bold md:h-9"
+              >
+                <LocateFixed className="size-3.5" aria-hidden="true" />
+                {activeTrackingSession.isFollowingMap ? "Mengikuti peta" : "Ikuti peta"}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onFocusRoute}
+                className="h-11 cursor-pointer rounded-xl px-3 text-xs font-bold md:h-9"
+              >
+                <Navigation className="size-3.5" aria-hidden="true" />
+                Fokus rute
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       {/* Kartu Rencanakan Perjalanan */}
       <Card size="sm" className="gap-3 overflow-visible rounded-2xl border border-border/80 bg-card py-4 shadow-xs ring-0">
         <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 py-0">
@@ -646,7 +779,7 @@ export default function RoutePlanner({
               Pilih titik awal, tujuan &amp; jam berangkat
             </p>
           </div>
-          {(originId || destId || departTime || !isToday || customBufferCount > 0) && (
+          {(originId || destId || scheduleTimeFilter || !isToday || customBufferCount > 0) && (
             <Button
               type="button"
               variant="ghost"
@@ -872,7 +1005,7 @@ export default function RoutePlanner({
                       title={!isToday ? "Hanya tersedia untuk hari ini" : undefined}
                       onClick={() => {
                         setShowDateInput(false);
-                        onChangeDepartTime?.("");
+                        onChangeScheduleTimeFilter?.("");
                       }}
                       className={`min-h-11 rounded-lg px-2 text-xs font-bold transition-all md:h-9 md:min-h-0 ${
                         !isToday
@@ -887,7 +1020,7 @@ export default function RoutePlanner({
                     <button
                       type="button"
                       aria-pressed={isAnytime}
-                      onClick={() => onChangeDepartTime?.("any")}
+                      onClick={() => onChangeScheduleTimeFilter?.("any")}
                       className={`min-h-11 cursor-pointer rounded-lg px-2 text-xs font-bold transition-all md:h-9 md:min-h-0 ${
                         isAnytime
                           ? "bg-card text-foreground shadow-2xs"
@@ -901,7 +1034,7 @@ export default function RoutePlanner({
                       aria-pressed={isSpecificTime}
                       onClick={() => {
                         if (!isSpecificTime) {
-                          onChangeDepartTime?.(isToday ? defaultTimeLabel || "08:00" : "08:00");
+                          onChangeScheduleTimeFilter?.(isToday ? defaultTimeLabel || "08:00" : "08:00");
                         }
                         setTimeout(() => {
                           timeInputRef.current?.focus();
@@ -922,14 +1055,40 @@ export default function RoutePlanner({
                     </button>
                   </div>
 
+                  {/* Filter cepat periode waktu (Pagi / Siang / Sore / Malam) */}
+                  <div
+                    role="group"
+                    aria-label="Filter periode waktu keberangkatan"
+                    className="grid grid-cols-4 gap-1.5 rounded-xl bg-muted/70 p-1"
+                  >
+                    {DEPARTURE_PERIODS.map((p) => {
+                      const active = scheduleTimeFilter === p.id;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => onChangeScheduleTimeFilter?.(p.id)}
+                          className={`min-h-11 cursor-pointer rounded-lg px-1.5 text-xs font-bold transition-all md:h-8 md:min-h-0 ${
+                            active
+                              ? "bg-card text-foreground shadow-2xs"
+                              : "text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          {p.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
                   {isSpecificTime && (
                     <Input
                       ref={timeInputRef}
                       id="departTimeInput"
                       type="time"
                       aria-label="Jam berangkat"
-                      value={departTime}
-                      onChange={(e) => onChangeDepartTime?.(e.target.value)}
+                      value={scheduleTimeFilter}
+                      onChange={(e) => onChangeScheduleTimeFilter?.(e.target.value)}
                       className="h-11 w-full rounded-xl border-border/80 bg-card px-3 text-base font-bold tabular-nums text-foreground shadow-none md:h-9 md:text-sm"
                     />
                   )}
@@ -1334,16 +1493,28 @@ export default function RoutePlanner({
                       </p>
                     </div>
 
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      onClick={onFocusRoute}
-                      className="h-11 shrink-0 cursor-pointer rounded-full bg-primary-foreground/15 px-3.5 text-xs font-bold text-primary-foreground hover:bg-primary-foreground/25 dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/90 md:h-9"
-                    >
-                      <Navigation className="size-3.5" aria-hidden="true" />
-                      Fokus
-                    </Button>
+                    <div className="flex shrink-0 flex-col items-end gap-1.5 sm:flex-row sm:items-center">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => onStartTracking?.(route)}
+                        className="h-11 shrink-0 cursor-pointer rounded-full bg-primary-foreground text-primary px-3.5 text-xs font-bold hover:bg-primary-foreground/90 dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/90 md:h-9"
+                      >
+                        <Radio className="size-3.5" aria-hidden="true" />
+                        Lacak GPS
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={onFocusRoute}
+                        className="h-11 shrink-0 cursor-pointer rounded-full bg-primary-foreground/15 px-3.5 text-xs font-bold text-primary-foreground hover:bg-primary-foreground/25 dark:bg-card dark:text-foreground dark:hover:bg-muted md:h-9"
+                      >
+                        <Navigation className="size-3.5" aria-hidden="true" />
+                        Fokus
+                      </Button>
+                    </div>
                   </div>
 
                   {/* Strip Visual Asal --- [Ikon Moda] --- Tujuan */}

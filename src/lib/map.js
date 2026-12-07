@@ -419,6 +419,7 @@ export function createTransitMap(container, data, callbacks = {}) {
 
   map.on("popupopen", (e) => bindPopupActions(e.popup?.getElement()));
   map.on("zoomend", updateZoomDependent);
+  map.on("dragstart", () => callbacks.onMapDragStart?.());
   updateZoomDependent();
 
   function refreshColors() {
@@ -800,34 +801,51 @@ export function createTransitMap(container, data, callbacks = {}) {
     }
   }
 
-  function showUserLocation(lat, lng, accuracy) {
-    const stroke = cssToken("--primary");
-    if (locateMarker) {
-      map.removeLayer(locateMarker);
-      map.removeLayer(locateAccuracy);
+  function showUserLocation(lat, lng, accuracy, { follow = true, lowAccuracy = false } = {}) {
+    const stroke = cssToken(lowAccuracy ? "--muted-foreground" : "--primary");
+    const accRadius = Number.isFinite(accuracy) ? Math.max(10, accuracy) : 50;
+    const popupHtml = `<div class="ptj-popup"><div class="ptj-popup-name">Lokasi Anda</div><div class="ptj-popup-sub">${
+      lowAccuracy ? "Sinyal GPS rendah · " : ""
+    }Akurasi ±${Math.round(accRadius)} m</div></div>`;
+
+    if (locateMarker && locateAccuracy) {
+      locateMarker.setLatLng([lat, lng]);
+      locateMarker.setStyle({ color: stroke, fillColor: cssToken("--card") });
+      locateMarker.setPopupContent(popupHtml);
+      locateAccuracy.setLatLng([lat, lng]);
+      locateAccuracy.setRadius(accRadius);
+      locateAccuracy.setStyle({
+        color: stroke,
+        fillColor: stroke,
+        dashArray: lowAccuracy ? "4 6" : null,
+      });
+    } else {
+      locateMarker = L.circleMarker([lat, lng], {
+        radius: 8,
+        weight: 3,
+        color: stroke,
+        fillColor: cssToken("--card"),
+        fillOpacity: 1,
+      })
+        .addTo(map)
+        .bindPopup(popupHtml, { minWidth: 160 });
+      locateAccuracy = L.circle([lat, lng], {
+        radius: accRadius,
+        weight: 1,
+        color: stroke,
+        fillOpacity: 0.1,
+        fillColor: stroke,
+        dashArray: lowAccuracy ? "4 6" : null,
+      }).addTo(map);
     }
-    locateMarker = L.circleMarker([lat, lng], {
-      radius: 8,
-      weight: 3,
-      color: stroke,
-      fillColor: cssToken("--card"),
-      fillOpacity: 1,
-    })
-      .addTo(map)
-      .bindPopup(
-        `<div class="ptj-popup"><div class="ptj-popup-name">Lokasi Anda</div><div class="ptj-popup-sub">Akurasi ±${Math.round(
-          accuracy
-        )} m</div></div>`,
-        { minWidth: 160 }
-      );
-    locateAccuracy = L.circle([lat, lng], {
-      radius: accuracy,
-      weight: 1,
-      color: stroke,
-      fillOpacity: 0.1,
-      fillColor: stroke,
-    }).addTo(map);
-    map.flyTo([lat, lng], Math.max(map.getZoom(), 14), { duration: reduceMotion ? 0 : 0.8 });
+
+    if (follow) {
+      if (map.getZoom() >= 14) {
+        map.panTo([lat, lng], { animate: !reduceMotion });
+      } else {
+        map.flyTo([lat, lng], 14, { duration: reduceMotion ? 0 : 0.8 });
+      }
+    }
   }
 
   function fitAll() {

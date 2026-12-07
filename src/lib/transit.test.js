@@ -2,8 +2,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
 import {
+  applyScheduleDepartureClick,
   buildSearchIndex,
+  createTrackingSession,
   estimateRouteFare,
+  evaluateTrackingProgress,
   extractLegPath,
   FARE_INFO,
   filterTransitData,
@@ -21,10 +24,15 @@ import {
   getStationCodes,
   getStationFareGroups,
   getStationLineCode,
+  GPS_LOW_ACCURACY_METERS,
   haversineMeters,
+  isSchedulePeriod,
   isStationOperational,
+  matchesSchedulePeriod,
   MODE_META,
   MODE_ORDER,
+  resolveRelativeTripSec,
+  resolveScheduleFilterSec,
   runSearch,
 } from "./transit.js";
 
@@ -1723,4 +1731,157 @@ test("scheduleRoute resolves boarding platform per ride leg including Cikarang v
   } finally {
     globalThis.window = prevWindow;
   }
+});
+
+test("scheduleTimeFilter stays isolated on departure clicks across anytime and period modes", () => {
+  const sampleSlot = { departSec: 13 * 3600 + 25 * 60, arriveSec: 14 * 3600 + 5 * 60 };
+
+  for (const filter of ["any", "pagi", "siang", "sore", "malam"]) {
+    const next = applyScheduleDepartureClick(filter, sampleSlot);
+    assert.equal(next.scheduleTimeFilter, filter, `click must not overwrite ${filter}`);
+    assert.deepEqual(next.pickedDeparture, {
+      departSec: sampleSlot.departSec,
+      arriveSec: sampleSlot.arriveSec,
+    });
+  }
+
+  assert.equal(isSchedulePeriod("pagi"), true);
+  assert.equal(isSchedulePeriod("malam"), true);
+  assert.equal(isSchedulePeriod("any"), false);
+  assert.equal(isSchedulePeriod("08:30"), false);
+
+  assert.equal(resolveScheduleFilterSec("any", { isToday: true, nowSec: 10 * 3600 }), 4 * 3600);
+  assert.equal(resolveScheduleFilterSec("siang", { isToday: true, nowSec: 10 * 3600 }), 11 * 3600);
+  assert.equal(resolveScheduleFilterSec("malam", { isToday: true, nowSec: 10 * 3600 }), 19 * 3600);
+  assert.equal(resolveScheduleFilterSec("07:45", { isToday: true, nowSec: 10 * 3600 }), 7 * 3600 + 45 * 60);
+  assert.equal(resolveScheduleFilterSec("", { isToday: true, nowSec: 9 * 3600 + 15 * 60 }), 9 * 3600 + 15 * 60);
+  assert.equal(resolveScheduleFilterSec("", { isToday: false, nowSec: 9 * 3600 + 15 * 60 }), 4 * 3600);
+
+  // Perjalanan lewat tengah malam (00:10) tetap dikelompokkan sebagai malam
+  assert.equal(matchesSchedulePeriod(23 * 3600 + 50 * 60, "malam"), true);
+  assert.equal(matchesSchedulePeriod(10 * 60, "malam"), true);
+  assert.equal(matchesSchedulePeriod(10 * 60, "pagi"), false);
+});
+
+test("activeTrackingSession stays isolated from GPS updates and schedule filter changes, and preserves progress on low GPS accuracy", () => {
+  const from = byName("Lebak Bulus");
+  const to = byName("Bundaran HI");
+  const baseRoute = findRoute(data, from.id, to.id);
+  assert.ok(baseRoute);
+
+  const session = createTrackingSession(
+    {
+      ...baseRoute,
+      departSec: 8 * 3600,
+      departTime: "08:00",
+      arriveSec: 8 * 3600 + 26 * 60,
+      arriveTime: "08:26",
+    },
+    { startedAt: 1700000000000, isFollowingMap: true }
+  );
+
+  assert.ok(session.lockedTripId);
+  assert.equal(session.departureTime, "08:00");
+  assert.equal(session.startedAt, 1700000000000);
+  assert.equal(session.isFollowingMap, true);
+  assert.ok(Array.isArray(session.legTimings) && session.legTimings.length === 1);
+
+  // Simulasi filter jadwal aktif saat tracking berjalan
+  let scheduleTimeFilter = "sore";
+
+  // GPS akurat di sekitar Blok M BCA (stasiun tengah MRT)
+  const blokM = byName("Blok M");
+  const p1 = evaluateTrackingProgress(
+    session,
+    { lat: blokM.lat, lng: blokM.lng, accuracy: 25, timestamp: 1700000600000 },
+    null,
+    8 * 3600 + 12 * 60
+  );
+  assert.equal(p1.signalStatus, "good");
+  assert.equal(p1.lockedTripId, session.lockedTripId);
+  assert.equal(p1.currentStop.station.id, blokM.id);
+  assert.ok(p1.passedStopIndex > 0);
+  assert.ok(p1.remainingMinutes > 0 && p1.remainingMinutes <= 26);
+  // scheduleTimeFilter tetap utuh meski GPS diupdate
+  assert.equal(scheduleTimeFilter, "sore");
+
+  // Pengguna mengubah filter jadwal ke "malam" & klik jadwal lain; sesi tracking tidak ikut berubah
+  scheduleTimeFilter = "malam";
+  const clickRes = applyScheduleDepartureClick(scheduleTimeFilter, {
+    departSec: 20 * 3600,
+    arriveSec: 20 * 3600 + 26 * 60,
+  });
+  assert.equal(clickRes.scheduleTimeFilter, "malam");
+
+  // Masuk terowongan MRT bawah tanah (akurasi GPS buruk > 150m): progres stasiun terakhir dipertahankan
+  const pLow = evaluateTrackingProgress(
+    session,
+    { lat: from.lat, lng: from.lng, accuracy: GPS_LOW_ACCURACY_METERS + 300, timestamp: 1700000700000 },
+    p1,
+    8 * 3600 + 14 * 60
+  );
+  assert.equal(pLow.signalStatus, "low");
+  assert.equal(pLow.passedStopIndex, p1.passedStopIndex);
+  assert.equal(pLow.currentStop.station.id, blokM.id);
+  assert.equal(pLow.nextStop.station.id, p1.nextStop.station.id);
+  assert.equal(pLow.lockedTripId, session.lockedTripId);
+});
+
+test("midnight-crossing tracking computes non-negative relative timings and ETA without 24h jump", () => {
+  const lebak = byName("Lebak Bulus");
+  const blokM = byName("Blok M");
+  const dukuh = byName("Dukuh Atas");
+  const hi = byName("Bundaran HI");
+
+  // Trip malam 23:45 -> 00:20 (lintas tengah malam)
+  const nightRoute = {
+    from: lebak,
+    to: hi,
+    sameStation: false,
+    viaLabel: "Langsung",
+    departSec: 23 * 3600 + 45 * 60,
+    departTime: "23:45",
+    arriveSec: 20 * 60, // sengaja wrap 00:20 (< departSec) untuk uji unwrap
+    arriveTime: "00:20",
+    legs: [
+      {
+        type: "ride",
+        line: lineById["mrt-M"],
+        departSec: 23 * 3600 + 45 * 60,
+        departTime: "23:45",
+        arriveSec: 20 * 60,
+        arriveTime: "00:20",
+        minutes: 35,
+        stops: [lebak, blokM, dukuh, hi],
+        stopTimes: [
+          { sec: 23 * 3600 + 45 * 60, time: "23:45" },
+          { sec: 23 * 3600 + 55 * 60, time: "23:55" },
+          { sec: 5 * 60, time: "00:05" },
+          { sec: 20 * 60, time: "00:20" },
+        ],
+      },
+    ],
+  };
+
+  assert.equal(resolveRelativeTripSec(5 * 60, 23 * 3600 + 45 * 60), 24 * 3600 + 5 * 60);
+
+  const session = createTrackingSession(nightRoute, { startedAt: 1700000000000 });
+  assert.equal(session.arriveSec, 24 * 3600 + 20 * 60);
+  assert.deepEqual(
+    session.stops.map((s) => s.relMinutes),
+    [0, 10, 20, 35]
+  );
+
+  // Pukul 00:05 WIB di Dukuh Atas: sisa waktu 15 menit, ETA 00:20 (tidak negatif / tidak lompat)
+  const prog = evaluateTrackingProgress(
+    session,
+    { lat: dukuh.lat, lng: dukuh.lng, accuracy: 20, timestamp: 1700001200000 },
+    null,
+    5 * 60
+  );
+  assert.equal(prog.signalStatus, "good");
+  assert.equal(prog.currentStop.station.id, dukuh.id);
+  assert.equal(prog.remainingStops, 1);
+  assert.equal(prog.remainingMinutes, 15);
+  assert.equal(prog.etaTime, "00:20");
 });

@@ -54,9 +54,12 @@ import {
 import RoutePlanner from "@/components/RoutePlanner.jsx";
 import { createTransitMap } from "@/lib/map.js";
 import {
+  applyScheduleDepartureClick,
   BSD_LINE_META,
   buildSearchIndex,
   clockOf,
+  createTrackingSession,
+  evaluateTrackingProgress,
   filterTransitData,
   findNearestStation,
   findRouteOptions,
@@ -66,6 +69,8 @@ import {
   getLineVisual,
   getRouteDayDepartures,
   getStationCodes,
+  GPS_LOW_ACCURACY_METERS,
+  isSchedulePeriod,
   isStationOperational,
   KALAYANG_LINE_META,
   KRL_LINE_META,
@@ -74,6 +79,7 @@ import {
   MODE_ORDER,
   normalize,
   nowWIB,
+  resolveScheduleFilterSec,
   sortLines,
 } from "@/lib/transit.js";
 
@@ -207,18 +213,47 @@ export default function App() {
   const [originId, setOriginId] = useState(null);
   const [destId, setDestId] = useState(null);
   const [departDate, setDepartDate] = useState(""); // "" = hari ini (WIB), atau "YYYY-MM-DD"
-  const [departTime, setDepartTime] = useState(""); // "" = sekarang (WIB), "any" = kapan saja, atau "HH:MM"
+  // State waktu khusus mode eksplorasi jadwal: "" (sekarang), "any" (kapan saja), "pagi"|"siang"|"sore"|"malam", atau "HH:MM"
+  const [scheduleTimeFilter, setScheduleTimeFilter] = useState("");
   const [transferBuffers, setTransferBuffers] = useState({}); // { [stationId]: menit }
   const [selectedRouteVia, setSelectedRouteVia] = useState(null);
   const [pickedDeparture, setPickedDeparture] = useState(null);
   const [useLoopRoute, setUseLoopRoute] = useState(false); // pilih rute memutar (lingkar Cikarang arah sebaliknya)
   const [clockTick, setClockTick] = useState(0);
 
+  // State khusus mode live GPS tracking (terisolasi penuh dari scheduleTimeFilter & findRouteOptions)
+  const [activeTrackingSession, setActiveTrackingSession] = useState(null);
+  const [trackingProgress, setTrackingProgress] = useState(null);
+  const watchIdRef = useRef(null);
+  const trackingSessionRef = useRef(null);
+  const lastGpsFixRef = useRef(null);
+  trackingSessionRef.current = activeTrackingSession;
+
   useEffect(() => {
-    if (departTime) return;
+    if (scheduleTimeFilter) return;
     const id = setInterval(() => setClockTick((t) => t + 1), 60000);
     return () => clearInterval(id);
-  }, [departTime]);
+  }, [scheduleTimeFilter]);
+
+  // Refresh ETA tracking terkunci secara berkala tanpa menyentuh scheduleTimeFilter atau pencarian rute
+  useEffect(() => {
+    if (!activeTrackingSession) return;
+    const id = setInterval(() => {
+      const session = trackingSessionRef.current;
+      if (!session) return;
+      setTrackingProgress((prev) => evaluateTrackingProgress(session, lastGpsFixRef.current, prev));
+    }, 30000);
+    return () => clearInterval(id);
+  }, [activeTrackingSession?.lockedTripId]);
+
+  useEffect(() => {
+    return () => {
+      if (watchIdRef.current !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+        watchIdRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     setSelectedRouteVia(null);
@@ -293,13 +328,7 @@ export default function App() {
     const isToday = effIso === tIso;
     const liveLabel = clockOf(now.sec);
 
-    let sec = isToday ? now.sec : 4 * 3600;
-    if (departTime === "any") {
-      sec = 4 * 3600;
-    } else if (departTime && /^\d{2}:\d{2}$/.test(departTime)) {
-      const [h, m] = departTime.split(":").map(Number);
-      sec = h * 3600 + m * 60;
-    }
+    const sec = resolveScheduleFilterSec(scheduleTimeFilter, { isToday, nowSec: now.sec });
 
     return {
       departInfo: { ...parsed, sec, transferBuffers },
@@ -308,7 +337,7 @@ export default function App() {
       activeDateIso: effIso,
       defaultTimeLabel: liveLabel,
     };
-  }, [departDate, departTime, transferBuffers, clockTick]);
+  }, [departDate, scheduleTimeFilter, transferBuffers, clockTick]);
 
   const allRouteOptions = useMemo(() => {
     if (!data || !originId || !destId) return [];
@@ -340,18 +369,18 @@ export default function App() {
 
   const dayDepartures = useMemo(() => {
     if (!data || !baseRoute || baseRoute.sameStation) return [];
-    const isAnytime = departTime === "any";
-    const scanFrom = isAnytime ? 4 * 3600 : departInfo.sec;
+    const isFullDayBrowse = scheduleTimeFilter === "any" || isSchedulePeriod(scheduleTimeFilter);
+    const scanFrom = isFullDayBrowse ? 4 * 3600 : departInfo.sec;
     return getRouteDayDepartures(data, baseRoute, departInfo.dow, {
       afterSec: scanFrom,
-      limit: isAnytime ? 200 : 8,
+      limit: isFullDayBrowse ? 200 : 8,
       transferBuffers,
     });
-  }, [data, baseRoute, departTime, departInfo, transferBuffers]);
+  }, [data, baseRoute, scheduleTimeFilter, departInfo, transferBuffers]);
 
   const route = useMemo(() => {
     if (!baseRoute || baseRoute.sameStation) return baseRoute;
-    if (departTime !== "any" || !pickedDeparture) return baseRoute;
+    if (!pickedDeparture) return baseRoute;
     return (
       dayDepartures.find(
         (s) =>
@@ -359,7 +388,7 @@ export default function App() {
           s.arriveSec === pickedDeparture.arriveSec
       ) || baseRoute
     );
-  }, [baseRoute, departTime, pickedDeparture, dayDepartures]);
+  }, [baseRoute, pickedDeparture, dayDepartures]);
 
   const groupedLines = useMemo(() => {
     if (!data) return [];
@@ -539,6 +568,94 @@ export default function App() {
     [stationById, showToast]
   );
 
+  const handleStartTracking = useCallback(
+    (targetRoute) => {
+      if (!targetRoute || targetRoute.sameStation) return;
+      if (!navigator.geolocation) {
+        showToast("Perangkat ini tidak mendukung GPS");
+        return;
+      }
+      if (watchIdRef.current !== null) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+        watchIdRef.current = null;
+      }
+
+      const session = createTrackingSession(targetRoute, {
+        startedAt: Date.now(),
+        isFollowingMap: true,
+      });
+      if (!session) return;
+
+      lastGpsFixRef.current = null;
+      trackingSessionRef.current = session;
+      setActiveTrackingSession(session);
+      setTrackingProgress(evaluateTrackingProgress(session, null, null));
+      mapApiRef.current?.highlightRoute(session.route);
+      showToast(`Live tracking aktif (${session.departureTime})`, 3200);
+
+      watchIdRef.current = navigator.geolocation.watchPosition(
+        (pos) => {
+          const currentSession = trackingSessionRef.current;
+          if (!currentSession) return;
+          const fix = {
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            accuracy: pos.coords.accuracy,
+            timestamp: pos.timestamp || Date.now(),
+          };
+          lastGpsFixRef.current = fix;
+          const lowAccuracy =
+            Number.isFinite(fix.accuracy) && fix.accuracy > GPS_LOW_ACCURACY_METERS;
+          mapApiRef.current?.showUserLocation(fix.lat, fix.lng, fix.accuracy, {
+            follow: currentSession.isFollowingMap,
+            lowAccuracy,
+          });
+          setTrackingProgress((prev) => evaluateTrackingProgress(currentSession, fix, prev));
+        },
+        (err) => {
+          const currentSession = trackingSessionRef.current;
+          if (!currentSession) return;
+          // Pertahankan progres stasiun terakhir yang valid & tandai sinyal rendah tanpa mengubah jadwal
+          setTrackingProgress((prev) =>
+            evaluateTrackingProgress(currentSession, { accuracy: Infinity, timestamp: Date.now() }, prev)
+          );
+          if (err.code === 1) {
+            showToast("Izin lokasi ditolak. Aktifkan izin GPS untuk live tracking.", 4800);
+          }
+        },
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 }
+      );
+    },
+    [showToast]
+  );
+
+  const handleStopTracking = useCallback(() => {
+    if (watchIdRef.current !== null && navigator.geolocation) {
+      navigator.geolocation.clearWatch(watchIdRef.current);
+      watchIdRef.current = null;
+    }
+    lastGpsFixRef.current = null;
+    trackingSessionRef.current = null;
+    setActiveTrackingSession(null);
+    setTrackingProgress(null);
+    showToast("Live tracking dihentikan · kembali ke filter jadwal");
+  }, [showToast]);
+
+  const handleToggleFollowMap = useCallback(() => {
+    setActiveTrackingSession((prev) => {
+      if (!prev) return null;
+      const nextFollow = !prev.isFollowingMap;
+      if (nextFollow && lastGpsFixRef.current) {
+        const fix = lastGpsFixRef.current;
+        mapApiRef.current?.showUserLocation(fix.lat, fix.lng, fix.accuracy, {
+          follow: true,
+          lowAccuracy: Number.isFinite(fix.accuracy) && fix.accuracy > GPS_LOW_ACCURACY_METERS,
+        });
+      }
+      return { ...prev, isFollowingMap: nextFollow };
+    });
+  }, []);
+
   const mapCallbacksRef = useRef({});
   mapCallbacksRef.current = {
     onSelectLine: (id, opts) => handleSelectLine(id, { ...opts, keepOpen: true }),
@@ -546,6 +663,11 @@ export default function App() {
     onSetOrigin: (id) => handleSetOrigin(id),
     onSetDest: (id) => handleSetDest(id),
     onToast: showToast,
+    onMapDragStart: () => {
+      if (trackingSessionRef.current?.isFollowingMap) {
+        setActiveTrackingSession((prev) => (prev ? { ...prev, isFollowingMap: false } : null));
+      }
+    },
   };
 
   useEffect(() => {
@@ -564,6 +686,7 @@ export default function App() {
       onSetOrigin: (id) => mapCallbacksRef.current.onSetOrigin?.(id),
       onSetDest: (id) => mapCallbacksRef.current.onSetDest?.(id),
       onToast: (msg, ms) => mapCallbacksRef.current.onToast?.(msg, ms),
+      onMapDragStart: () => mapCallbacksRef.current.onMapDragStart?.(),
     });
 
     if (!api) return;
@@ -611,21 +734,24 @@ export default function App() {
 
   const hadRouteRef = useRef(false);
 
+  // Prioritas peta: saat live tracking aktif, selalu tampilkan rute terkunci (tidak berubah meski user jelajah jadwal lain)
+  const mapDisplayRoute = activeTrackingSession ? activeTrackingSession.route : route;
+
   useEffect(() => {
     const api = mapApiRef.current;
     if (!api || selectedLineId || selectedStationId) return;
-    if (route && !route.sameStation && route.legs.length > 0) {
+    if (mapDisplayRoute && !mapDisplayRoute.sameStation && mapDisplayRoute.legs.length > 0) {
       hadRouteRef.current = true;
       if (mode !== "all") {
         setMode("all");
         api.setMode("all");
       }
-      api.highlightRoute(route);
+      api.highlightRoute(mapDisplayRoute, { fit: !activeTrackingSession });
     } else if (hadRouteRef.current) {
       hadRouteRef.current = false;
       api.clearHighlights();
     }
-  }, [route, selectedLineId, selectedStationId]);
+  }, [mapDisplayRoute, activeTrackingSession?.lockedTripId, selectedLineId, selectedStationId]);
 
   useEffect(() => {
     const onKeyDown = (e) => {
@@ -1044,11 +1170,16 @@ export default function App() {
                     departDate={activeDateIso}
                     todayIso={todayIso}
                     tomorrowIso={tomorrowIso}
-                    departTime={departTime}
+                    scheduleTimeFilter={scheduleTimeFilter}
                     departInfo={departInfo}
                     transferBuffers={transferBuffers}
                     defaultTimeLabel={defaultTimeLabel}
                     locatingOrigin={locatingOrigin}
+                    activeTrackingSession={activeTrackingSession}
+                    trackingProgress={trackingProgress}
+                    onStartTracking={handleStartTracking}
+                    onStopTracking={handleStopTracking}
+                    onToggleFollowMap={handleToggleFollowMap}
                     onSetOrigin={setOriginId}
                     onSetDest={setDestId}
                     onSelectRouteIdx={(idx) => {
@@ -1060,26 +1191,20 @@ export default function App() {
                       const next = !nextIso || nextIso === todayIso ? "" : nextIso;
                       setPickedDeparture(null);
                       setDepartDate(next);
-                      setDepartTime(next ? "any" : "");
+                      setScheduleTimeFilter(next ? "any" : "");
                     }}
-                    onChangeDepartTime={(val) => {
+                    onChangeScheduleTimeFilter={(val) => {
                       setPickedDeparture(null);
                       if (!val && activeDateIso !== todayIso) {
-                        setDepartTime("any");
+                        setScheduleTimeFilter("any");
                       } else {
-                        setDepartTime(val);
+                        setScheduleTimeFilter(val);
                       }
                     }}
                     onPickDeparture={(slot) => {
-                      if (departTime === "any") {
-                        setPickedDeparture({
-                          departSec: slot.departSec,
-                          arriveSec: slot.arriveSec,
-                        });
-                        return;
-                      }
+                      const next = applyScheduleDepartureClick(scheduleTimeFilter, slot);
+                      setPickedDeparture(next.pickedDeparture);
                       setSelectedRouteVia(routeOptionKey(slot) || routeOptionKey(route) || null);
-                      setDepartTime(clockOf(slot.departSec));
                     }}
                     onSwap={() => {
                       setOriginId(destId);
@@ -1089,17 +1214,20 @@ export default function App() {
                       setOriginId(null);
                       setDestId(null);
                       setDepartDate("");
-                      setDepartTime("");
+                      setScheduleTimeFilter("");
                       setTransferBuffers({});
                       setSelectedRouteVia(null);
                       setPickedDeparture(null);
                       setUseLoopRoute(false);
-                      mapApiRef.current?.clearHighlights();
+                      if (!activeTrackingSession) {
+                        mapApiRef.current?.clearHighlights();
+                      }
                     }}
                     onLocateOrigin={() => handleLocate(true)}
                     onFocusRoute={() => {
-                      if (route) {
-                        mapApiRef.current?.highlightRoute(route);
+                      const target = activeTrackingSession ? activeTrackingSession.route : route;
+                      if (target) {
+                        mapApiRef.current?.highlightRoute(target);
                         if (window.innerWidth < 768) setSheetOpen(false);
                       }
                     }}
@@ -1509,6 +1637,51 @@ export default function App() {
             <ModeFilterPills mode={mode} onChange={handleModeChange} elevated />
           </div>
         </div>
+
+        {/* HUD Live GPS Tracking di Peta (mengacu mutlak pada activeTrackingSession) */}
+        {activeTrackingSession && trackingProgress && (
+          <div
+            role="region"
+            aria-label="Status live GPS tracking"
+            className="absolute right-16 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-3 z-20 max-w-sm rounded-2xl border border-border/80 bg-card/95 p-3 shadow-lg backdrop-blur-md md:top-3 md:right-auto md:bottom-auto md:left-3"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Badge className="h-5 rounded-full bg-primary px-2 text-[11px] font-bold text-primary-foreground">
+                    Live GPS · {activeTrackingSession.departureTime}
+                  </Badge>
+                  {trackingProgress.signalStatus === "low" && (
+                    <Badge variant="destructive" className="h-5 rounded-full px-2 text-[11px] font-bold">
+                      Sinyal rendah
+                    </Badge>
+                  )}
+                </div>
+                <p className="mt-1 truncate text-xs font-extrabold text-foreground">
+                  {trackingProgress.isArrived
+                    ? `Tiba di ${activeTrackingSession.route.to?.name}`
+                    : trackingProgress.nextStop
+                      ? `Berikutnya: ${trackingProgress.nextStop.stationName}`
+                      : `Di ${trackingProgress.currentStop?.stationName || activeTrackingSession.route.from?.name}`}
+                </p>
+                <p className="text-[11px] font-medium tabular-nums text-muted-foreground">
+                  {trackingProgress.isArrived
+                    ? "Perjalanan selesai"
+                    : `Sisa ${trackingProgress.remainingStops} stasiun · ETA ~${trackingProgress.etaTime} (${trackingProgress.remainingMinutes} mnt)`}
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="secondary"
+                size="xs"
+                onClick={handleStopTracking}
+                className="h-9 shrink-0 cursor-pointer rounded-full px-2.5 text-xs font-bold"
+              >
+                Selesai
+              </Button>
+            </div>
+          </div>
+        )}
 
         {/* Kontrol Mengambang Peta (kanan bawah di atas dock untuk mobile, kanan atas di desktop) */}
         <div
