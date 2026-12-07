@@ -59,6 +59,7 @@ import {
   buildQuickOnboardRoute,
   buildSearchIndex,
   clockOf,
+  confirmTransitHandoff,
   createTrackingSession,
   evaluateTrackingProgress,
   filterTransitData,
@@ -72,6 +73,7 @@ import {
   getQuickOnboardOptions,
   getRouteDayDepartures,
   getStationCodes,
+  getTransitHandoffDepartures,
   GPS_LOW_ACCURACY_METERS,
   isSchedulePeriod,
   isStationOperational,
@@ -82,6 +84,7 @@ import {
   MODE_ORDER,
   normalize,
   nowWIB,
+  pickNearestTransitDeparture,
   resolveScheduleFilterSec,
   resolveTrackableRoute,
   sortLines,
@@ -257,10 +260,14 @@ export default function App() {
     const id = setInterval(() => {
       const session = trackingSessionRef.current;
       if (!session) return;
-      setTrackingProgress((prev) => evaluateTrackingProgress(session, lastGpsFixRef.current, prev));
+      setTrackingProgress((prev) =>
+        evaluateTrackingProgress(session, lastGpsFixRef.current, prev, null, {
+          allStations: data?.stations,
+        })
+      );
     }, 30000);
     return () => clearInterval(id);
-  }, [activeTrackingSession?.lockedTripId]);
+  }, [activeTrackingSession?.lockedTripId, data]);
 
   useEffect(() => {
     return () => {
@@ -598,7 +605,7 @@ export default function App() {
   );
 
   const beginTrackingForRoute = useCallback(
-    (resolvedRoute, toastMsg) => {
+    (resolvedRoute, toastMsg, { isQuickOnboard = false } = {}) => {
       if (!resolvedRoute || resolvedRoute.sameStation) return false;
       if (!navigator.geolocation) {
         showToast("Perangkat ini tidak mendukung GPS");
@@ -612,12 +619,15 @@ export default function App() {
       const session = createTrackingSession(resolvedRoute, {
         startedAt: Date.now(),
         isFollowingMap: true,
+        isQuickOnboard,
       });
       if (!session) return false;
 
       lastGpsFixRef.current = null;
       trackingSessionRef.current = session;
-      const initialProgress = evaluateTrackingProgress(session, null, null);
+      const initialProgress = evaluateTrackingProgress(session, null, null, null, {
+        allStations: data?.stations,
+      });
       trackingProgressRef.current = initialProgress;
       setTrackingCompletedSummary(null);
       setActiveTrackingSession(session);
@@ -642,11 +652,51 @@ export default function App() {
             follow: currentSession.isFollowingMap,
             lowAccuracy,
           });
-          const nextProgress = evaluateTrackingProgress(
+          let nextProgress = evaluateTrackingProgress(
             currentSession,
             fix,
-            trackingProgressRef.current
+            trackingProgressRef.current,
+            null,
+            { allStations: data?.stations }
           );
+
+          if (nextProgress?.transitHandoff?.shouldAutoConfirm) {
+            const handoff = nextProgress.transitHandoff;
+            const transfer = currentSession.transfers?.[handoff.transferIndex];
+            if (transfer) {
+              const candidateDeps = getTransitHandoffDepartures(transfer, {
+                stationById,
+                lineById,
+                now: nowWIB(),
+                limit: 5,
+                includeRecentMinutes: 10,
+              });
+              const nearestDep = pickNearestTransitDeparture(
+                candidateDeps,
+                handoff.actualDepartSec
+              );
+              const confirmedSession = confirmTransitHandoff(
+                currentSession,
+                transfer.transferIndex,
+                nearestDep,
+                {
+                  mode: "auto",
+                  nowSec: handoff.actualDepartSec,
+                }
+              );
+              trackingSessionRef.current = confirmedSession;
+              setActiveTrackingSession(confirmedSession);
+              nextProgress = evaluateTrackingProgress(
+                confirmedSession,
+                fix,
+                nextProgress,
+                null,
+                { allStations: data?.stations }
+              );
+              showToast(handoff.statusText, 4200);
+            }
+          }
+
           if (nextProgress?.shouldAutoStop) {
             if (watchIdRef.current !== null && navigator.geolocation) {
               navigator.geolocation.clearWatch(watchIdRef.current);
@@ -676,7 +726,13 @@ export default function App() {
           if (!currentSession) return;
           // Pertahankan progres stasiun terakhir yang valid & tandai sinyal rendah tanpa mengubah jadwal
           setTrackingProgress((prev) =>
-            evaluateTrackingProgress(currentSession, { accuracy: Infinity, timestamp: Date.now() }, prev)
+            evaluateTrackingProgress(
+              currentSession,
+              { accuracy: Infinity, timestamp: Date.now() },
+              prev,
+              null,
+              { allStations: data?.stations }
+            )
           );
           if (err.code === 1) {
             showToast("Izin lokasi ditolak. Aktifkan izin GPS untuk live tracking.", 4800);
@@ -686,7 +742,7 @@ export default function App() {
       );
       return true;
     },
-    [showToast]
+    [showToast, data, stationById, lineById]
   );
 
   const handleStartTracking = useCallback(
@@ -825,13 +881,100 @@ export default function App() {
       }
       const started = beginTrackingForRoute(
         onboardRoute,
-        `Live tracking aktif · arah ${onboardRoute.to.name} (${onboardRoute.departTime})`
+        `Live tracking aktif · arah ${onboardRoute.to.name} (${onboardRoute.departTime})`,
+        { isQuickOnboard: true }
       );
       if (started) {
-        setQuickOnboard((prev) => ({ ...prev, open: false }));
+        setQuickOnboard((prev) => ({ ...prev, open: false, transitStationName: "" }));
       }
     },
     [beginTrackingForRoute, showToast]
+  );
+
+  const transitHandoffDepartures = useMemo(() => {
+    const handoff = trackingProgress?.transitHandoff;
+    if (
+      !activeTrackingSession ||
+      !handoff ||
+      (handoff.phase !== "approaching" && handoff.phase !== "at_station")
+    ) {
+      return [];
+    }
+    const transfer = activeTrackingSession.transfers?.[handoff.transferIndex];
+    if (!transfer) return [];
+    return getTransitHandoffDepartures(transfer, {
+      stationById,
+      lineById,
+      now: nowWIB(),
+      limit: 3,
+    });
+  }, [
+    activeTrackingSession,
+    trackingProgress?.transitHandoff?.phase,
+    trackingProgress?.transitHandoff?.transferIndex,
+    stationById,
+    lineById,
+    clockTick,
+  ]);
+
+  const handleConfirmTransitHandoff = useCallback(
+    (transferIndex, departure) => {
+      const currentSession = trackingSessionRef.current;
+      if (!currentSession) return;
+      const confirmedSession = confirmTransitHandoff(currentSession, transferIndex, departure, {
+        mode: "manual",
+      });
+      trackingSessionRef.current = confirmedSession;
+      setActiveTrackingSession(confirmedSession);
+      const nextProgress = evaluateTrackingProgress(
+        confirmedSession,
+        lastGpsFixRef.current,
+        trackingProgressRef.current,
+        null,
+        { allStations: data?.stations }
+      );
+      trackingProgressRef.current = nextProgress;
+      setTrackingProgress(nextProgress);
+      const confirmedInfo = confirmedSession.confirmedTransfers?.[transferIndex];
+      showToast(
+        confirmedInfo?.statusText || `Jadwal lanjutan ${departure?.departTime || ""} terkunci`,
+        3800
+      );
+    },
+    [data, showToast]
+  );
+
+  const handleOpenHubTransit = useCallback(
+    (station) => {
+      if (!station) return;
+      const currentLineId =
+        trackingSessionRef.current?.route?.legs?.find((l) => l.type === "ride")?.line?.id || null;
+      const allOpts = getQuickOnboardOptions(station, {
+        stationById,
+        lineById,
+        now: nowWIB(),
+      });
+      const otherLineOpts = currentLineId
+        ? allOpts.filter((o) => o.lineId !== currentLineId)
+        : allOpts;
+      const options = otherLineOpts.length > 0 ? otherLineOpts : allOpts;
+
+      setSelectedLineId(null);
+      setSelectedStationId(null);
+      setTab("rute");
+      setSheetOpen(true);
+      setQuickOnboard({
+        open: true,
+        locating: false,
+        station,
+        meters: trackingProgressRef.current?.quickHubTransit?.distanceMeters ?? null,
+        nearbyStations: [],
+        transitStationName: station.name,
+        error: options.length ? "" : `Belum ada keberangkatan lanjutan aktif di ${station.name} saat ini.`,
+        options,
+      });
+    },
+    [stationById, lineById]
   );
 
   const handleStopTracking = useCallback(() => {
@@ -1383,6 +1526,9 @@ export default function App() {
                     locatingOrigin={locatingOrigin}
                     activeTrackingSession={activeTrackingSession}
                     trackingProgress={trackingProgress}
+                    transitHandoffDepartures={transitHandoffDepartures}
+                    onConfirmTransitHandoff={handleConfirmTransitHandoff}
+                    onOpenHubTransit={handleOpenHubTransit}
                     trackingEligibility={trackingEligibility}
                     trackingCompletedSummary={trackingCompletedSummary}
                     onDismissTrackingSummary={() => setTrackingCompletedSummary(null)}
@@ -1894,6 +2040,59 @@ export default function App() {
                 Selesai
               </Button>
             </div>
+
+            {trackingProgress.transitHandoff && (
+              <div className="mt-2.5 space-y-2 border-t border-border/70 pt-2.5">
+                {trackingProgress.transitHandoff.promptText && (
+                  <p className="text-xs font-bold text-foreground">
+                    {trackingProgress.transitHandoff.promptText}
+                  </p>
+                )}
+                {trackingProgress.transitHandoff.statusText && (
+                  <p className="text-xs font-bold text-primary">
+                    {trackingProgress.transitHandoff.statusText}
+                  </p>
+                )}
+                {(trackingProgress.transitHandoff.phase === "approaching" ||
+                  trackingProgress.transitHandoff.phase === "at_station") &&
+                  transitHandoffDepartures.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {transitHandoffDepartures.slice(0, 3).map((dep) => (
+                        <Button
+                          key={dep.id}
+                          type="button"
+                          size="xs"
+                          variant="default"
+                          onClick={() =>
+                            handleConfirmTransitHandoff(
+                              trackingProgress.transitHandoff.transferIndex,
+                              dep
+                            )
+                          }
+                          className="h-9 cursor-pointer rounded-full px-3 text-[11px] font-bold tabular-nums"
+                        >
+                          Naik jadwal {dep.departTime}
+                        </Button>
+                      ))}
+                    </div>
+                  )}
+              </div>
+            )}
+
+            {!trackingProgress.transitHandoff && trackingProgress.quickHubTransit && (
+              <div className="mt-2.5 border-t border-border/70 pt-2">
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="secondary"
+                  onClick={() => handleOpenHubTransit(trackingProgress.quickHubTransit.station)}
+                  className="h-9 w-full cursor-pointer justify-between rounded-xl px-3 text-[11px] font-bold text-foreground"
+                >
+                  <span className="truncate">{trackingProgress.quickHubTransit.promptText}</span>
+                  <ChevronRight className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                </Button>
+              </div>
+            )}
           </div>
         )}
 

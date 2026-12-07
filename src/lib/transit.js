@@ -4074,6 +4074,9 @@ export const SCHEDULE_PERIOD_RANGES = {
 export const GPS_LOW_ACCURACY_METERS = 150;
 export const GPS_ARRIVAL_RADIUS_METERS = 250;
 export const GPS_CORRIDOR_MAX_METERS = 3000;
+export const GPS_TRANSIT_RADIUS_METERS = 350;
+export const GPS_TRANSIT_APPROACH_METERS = 1500;
+export const GPS_HUB_TRANSIT_RADIUS_METERS = 300;
 
 export function isSchedulePeriod(filter) {
   return Boolean(filter && Object.prototype.hasOwnProperty.call(SCHEDULE_PERIOD_RANGES, filter));
@@ -4141,7 +4144,25 @@ function safeClockOf(sec) {
   return clockOf(norm);
 }
 
-export function createTrackingSession(route, { startedAt = Date.now(), isFollowingMap = true } = {}) {
+function formatTransitNextLegLabel(leg) {
+  const lineName = getLineDisplayName(leg?.line) || leg?.line?.id || "koridor lanjutan";
+  const dest = leg?.trainDest || leg?.stops?.[leg.stops.length - 1]?.name || "";
+  if (dest && !normalize(lineName).includes(normalize(dest))) {
+    return `${lineName} (${dest})`;
+  }
+  return lineName;
+}
+
+export function createTrackingSession(
+  route,
+  {
+    startedAt = Date.now(),
+    isFollowingMap = true,
+    isQuickOnboard = false,
+    confirmedTransfers = {},
+    lockedTripIdOverride = null,
+  } = {}
+) {
   if (!route || route.sameStation || !Array.isArray(route.legs) || route.legs.length === 0) {
     return null;
   }
@@ -4154,6 +4175,8 @@ export function createTrackingSession(route, { startedAt = Date.now(), isFollowi
 
   const legTimings = [];
   const stops = [];
+  const transfers = [];
+  let prevRideInfo = null;
   let cursorSec = departureSec;
 
   route.legs.forEach((leg, legIndex) => {
@@ -4192,6 +4215,7 @@ export function createTrackingSession(route, { startedAt = Date.now(), isFollowi
     const stopEntries = [];
     const lastStopIdx = Math.max(1, legStops.length - 1);
     let prevStopSec = legStartSec;
+    let boardStopIndex = null;
 
     legStops.forEach((st, idx) => {
       const stTimeObj = rawStopTimes[idx];
@@ -4224,6 +4248,7 @@ export function createTrackingSession(route, { startedAt = Date.now(), isFollowi
       // Hindari duplikasi stasiun transit berurutan yang sama persis
       if (!stops.length || stops[stops.length - 1].stationId !== st.id) {
         stops.push(entry);
+        if (idx === 0) boardStopIndex = stops.length - 1;
       } else {
         stops[stops.length - 1] = {
           ...stops[stops.length - 1],
@@ -4231,8 +4256,39 @@ export function createTrackingSession(route, { startedAt = Date.now(), isFollowi
           relMinutes: Math.round((Math.max(stops[stops.length - 1].relSec, relSec) - departureSec) / 60),
           isTransfer: true,
         };
+        if (idx === 0) boardStopIndex = stops.length - 1;
       }
     });
+
+    if (prevRideInfo && legStops.length >= 2 && boardStopIndex !== null) {
+      const boardStation = legStops[0];
+      const alightStation = prevRideInfo.alightStation || boardStation;
+      transfers.push({
+        transferIndex: transfers.length,
+        fromLegIndex: prevRideInfo.legIndex,
+        toLegIndex: legIndex,
+        alightStation,
+        boardStation,
+        transitStation: boardStation,
+        transitStationName: boardStation.name,
+        alightStopIndex: prevRideInfo.alightStopIndex,
+        stopIndex: boardStopIndex,
+        prevIncomingStop: prevRideInfo.prevIncomingStop || null,
+        nextLegFirstStop: legStops[1] || null,
+        nextLegEndStop: legStops[legStops.length - 1] || null,
+        nextLeg: leg,
+        nextLegLabel: formatTransitNextLegLabel(leg),
+      });
+    }
+
+    if (legStops.length >= 1) {
+      prevRideInfo = {
+        legIndex,
+        alightStation: legStops[legStops.length - 1],
+        prevIncomingStop: legStops.length >= 2 ? legStops[legStops.length - 2] : null,
+        alightStopIndex: stops.length - 1,
+      };
+    }
 
     const legEndSec = stopEntries.length ? stopEntries[stopEntries.length - 1].relSec : legStartSec + legMinSec;
     cursorSec = Math.max(cursorSec, legEndSec);
@@ -4266,7 +4322,9 @@ export function createTrackingSession(route, { startedAt = Date.now(), isFollowi
     .filter((l) => l.type === "ride")
     .map((l) => `${l.line?.id || ""}:${l.trainId || ""}`)
     .join(">");
-  const lockedTripId = `${route.from?.id || ""}|${route.to?.id || ""}|${departureSec}|${route.viaLabel || ""}|${trainSig}`;
+  const lockedTripId =
+    lockedTripIdOverride ||
+    `${route.from?.id || ""}|${route.to?.id || ""}|${departureSec}|${route.viaLabel || ""}|${trainSig}`;
 
   return {
     lockedTripId,
@@ -4276,13 +4334,271 @@ export function createTrackingSession(route, { startedAt = Date.now(), isFollowi
     arriveSec,
     legTimings,
     stops,
+    transfers,
+    confirmedTransfers: { ...confirmedTransfers },
+    isQuickOnboard: Boolean(isQuickOnboard),
     startedAt,
     isFollowingMap: Boolean(isFollowingMap),
     route,
   };
 }
 
-export function evaluateTrackingProgress(session, gpsFix = null, previousProgress = null, nowSec = null) {
+export function getTransitHandoffDepartures(
+  transfer,
+  {
+    stationById = {},
+    lineById = {},
+    now = nowWIB(),
+    limit = 3,
+    includeRecentMinutes = 5,
+  } = {}
+) {
+  if (!transfer || !transfer.boardStation || !transfer.nextLeg?.line) return [];
+  const boardStation = transfer.boardStation;
+  const targetLineId = transfer.nextLeg.line.id;
+  const nextFirstId = transfer.nextLegFirstStop?.id || null;
+  const nextEndId = transfer.nextLegEndStop?.id || null;
+  const nowSec = Number.isFinite(now?.sec) ? now.sec : nowWIB().sec;
+  const nowOpSec = nowSec < 4 * 3600 ? nowSec + 86400 : nowSec;
+
+  const board = getStationBoard(boardStation, lineById, now);
+  const groups = (board?.allItems || board?.items || []).filter((g) => g.lineId === targetLineId);
+
+  const rawCandidates = [];
+  const seen = new Set();
+  for (const g of groups) {
+    const rows = g.allRows?.length ? g.allRows : g.rows || [];
+    for (const r of rows) {
+      if (!r || !Number.isFinite(r.depSec)) continue;
+      const rowOpSec = r.depSec < 4 * 3600 ? r.depSec + 86400 : r.depSec;
+      if (rowOpSec < nowOpSec - includeRecentMinutes * 60 || rowOpSec > nowOpSec + 180 * 60) {
+        continue;
+      }
+      const key = `${r.depSec}|${r.tid || ""}|${g.viaKey || r.via || ""}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      rawCandidates.push({ row: r, group: g, rowOpSec });
+    }
+  }
+  rawCandidates.sort((a, b) => a.rowOpSec - b.rowOpSec);
+
+  const results = [];
+  for (const cand of rawCandidates) {
+    if (results.length >= limit) break;
+    const trip = getDepartureTripStops(boardStation, cand.row, cand.group, {
+      stationById,
+      lineById,
+    });
+    const tripStops = trip?.stops || [];
+    const matchesFirst = nextFirstId
+      ? tripStops.some((s, i) => i > 0 && s.station?.id === nextFirstId)
+      : true;
+    const matchesEnd = nextEndId
+      ? tripStops.some((s, i) => i > 0 && s.station?.id === nextEndId)
+      : false;
+    if (!matchesFirst && !matchesEnd) continue;
+
+    const legStops = transfer.nextLeg.stops || [];
+    const byId = new Map(tripStops.map((s) => [s.station?.id, s]));
+    const stopTimes = legStops.map((st, idx) => {
+      const matched = byId.get(st.id);
+      if (matched) {
+        return {
+          sec: matched.sec,
+          time: matched.time || safeClockOf(matched.sec),
+          exact: Boolean(matched.exact),
+        };
+      }
+      const fallbackDur = Math.max(60, Math.round((transfer.nextLeg.minutes || legStops.length * 2) * 60));
+      const estSec = Math.round(cand.row.depSec + (fallbackDur * idx) / Math.max(1, legStops.length - 1));
+      return { sec: estSec, time: safeClockOf(estSec), exact: false };
+    });
+    const arriveSec = stopTimes[stopTimes.length - 1]?.sec ?? cand.row.depSec + (transfer.nextLeg.minutes || 10) * 60;
+
+    results.push({
+      id: `${targetLineId}|${cand.row.depSec}|${cand.row.tid || ""}`,
+      departSec: cand.row.depSec,
+      departTime: cand.row.time || safeClockOf(cand.row.depSec),
+      arriveSec,
+      arriveTime: safeClockOf(arriveSec),
+      trainId: cand.row.tid || null,
+      dest: cand.row.dest || cand.group.dest || transfer.nextLeg.trainDest || transfer.nextLegEndStop?.name || "",
+      platform: cand.row.platform || cand.group.platform || transfer.nextLeg.platform || null,
+      deltaMinutes: Math.round((cand.rowOpSec - nowOpSec) / 60),
+      stopTimes,
+    });
+  }
+
+  if (results.length === 0) {
+    const leg = transfer.nextLeg;
+    const rawDep = Number.isFinite(leg.departSec)
+      ? leg.departSec
+      : parseClockToSec(leg.departTime);
+    if (Number.isFinite(rawDep)) {
+      const depSec = ((Math.round(rawDep) % 86400) + 86400) % 86400;
+      const rowOpSec = depSec < 4 * 3600 ? depSec + 86400 : depSec;
+      const arrSec = Number.isFinite(leg.arriveSec)
+        ? leg.arriveSec
+        : depSec + Math.max(60, Math.round((leg.minutes || 10) * 60));
+      results.push({
+        id: `${targetLineId}|${depSec}|${leg.trainId || "planned"}`,
+        departSec: depSec,
+        departTime: leg.departTime || safeClockOf(depSec),
+        arriveSec: arrSec,
+        arriveTime: leg.arriveTime || safeClockOf(arrSec),
+        trainId: leg.trainId || null,
+        dest: leg.trainDest || transfer.nextLegEndStop?.name || "",
+        platform: leg.platform || null,
+        deltaMinutes: Math.round((rowOpSec - nowOpSec) / 60),
+        stopTimes: Array.isArray(leg.stopTimes) ? leg.stopTimes : null,
+      });
+    }
+  }
+
+  return results;
+}
+
+export function pickNearestTransitDeparture(departures, actualDepartSec) {
+  if (!Array.isArray(departures) || departures.length === 0) return null;
+  if (!Number.isFinite(actualDepartSec)) return departures[0];
+  const actualOpSec = actualDepartSec < 4 * 3600 ? actualDepartSec + 86400 : actualDepartSec;
+  let best = departures[0];
+  let bestDiff = Infinity;
+  for (const dep of departures) {
+    if (!Number.isFinite(dep?.departSec)) continue;
+    const depOpSec = dep.departSec < 4 * 3600 ? dep.departSec + 86400 : dep.departSec;
+    const diff = Math.abs(depOpSec - actualOpSec);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      best = dep;
+    }
+  }
+  return best;
+}
+
+export function confirmTransitHandoff(
+  session,
+  transferIndex,
+  selectedDeparture = null,
+  { mode = "manual", confirmedAt = Date.now(), nowSec = null } = {}
+) {
+  if (!session || !Array.isArray(session.transfers)) return session;
+  const transfer = session.transfers[transferIndex];
+  if (!transfer) return session;
+
+  const origLegs = session.route?.legs || [];
+  const targetLeg = origLegs[transfer.toLegIndex];
+  if (!targetLeg) return session;
+
+  const oldDepSec = Number.isFinite(targetLeg.departSec)
+    ? targetLeg.departSec
+    : parseClockToSec(targetLeg.departTime) ?? session.departureSec;
+  const newDepSec = Number.isFinite(selectedDeparture?.departSec)
+    ? selectedDeparture.departSec
+    : Number.isFinite(nowSec)
+      ? nowSec
+      : oldDepSec;
+  const newDepTime = selectedDeparture?.departTime || safeClockOf(newDepSec);
+  const deltaSec = resolveRelativeTripSec(newDepSec, session.departureSec) -
+    resolveRelativeTripSec(oldDepSec, session.departureSec);
+
+  const shiftStopTimes = (stopTimes, shift) =>
+    Array.isArray(stopTimes)
+      ? stopTimes.map((st) => {
+          const baseSec = Number.isFinite(st?.sec) ? st.sec : parseClockToSec(st?.time);
+          if (!Number.isFinite(baseSec)) return st;
+          const shifted = ((Math.round(baseSec + shift) % 86400) + 86400) % 86400;
+          return { ...st, sec: shifted, time: safeClockOf(shifted) };
+        })
+      : stopTimes;
+
+  const updatedLegs = origLegs.map((leg, idx) => {
+    if (idx < transfer.toLegIndex) return leg;
+    if (idx === transfer.toLegIndex) {
+      const hasExactStopTimes =
+        Array.isArray(selectedDeparture?.stopTimes) &&
+        selectedDeparture.stopTimes.length === (leg.stops?.length || 0);
+      const nextStopTimes = hasExactStopTimes
+        ? selectedDeparture.stopTimes
+        : shiftStopTimes(leg.stopTimes, deltaSec);
+      const nextArrSec = Number.isFinite(selectedDeparture?.arriveSec)
+        ? selectedDeparture.arriveSec
+        : Number.isFinite(leg.arriveSec)
+          ? ((Math.round(leg.arriveSec + deltaSec) % 86400) + 86400) % 86400
+          : ((Math.round(newDepSec + Math.max(60, (leg.minutes || 10) * 60)) % 86400) + 86400) % 86400;
+      const nextArrTime = selectedDeparture?.arriveTime || safeClockOf(nextArrSec);
+      const durMin = Math.max(
+        1,
+        Math.round((resolveRelativeTripSec(nextArrSec, newDepSec) - newDepSec) / 60)
+      );
+      return {
+        ...leg,
+        departSec: newDepSec,
+        departTime: newDepTime,
+        arriveSec: nextArrSec,
+        arriveTime: nextArrTime,
+        minutes: durMin,
+        trainId: selectedDeparture?.trainId ?? leg.trainId ?? null,
+        platform: selectedDeparture?.platform ?? leg.platform ?? null,
+        stopTimes: nextStopTimes,
+      };
+    }
+    if (!deltaSec) return leg;
+    const legDep = Number.isFinite(leg.departSec)
+      ? ((Math.round(leg.departSec + deltaSec) % 86400) + 86400) % 86400
+      : leg.departSec;
+    const legArr = Number.isFinite(leg.arriveSec)
+      ? ((Math.round(leg.arriveSec + deltaSec) % 86400) + 86400) % 86400
+      : leg.arriveSec;
+    return {
+      ...leg,
+      departSec: legDep,
+      departTime: Number.isFinite(legDep) ? safeClockOf(legDep) : leg.departTime,
+      arriveSec: legArr,
+      arriveTime: Number.isFinite(legArr) ? safeClockOf(legArr) : leg.arriveTime,
+      stopTimes: shiftStopTimes(leg.stopTimes, deltaSec),
+    };
+  });
+
+  const lastLeg = updatedLegs[updatedLegs.length - 1];
+  const updatedArriveSec = Number.isFinite(lastLeg?.arriveSec) ? lastLeg.arriveSec : session.arriveSec;
+  const updatedRoute = {
+    ...session.route,
+    legs: updatedLegs,
+    arriveSec: updatedArriveSec,
+    arriveTime: lastLeg?.arriveTime || safeClockOf(updatedArriveSec),
+  };
+
+  const statusText = `Berangkat dari ${transfer.transitStationName} ke ${transfer.nextLegLabel}.`;
+  return createTrackingSession(updatedRoute, {
+    startedAt: session.startedAt,
+    isFollowingMap: session.isFollowingMap,
+    isQuickOnboard: session.isQuickOnboard,
+    lockedTripIdOverride: session.lockedTripId,
+    confirmedTransfers: {
+      ...(session.confirmedTransfers || {}),
+      [transferIndex]: {
+        transferIndex,
+        mode,
+        departSec: newDepSec,
+        departTime: newDepTime,
+        trainId: selectedDeparture?.trainId ?? targetLeg.trainId ?? null,
+        transitStationName: transfer.transitStationName,
+        nextLegLabel: transfer.nextLegLabel,
+        confirmedAt,
+        statusText,
+      },
+    },
+  });
+}
+
+export function evaluateTrackingProgress(
+  session,
+  gpsFix = null,
+  previousProgress = null,
+  nowSec = null,
+  options = {}
+) {
   if (!session || !Array.isArray(session.stops) || session.stops.length === 0) return null;
 
   const stops = session.stops;
@@ -4309,6 +4625,11 @@ export function evaluateTrackingProgress(session, gpsFix = null, previousProgres
   const hasDistinctDestination = Boolean(
     originStation && destStation && originStation.id !== destStation.id && stops.length >= 2
   );
+
+  const pendingTransfer =
+    (session.transfers || []).find((t) => !session.confirmedTransfers?.[t.transferIndex]) || null;
+  let transitHandoff = null;
+  let quickHubTransit = null;
 
   if (!isLowSignal) {
     coords = { lat: gpsFix.lat, lng: gpsFix.lng };
@@ -4341,6 +4662,127 @@ export function evaluateTrackingProgress(session, gpsFix = null, previousProgres
         : bestIdx;
     }
 
+    // Evaluasi Smart Transit Handoff untuk sesi multi-leg dengan transit belum terkonfirmasi
+    if (pendingTransfer) {
+      const boardSt = pendingTransfer.boardStation;
+      const alightSt = pendingTransfer.alightStation || boardSt;
+      const distToBoard =
+        boardSt && Number.isFinite(boardSt.lat) && Number.isFinite(boardSt.lng)
+          ? haversineMeters(coords, boardSt)
+          : Infinity;
+      const distToAlight =
+        alightSt && Number.isFinite(alightSt.lat) && Number.isFinite(alightSt.lng)
+          ? haversineMeters(coords, alightSt)
+          : Infinity;
+      const distToTransit = Math.min(distToBoard, distToAlight);
+
+      const nextFirst = pendingTransfer.nextLegFirstStop;
+      const prevIncoming = pendingTransfer.prevIncomingStop;
+      let isMovingTowardNextLeg = false;
+      if (
+        nextFirst &&
+        Number.isFinite(nextFirst.lat) &&
+        Number.isFinite(nextFirst.lng) &&
+        Number.isFinite(distToBoard) &&
+        distToBoard > GPS_TRANSIT_RADIUS_METERS
+      ) {
+        const segLen = haversineMeters(boardSt, nextFirst);
+        const distToNextFirst = haversineMeters(coords, nextFirst);
+        const cosLat = Math.cos((boardSt.lat * Math.PI) / 180);
+        const dx = (coords.lng - boardSt.lng) * cosLat;
+        const dy = coords.lat - boardSt.lat;
+        const nx = (nextFirst.lng - boardSt.lng) * cosLat;
+        const ny = nextFirst.lat - boardSt.lat;
+        const dMag = Math.hypot(dx, dy);
+        const nMag = Math.hypot(nx, ny);
+        const cosAngleNext = dMag > 0 && nMag > 0 ? (dx * nx + dy * ny) / (dMag * nMag) : -1;
+
+        let moreAlignedWithNextThanIncoming = true;
+        if (
+          prevIncoming &&
+          Number.isFinite(prevIncoming.lat) &&
+          Number.isFinite(prevIncoming.lng)
+        ) {
+          const px = (prevIncoming.lng - boardSt.lng) * cosLat;
+          const py = prevIncoming.lat - boardSt.lat;
+          const pMag = Math.hypot(px, py);
+          const cosAnglePrev = dMag > 0 && pMag > 0 ? (dx * px + dy * py) / (dMag * pMag) : -1;
+          moreAlignedWithNextThanIncoming = cosAngleNext > cosAnglePrev + 0.15;
+        }
+
+        isMovingTowardNextLeg =
+          segLen > 0 &&
+          distToNextFirst < segLen &&
+          cosAngleNext >= 0.75 &&
+          moreAlignedWithNextThanIncoming;
+      }
+
+      const jumpedOntoNextLeg =
+        bestIdx > pendingTransfer.stopIndex &&
+        distToBoard > GPS_TRANSIT_RADIUS_METERS &&
+        bestDist <= GPS_CORRIDOR_MAX_METERS;
+
+      if (distToTransit <= GPS_TRANSIT_RADIUS_METERS) {
+        // Tahan status pada fase tunggu transit selama masih di area stasiun/peron (<= 350m)
+        passedStopIndex = Math.min(
+          pendingTransfer.stopIndex,
+          Math.max(passedStopIndex, pendingTransfer.stopIndex)
+        );
+        transitHandoff = {
+          transferIndex: pendingTransfer.transferIndex,
+          phase: "at_station",
+          transitStation: pendingTransfer.transitStation,
+          transitStationName: pendingTransfer.transitStationName,
+          nextLegLabel: pendingTransfer.nextLegLabel,
+          distanceMeters: Math.round(distToTransit),
+          promptText: `Di ${pendingTransfer.transitStationName} — lanjut ke ${pendingTransfer.nextLegLabel}?`,
+          statusText: null,
+          shouldAutoConfirm: false,
+          actualDepartSec: null,
+        };
+      } else if (isMovingTowardNextLeg || jumpedOntoNextLeg) {
+        // GPS valid sudah menjauhi stasiun transit (> 350m) menuju stasiun pertama leg lanjutan -> auto-confirm
+        if (bestIdx > pendingTransfer.stopIndex) {
+          passedStopIndex = Math.max(passedStopIndex, bestIdx);
+        } else {
+          passedStopIndex = Math.max(passedStopIndex, pendingTransfer.stopIndex);
+        }
+        const statusText = `Berangkat dari ${pendingTransfer.transitStationName} ke ${pendingTransfer.nextLegLabel}.`;
+        transitHandoff = {
+          transferIndex: pendingTransfer.transferIndex,
+          phase: "auto_confirmed",
+          transitStation: pendingTransfer.transitStation,
+          transitStationName: pendingTransfer.transitStationName,
+          nextLegLabel: pendingTransfer.nextLegLabel,
+          distanceMeters: Math.round(distToBoard),
+          promptText: null,
+          statusText,
+          shouldAutoConfirm: true,
+          actualDepartSec: effectiveNowSec,
+        };
+      } else {
+        // Belum melewati stasiun transit: cegah lonjakan indeks melewati stasiun transit
+        passedStopIndex = Math.min(passedStopIndex, pendingTransfer.stopIndex);
+        const upcomingStopId = stops[passedStopIndex + 1]?.stationId;
+        const nextStopIsTransit =
+          upcomingStopId === alightSt?.id || upcomingStopId === boardSt?.id;
+        if (distToTransit <= GPS_TRANSIT_APPROACH_METERS || nextStopIsTransit) {
+          transitHandoff = {
+            transferIndex: pendingTransfer.transferIndex,
+            phase: "approaching",
+            transitStation: pendingTransfer.transitStation,
+            transitStationName: pendingTransfer.transitStationName,
+            nextLegLabel: pendingTransfer.nextLegLabel,
+            distanceMeters: Math.round(distToTransit),
+            promptText: `Menuju ${pendingTransfer.transitStationName} — siap transit ke ${pendingTransfer.nextLegLabel}?`,
+            statusText: null,
+            shouldAutoConfirm: false,
+            actualDepartSec: null,
+          };
+        }
+      }
+    }
+
     const movedTowardDest = passedStopIndex > 0 || distToDest < distToOrigin;
     if (hasDistinctDestination && movedTowardDest && distToDest <= GPS_ARRIVAL_RADIUS_METERS) {
       passedStopIndex = lastIdx;
@@ -4349,6 +4791,71 @@ export function evaluateTrackingProgress(session, gpsFix = null, previousProgres
     } else {
       isArrived = false;
       shouldAutoStop = false;
+    }
+
+    // Opsi transit cepat untuk sesi single-leg "Udah di kereta" di radius <= 300m dari stasiun hub
+    if (!isArrived && session.isQuickOnboard && (session.transfers?.length || 0) === 0) {
+      const currentLineId = session.route?.legs?.find((l) => l.type === "ride")?.line?.id || null;
+      const pool = Array.isArray(options.allStations) && options.allStations.length > 0
+        ? options.allStations
+        : stops.map((s) => s.station).filter(Boolean);
+      let bestHub = null;
+      let bestHubDist = Infinity;
+      for (const st of pool) {
+        if (!st || !isStationOperational(st)) continue;
+        if (!Number.isFinite(st.lat) || !Number.isFinite(st.lng)) continue;
+        const hasOtherCorridor = (st.lines || []).some((id) => id !== currentLineId);
+        if (!hasOtherCorridor) continue;
+        const d = haversineMeters(coords, st);
+        if (d <= GPS_HUB_TRANSIT_RADIUS_METERS && d < bestHubDist) {
+          bestHubDist = d;
+          bestHub = st;
+        }
+      }
+      if (bestHub) {
+        quickHubTransit = {
+          station: bestHub,
+          stationId: bestHub.id,
+          stationName: bestHub.name,
+          distanceMeters: Math.round(bestHubDist),
+          promptText: `Transit di ${bestHub.name}? Pilih arah lanjutan.`,
+        };
+      }
+    }
+  } else {
+    // Sinyal rendah: pertahankan status transit terakhir tanpa memicu auto-confirm palsu
+    if (previousProgress?.transitHandoff) {
+      transitHandoff = {
+        ...previousProgress.transitHandoff,
+        shouldAutoConfirm: false,
+      };
+    }
+    if (previousProgress?.quickHubTransit) {
+      quickHubTransit = previousProgress.quickHubTransit;
+    }
+  }
+
+  // Jika semua transfer yang sedang dilewati sudah dikonfirmasi, tampilkan status keberangkatan leg lanjutan
+  if (!transitHandoff && !isArrived && session.confirmedTransfers) {
+    const confirmedList = Object.values(session.confirmedTransfers).sort(
+      (a, b) => (b.confirmedAt || 0) - (a.confirmedAt || 0)
+    );
+    const latest = confirmedList[0];
+    if (latest) {
+      transitHandoff = {
+        transferIndex: latest.transferIndex,
+        phase: "confirmed",
+        transitStation: session.transfers?.[latest.transferIndex]?.transitStation || null,
+        transitStationName: latest.transitStationName,
+        nextLegLabel: latest.nextLegLabel,
+        distanceMeters: null,
+        promptText: null,
+        statusText: latest.statusText,
+        departTime: latest.departTime,
+        mode: latest.mode,
+        shouldAutoConfirm: false,
+        actualDepartSec: null,
+      };
     }
   }
 
@@ -4388,6 +4895,8 @@ export function evaluateTrackingProgress(session, gpsFix = null, previousProgres
     isArrived,
     shouldAutoStop,
     arrivedStationName: isArrived ? destStation?.name || null : null,
+    transitHandoff,
+    quickHubTransit,
     etaSec,
     etaTime: safeClockOf(etaSec),
     remainingMinutes,

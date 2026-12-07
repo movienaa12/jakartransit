@@ -5,6 +5,7 @@ import {
   applyScheduleDepartureClick,
   buildQuickOnboardRoute,
   buildSearchIndex,
+  confirmTransitHandoff,
   createTrackingSession,
   estimateRouteFare,
   evaluateTrackingProgress,
@@ -28,13 +29,17 @@ import {
   getStationFareGroups,
   getStationLineCode,
   getTrackingTripId,
+  getTransitHandoffDepartures,
+  GPS_HUB_TRANSIT_RADIUS_METERS,
   GPS_LOW_ACCURACY_METERS,
+  GPS_TRANSIT_RADIUS_METERS,
   haversineMeters,
   isSchedulePeriod,
   isStationOperational,
   matchesSchedulePeriod,
   MODE_META,
   MODE_ORDER,
+  pickNearestTransitDeparture,
   resolveRelativeTripSec,
   resolveScheduleFilterSec,
   resolveTrackableRoute,
@@ -2166,6 +2171,264 @@ test("Quick Onboard detects multi-station TOD cluster at Sudirman / Dukuh Atas i
       });
       assert.ok(opts.length >= 1, `expected active direction options for ${item.station.name} (${item.modeLabel})`);
     }
+  } finally {
+    globalThis.window = prevWindow;
+  }
+});
+
+test("Smart Transit Handoff triggers firm prompts when approaching and at transit station (<= 350m) with upcoming departures", () => {
+  const loadWin = (rel, marker) => {
+    const txt = fs.readFileSync(new URL(rel, import.meta.url), "utf8");
+    const i = txt.lastIndexOf(marker);
+    const b = txt.indexOf("{", i);
+    return JSON.parse(txt.slice(b, txt.lastIndexOf("}") + 1));
+  };
+
+  const stById = Object.fromEntries(data.stations.map((s) => [s.id, s]));
+  const sudirman = data.stations.find((s) => s.mode === "krl" && s.name === "Sudirman");
+  const tanahAbang = byName("Tanah Abang");
+  const serpong = byName("Serpong");
+  assert.ok(sudirman && tanahAbang && serpong);
+
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    TRANSIT_DATA: data,
+    TRANSIT_GAPEKA: loadWin("../../js/gapeka.js", "window.TRANSIT_GAPEKA"),
+    TRANSIT_RELASI: loadWin("../../js/relasi.js", "window.TRANSIT_RELASI"),
+    TRANSIT_TIMETABLES: loadWin("../../js/timetables.js", "window.TRANSIT_TIMETABLES"),
+    TRANSIT_PLATFORMS: loadWin("../../js/platforms.js", "window.TRANSIT_PLATFORMS"),
+  };
+  try {
+    const now1700 = { sec: 17 * 3600, dow: 2, d: 7, m: 12, y: 2026 };
+    const opts = findRouteOptions(data, sudirman.id, serpong.id, now1700);
+    assert.ok(opts.length >= 1, "expected Sudirman -> Serpong route via Tanah Abang");
+    const route = opts[0];
+    const session = createTrackingSession(route, { startedAt: 1700000000000 });
+    assert.equal(session.transfers.length, 1);
+    const transfer = session.transfers[0];
+    assert.equal(transfer.transitStationName, "Tanah Abang");
+
+    // 1. Mendekati Tanah Abang (~700m di arah BNI City -> Tanah Abang)
+    const bniCity = byName("BNI City");
+    const approachLat = tanahAbang.lat + (bniCity.lat - tanahAbang.lat) * 0.45;
+    const approachLng = tanahAbang.lng + (bniCity.lng - tanahAbang.lng) * 0.45;
+    const approachDist = haversineMeters({ lat: approachLat, lng: approachLng }, tanahAbang);
+    assert.ok(approachDist > GPS_TRANSIT_RADIUS_METERS && approachDist <= 1500);
+
+    const pApproach = evaluateTrackingProgress(
+      session,
+      { lat: approachLat, lng: approachLng, accuracy: 20, timestamp: 1700000100000 },
+      null,
+      17 * 3600 + 8 * 60
+    );
+    assert.ok(pApproach.transitHandoff);
+    assert.equal(pApproach.transitHandoff.phase, "approaching");
+    assert.equal(pApproach.transitHandoff.shouldAutoConfirm, false);
+    assert.equal(
+      pApproach.transitHandoff.promptText,
+      `Menuju Tanah Abang — siap transit ke ${transfer.nextLegLabel}?`
+    );
+    assert.doesNotMatch(pApproach.transitHandoff.promptText, /sebentar lagi|sudah/i);
+
+    // 2. Berada di Stasiun Tanah Abang (radius <= 350m, mis. ~120m)
+    const atStationLat = tanahAbang.lat + 0.0009;
+    const atStationLng = tanahAbang.lng;
+    assert.ok(haversineMeters({ lat: atStationLat, lng: atStationLng }, tanahAbang) <= GPS_TRANSIT_RADIUS_METERS);
+
+    const pAtStation = evaluateTrackingProgress(
+      session,
+      { lat: atStationLat, lng: atStationLng, accuracy: 18, timestamp: 1700000200000 },
+      pApproach,
+      17 * 3600 + 10 * 60
+    );
+    assert.ok(pAtStation.transitHandoff);
+    assert.equal(pAtStation.transitHandoff.phase, "at_station");
+    assert.equal(pAtStation.transitHandoff.shouldAutoConfirm, false);
+    assert.equal(
+      pAtStation.transitHandoff.promptText,
+      `Di Tanah Abang — lanjut ke ${transfer.nextLegLabel}?`
+    );
+    assert.doesNotMatch(pAtStation.transitHandoff.promptText, /sebentar lagi|sudah/i);
+
+    // 3. Jadwal keberangkatan terdekat leg lanjutan (2-3 jadwal) + 1x tap konfirmasi manual
+    const nextDeps = getTransitHandoffDepartures(transfer, {
+      stationById: stById,
+      lineById,
+      now: { sec: 17 * 3600 + 10 * 60, dow: 2, d: 7, m: 12, y: 2026 },
+      limit: 3,
+    });
+    assert.ok(nextDeps.length >= 2 && nextDeps.length <= 3, `expected 2-3 upcoming departures, got ${nextDeps.length}`);
+
+    const picked = nextDeps[0];
+    const manualSession = confirmTransitHandoff(session, transfer.transferIndex, picked, {
+      mode: "manual",
+      confirmedAt: 1700000210000,
+    });
+    assert.equal(manualSession.confirmedTransfers[0].mode, "manual");
+    assert.equal(manualSession.confirmedTransfers[0].departTime, picked.departTime);
+    assert.equal(
+      manualSession.confirmedTransfers[0].statusText,
+      `Berangkat dari Tanah Abang ke ${transfer.nextLegLabel}.`
+    );
+  } finally {
+    globalThis.window = prevWindow;
+  }
+});
+
+test("Smart Transit Handoff holds on platform jitter/low GPS, auto-confirms when departing toward next leg's first stop, and detects hub transit for Quick Onboard", () => {
+  const loadWin = (rel, marker) => {
+    const txt = fs.readFileSync(new URL(rel, import.meta.url), "utf8");
+    const i = txt.lastIndexOf(marker);
+    const b = txt.indexOf("{", i);
+    return JSON.parse(txt.slice(b, txt.lastIndexOf("}") + 1));
+  };
+
+  const stById = Object.fromEntries(data.stations.map((s) => [s.id, s]));
+  const sudirman = data.stations.find((s) => s.mode === "krl" && s.name === "Sudirman");
+  const tanahAbang = byName("Tanah Abang");
+  const palmerah = byName("Palmerah");
+  const serpong = byName("Serpong");
+  assert.ok(sudirman && tanahAbang && palmerah && serpong);
+
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    TRANSIT_DATA: data,
+    TRANSIT_GAPEKA: loadWin("../../js/gapeka.js", "window.TRANSIT_GAPEKA"),
+    TRANSIT_RELASI: loadWin("../../js/relasi.js", "window.TRANSIT_RELASI"),
+    TRANSIT_TIMETABLES: loadWin("../../js/timetables.js", "window.TRANSIT_TIMETABLES"),
+    TRANSIT_PLATFORMS: loadWin("../../js/platforms.js", "window.TRANSIT_PLATFORMS"),
+  };
+  try {
+    const now1700 = { sec: 17 * 3600, dow: 2, d: 7, m: 12, y: 2026 };
+    const route = findRouteOptions(data, sudirman.id, serpong.id, now1700)[0];
+    const session = createTrackingSession(route, { startedAt: 1700000000000 });
+    const transfer = session.transfers[0];
+    assert.equal(transfer.nextLegFirstStop.id, palmerah.id);
+
+    // 1. Tiba di peron Tanah Abang (<= 350m) lalu jitter berpindah peron (tetap <= 350m ke arah Palmerah) -> TIDAK memicu keberangkatan palsu
+    const pAt = evaluateTrackingProgress(
+      session,
+      { lat: tanahAbang.lat, lng: tanahAbang.lng, accuracy: 15, timestamp: 1700000200000 },
+      null,
+      17 * 3600 + 10 * 60
+    );
+    assert.equal(pAt.transitHandoff.phase, "at_station");
+    assert.equal(pAt.transitHandoff.shouldAutoConfirm, false);
+
+    // Jitter ~220m ke arah Palmerah (masih <= 350m di area stasiun/peron)
+    const segLen = haversineMeters(tanahAbang, palmerah);
+    const fracInside = 220 / segLen;
+    const jitterInside = {
+      lat: tanahAbang.lat + (palmerah.lat - tanahAbang.lat) * fracInside,
+      lng: tanahAbang.lng + (palmerah.lng - tanahAbang.lng) * fracInside,
+      accuracy: 25,
+      timestamp: 1700000260000,
+    };
+    assert.ok(haversineMeters(jitterInside, tanahAbang) <= GPS_TRANSIT_RADIUS_METERS);
+    const pJitter = evaluateTrackingProgress(session, jitterInside, pAt, 17 * 3600 + 11 * 60);
+    assert.equal(pJitter.transitHandoff.phase, "at_station");
+    assert.equal(pJitter.transitHandoff.shouldAutoConfirm, false);
+    assert.equal(pJitter.passedStopIndex, transfer.stopIndex);
+
+    // 2. Sinyal GPS rendah (> 150m) walau koordinat di luar 350m arah Palmerah -> TIDAK auto-confirm
+    const fracDepart = 800 / segLen;
+    const towardPalmerah = {
+      lat: tanahAbang.lat + (palmerah.lat - tanahAbang.lat) * fracDepart,
+      lng: tanahAbang.lng + (palmerah.lng - tanahAbang.lng) * fracDepart,
+    };
+    assert.ok(haversineMeters(towardPalmerah, tanahAbang) > GPS_TRANSIT_RADIUS_METERS);
+
+    const pLowSig = evaluateTrackingProgress(
+      session,
+      { ...towardPalmerah, accuracy: GPS_LOW_ACCURACY_METERS + 120, timestamp: 1700000300000 },
+      pJitter,
+      17 * 3600 + 12 * 60
+    );
+    assert.equal(pLowSig.signalStatus, "low");
+    assert.equal(pLowSig.transitHandoff.phase, "at_station");
+    assert.equal(pLowSig.transitHandoff.shouldAutoConfirm, false);
+
+    // 3. GPS valid bergerak menjauhi Tanah Abang (> 350m) menuju Palmerah -> auto-confirm leg lanjutan
+    const departNowSec = 17 * 3600 + 15 * 60;
+    const pDepart = evaluateTrackingProgress(
+      session,
+      { ...towardPalmerah, accuracy: 18, timestamp: 1700000400000 },
+      pLowSig,
+      departNowSec
+    );
+    assert.equal(pDepart.signalStatus, "good");
+    assert.equal(pDepart.transitHandoff.phase, "auto_confirmed");
+    assert.equal(pDepart.transitHandoff.shouldAutoConfirm, true);
+    assert.equal(
+      pDepart.transitHandoff.statusText,
+      `Berangkat dari Tanah Abang ke ${transfer.nextLegLabel}.`
+    );
+
+    // Kunci jadwal keberangkatan terdekat dari waktu keberangkatan aktual & lanjutkan tracking
+    const candDeps = getTransitHandoffDepartures(transfer, {
+      stationById: stById,
+      lineById,
+      now: { sec: departNowSec, dow: 2, d: 7, m: 12, y: 2026 },
+      limit: 5,
+      includeRecentMinutes: 10,
+    });
+    const nearestDep = pickNearestTransitDeparture(candDeps, pDepart.transitHandoff.actualDepartSec);
+    assert.ok(nearestDep && nearestDep.departTime);
+
+    const confirmedSession = confirmTransitHandoff(session, transfer.transferIndex, nearestDep, {
+      mode: "auto",
+      nowSec: pDepart.transitHandoff.actualDepartSec,
+    });
+    assert.equal(confirmedSession.confirmedTransfers[0].mode, "auto");
+    assert.equal(confirmedSession.confirmedTransfers[0].departTime, nearestDep.departTime);
+
+    // Tracking berlanjut ke Palmerah lalu menuju tujuan akhir Serpong
+    const pPalmerah = evaluateTrackingProgress(
+      confirmedSession,
+      { lat: palmerah.lat, lng: palmerah.lng, accuracy: 20, timestamp: 1700000700000 },
+      pDepart,
+      departNowSec + 5 * 60
+    );
+    assert.equal(pPalmerah.currentStop.station.id, palmerah.id);
+    assert.equal(pPalmerah.transitHandoff.phase, "confirmed");
+    assert.equal(
+      pPalmerah.transitHandoff.statusText,
+      `Berangkat dari Tanah Abang ke ${transfer.nextLegLabel}.`
+    );
+
+    // 4. Opsi transit cepat untuk sesi single-leg "Udah di kereta" di radius <= 300m dari hub (Tanah Abang)
+    const quickOpts = getQuickOnboardOptions(sudirman, {
+      stationById: stById,
+      lineById,
+      now: { sec: 17 * 3600, dow: 2, d: 7, m: 12, y: 2026 },
+    });
+    const viaThbOpt = quickOpts.find((o) =>
+      o.stops.some((s) => s.station?.id === tanahAbang.id)
+    );
+    assert.ok(viaThbOpt, "expected Sudirman quick onboard option passing Tanah Abang");
+    const singleLegRoute = buildQuickOnboardRoute(viaThbOpt);
+    const singleSession = createTrackingSession(singleLegRoute, {
+      startedAt: 1700000000000,
+      isQuickOnboard: true,
+    });
+
+    // Di radius <= 300m dari Tanah Abang (~150m) -> muncul prompt transit cepat hub
+    const nearThb = { lat: tanahAbang.lat + 0.0012, lng: tanahAbang.lng, accuracy: 20, timestamp: 1700000500000 };
+    assert.ok(haversineMeters(nearThb, tanahAbang) <= GPS_HUB_TRANSIT_RADIUS_METERS);
+    const pHub = evaluateTrackingProgress(singleSession, nearThb, null, 17 * 3600 + 8 * 60, {
+      allStations: data.stations,
+    });
+    assert.ok(pHub.quickHubTransit);
+    assert.equal(pHub.quickHubTransit.stationId, tanahAbang.id);
+    assert.equal(pHub.quickHubTransit.promptText, "Transit di Tanah Abang? Pilih arah lanjutan.");
+
+    // Di luar radius 300m (~600m) -> tidak muncul prompt hub
+    const farFromHub = { lat: tanahAbang.lat + 0.0055, lng: tanahAbang.lng, accuracy: 20, timestamp: 1700000550000 };
+    assert.ok(haversineMeters(farFromHub, tanahAbang) > GPS_HUB_TRANSIT_RADIUS_METERS);
+    const pFar = evaluateTrackingProgress(singleSession, farFromHub, pHub, 17 * 3600 + 9 * 60, {
+      allStations: data.stations,
+    });
+    assert.equal(pFar.quickHubTransit, null);
   } finally {
     globalThis.window = prevWindow;
   }
