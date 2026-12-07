@@ -801,12 +801,23 @@ export function createTransitMap(container, data, callbacks = {}) {
     }
   }
 
-  function showUserLocation(lat, lng, accuracy, { follow = true, lowAccuracy = false } = {}) {
+  function showUserLocation(
+    lat,
+    lng,
+    accuracy,
+    { follow = true, lowAccuracy = false, snapped = false } = {}
+  ) {
     const stroke = cssToken(lowAccuracy ? "--muted-foreground" : "--primary");
     const accRadius = Number.isFinite(accuracy) ? Math.max(10, accuracy) : 50;
-    const popupHtml = `<div class="ptj-popup"><div class="ptj-popup-name">Lokasi Anda</div><div class="ptj-popup-sub">${
-      lowAccuracy ? "Sinyal GPS rendah · " : ""
-    }Akurasi ±${Math.round(accRadius)} m</div></div>`;
+    const statusPrefix = lowAccuracy
+      ? "Sinyal GPS rendah · "
+      : snapped
+        ? "Di jalur aktif · "
+        : "";
+    const popupHtml = `<div class="ptj-popup"><div class="ptj-popup-name">Lokasi Anda</div><div class="ptj-popup-sub">${statusPrefix}Akurasi ±${Math.round(
+      accRadius
+    )} m</div></div>`;
+    const circleFillOpacity = snapped ? 0.06 : 0.1;
 
     if (locateMarker && locateAccuracy) {
       locateMarker.setLatLng([lat, lng]);
@@ -817,6 +828,7 @@ export function createTransitMap(container, data, callbacks = {}) {
       locateAccuracy.setStyle({
         color: stroke,
         fillColor: stroke,
+        fillOpacity: circleFillOpacity,
         dashArray: lowAccuracy ? "4 6" : null,
       });
     } else {
@@ -833,7 +845,7 @@ export function createTransitMap(container, data, callbacks = {}) {
         radius: accRadius,
         weight: 1,
         color: stroke,
-        fillOpacity: 0.1,
+        fillOpacity: circleFillOpacity,
         fillColor: stroke,
         dashArray: lowAccuracy ? "4 6" : null,
       }).addTo(map);

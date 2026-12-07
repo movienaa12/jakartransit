@@ -10,6 +10,7 @@ import {
   estimateRouteFare,
   evaluateTrackingProgress,
   extractLegPath,
+  extractRoutePolylines,
   FARE_INFO,
   filterTransitData,
   findNearestStation,
@@ -32,6 +33,7 @@ import {
   getTransitHandoffDepartures,
   GPS_HUB_TRANSIT_RADIUS_METERS,
   GPS_LOW_ACCURACY_METERS,
+  GPS_SNAP_TOLERANCE_METERS,
   GPS_TRANSIT_RADIUS_METERS,
   haversineMeters,
   isSchedulePeriod,
@@ -44,6 +46,7 @@ import {
   resolveScheduleFilterSec,
   resolveTrackableRoute,
   runSearch,
+  snapPointToPolylines,
 } from "./transit.js";
 
 const rawData = JSON.parse(
@@ -2432,4 +2435,56 @@ test("Smart Transit Handoff holds on platform jitter/low GPS, auto-confirms when
   } finally {
     globalThis.window = prevWindow;
   }
+});
+
+test("snapPointToPolylines snaps GPS ~100m off track onto active polyline and falls back to raw coords beyond 250m", () => {
+  // 1. Segmen lurus utara-selatan pada lintang Jakarta (-6.2000 -> -6.1900, lng 106.8200)
+  const straightLine = [
+    [-6.2, 106.82],
+    [-6.19, 106.82],
+  ];
+
+  // Melenceng ~100m ke timur di tengah segmen (-6.1950, 106.8209) -> menempel tepat di garis (lng = 106.8200)
+  const off100m = { lat: -6.195, lng: 106.8209 };
+  const rawDist100 = haversineMeters(off100m, { lat: -6.195, lng: 106.82 });
+  assert.ok(rawDist100 >= 90 && rawDist100 <= 115, `expected ~100m offset, got ${rawDist100}m`);
+
+  const snapped = snapPointToPolylines(off100m, straightLine);
+  assert.equal(snapped.snapped, true);
+  assert.ok(Math.abs(snapped.lat - -6.195) < 1e-6);
+  assert.ok(Math.abs(snapped.lng - 106.82) < 1e-6);
+  assert.ok(snapped.distanceMeters >= 90 && snapped.distanceMeters <= 115);
+
+  // Melenceng ~400m ke timur (> 250m toleransi) -> kembalikan koordinat GPS mentah apa adanya
+  const off400m = { lat: -6.195, lng: 106.8236 };
+  const rawDist400 = haversineMeters(off400m, { lat: -6.195, lng: 106.82 });
+  assert.ok(rawDist400 > GPS_SNAP_TOLERANCE_METERS, `expected > 250m offset, got ${rawDist400}m`);
+
+  const unsnapped = snapPointToPolylines(off400m, straightLine);
+  assert.equal(unsnapped.snapped, false);
+  assert.equal(unsnapped.lat, off400m.lat);
+  assert.equal(unsnapped.lng, off400m.lng);
+  assert.ok(unsnapped.distanceMeters > GPS_SNAP_TOLERANCE_METERS);
+
+  // 2. Uji pada geometri rel nyata dari sesi live tracking (MRT Lebak Bulus -> Bundaran HI)
+  const route = findRoute(data, byName("Lebak Bulus").id, byName("Bundaran HI").id);
+  const session = createTrackingSession(route, { startedAt: 1700000000000 });
+  assert.ok(Array.isArray(session.polylines) && session.polylines.length === 1);
+  assert.equal(extractRoutePolylines(route).length, 1);
+
+  const midTrackPt = session.polylines[0][Math.floor(session.polylines[0].length / 2)];
+  const nearTrackFix = { lat: midTrackPt[0], lng: midTrackPt[1] + 0.0009 }; // ~100m timur rel
+  const railSnap = snapPointToPolylines(nearTrackFix, session.polylines);
+  assert.equal(railSnap.snapped, true);
+  assert.ok(railSnap.distanceMeters <= GPS_SNAP_TOLERANCE_METERS);
+  // Titik proyeksi harus menempel pada polyline (jarak titik hasil snap ke polyline < 1m)
+  const recheck = snapPointToPolylines({ lat: railSnap.lat, lng: railSnap.lng }, session.polylines);
+  assert.equal(recheck.snapped, true);
+  assert.ok(recheck.distanceMeters <= 1);
+
+  const farTrackFix = { lat: midTrackPt[0], lng: midTrackPt[1] + 0.0045 }; // ~500m timur rel
+  const railFallback = snapPointToPolylines(farTrackFix, session.polylines);
+  assert.equal(railFallback.snapped, false);
+  assert.equal(railFallback.lat, farTrackFix.lat);
+  assert.equal(railFallback.lng, farTrackFix.lng);
 });

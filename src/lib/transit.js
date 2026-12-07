@@ -4077,6 +4077,118 @@ export const GPS_CORRIDOR_MAX_METERS = 3000;
 export const GPS_TRANSIT_RADIUS_METERS = 350;
 export const GPS_TRANSIT_APPROACH_METERS = 1500;
 export const GPS_HUB_TRANSIT_RADIUS_METERS = 300;
+export const GPS_SNAP_TOLERANCE_METERS = 250;
+
+export function extractRoutePolylines(route) {
+  if (!route || !Array.isArray(route.legs)) return [];
+  const polylines = [];
+  for (const leg of route.legs) {
+    if (leg.type === "ride" && leg.line && Array.isArray(leg.stops) && leg.stops.length >= 2) {
+      const pts = extractLegPath(leg.line, leg.stops);
+      if (pts.length >= 2) polylines.push(pts);
+    } else if (
+      leg.type === "walk" &&
+      Number.isFinite(leg.from?.lat) &&
+      Number.isFinite(leg.from?.lng) &&
+      Number.isFinite(leg.to?.lat) &&
+      Number.isFinite(leg.to?.lng)
+    ) {
+      polylines.push([
+        [leg.from.lat, leg.from.lng],
+        [leg.to.lat, leg.to.lng],
+      ]);
+    }
+  }
+  return polylines;
+}
+
+export function snapPointToPolylines(
+  point,
+  polylines,
+  { maxDistanceMeters = GPS_SNAP_TOLERANCE_METERS } = {}
+) {
+  const rawLat = point?.lat;
+  const rawLng = point?.lng;
+  if (!Number.isFinite(rawLat) || !Number.isFinite(rawLng)) {
+    return {
+      lat: rawLat,
+      lng: rawLng,
+      snapped: false,
+      distanceMeters: null,
+      rawLat,
+      rawLng,
+    };
+  }
+
+  // Terima baik satu polyline ([[lat, lng], ...]) maupun kumpulan polylines ([[[lat, lng], ...], ...])
+  const list =
+    Array.isArray(polylines) && polylines.length > 0
+      ? typeof polylines[0]?.[0] === "number"
+        ? [polylines]
+        : polylines
+      : [];
+
+  let bestDist = Infinity;
+  let bestLat = rawLat;
+  let bestLng = rawLng;
+
+  for (const poly of list) {
+    if (!Array.isArray(poly) || poly.length < 2) continue;
+    for (let i = 0; i < poly.length - 1; i++) {
+      const a = poly[i];
+      const b = poly[i + 1];
+      if (
+        !Array.isArray(a) ||
+        !Array.isArray(b) ||
+        !Number.isFinite(a[0]) ||
+        !Number.isFinite(a[1]) ||
+        !Number.isFinite(b[0]) ||
+        !Number.isFinite(b[1])
+      ) {
+        continue;
+      }
+      const aLat = a[0];
+      const aLng = a[1];
+      const bLat = b[0];
+      const bLng = b[1];
+      const cosLat = Math.cos((aLat * Math.PI) / 180);
+      const bx = (bLng - aLng) * cosLat;
+      const by = bLat - aLat;
+      const px = (rawLng - aLng) * cosLat;
+      const py = rawLat - aLat;
+      const lenSq = bx * bx + by * by;
+      const t = lenSq > 0 ? Math.max(0, Math.min(1, (px * bx + py * by) / lenSq)) : 0;
+      const projLat = aLat + t * (bLat - aLat);
+      const projLng = aLng + t * (bLng - aLng);
+      const d = haversineMeters({ lat: rawLat, lng: rawLng }, { lat: projLat, lng: projLng });
+      if (d < bestDist) {
+        bestDist = d;
+        bestLat = projLat;
+        bestLng = projLng;
+      }
+    }
+  }
+
+  if (Number.isFinite(bestDist) && bestDist <= maxDistanceMeters) {
+    return {
+      lat: bestLat,
+      lng: bestLng,
+      snapped: true,
+      distanceMeters: Math.round(bestDist),
+      rawLat,
+      rawLng,
+    };
+  }
+
+  return {
+    lat: rawLat,
+    lng: rawLng,
+    snapped: false,
+    distanceMeters: Number.isFinite(bestDist) ? Math.round(bestDist) : null,
+    rawLat,
+    rawLng,
+  };
+}
 
 export function isSchedulePeriod(filter) {
   return Boolean(filter && Object.prototype.hasOwnProperty.call(SCHEDULE_PERIOD_RANGES, filter));
@@ -4335,6 +4447,7 @@ export function createTrackingSession(
     legTimings,
     stops,
     transfers,
+    polylines: extractRoutePolylines(route),
     confirmedTransfers: { ...confirmedTransfers },
     isQuickOnboard: Boolean(isQuickOnboard),
     startedAt,

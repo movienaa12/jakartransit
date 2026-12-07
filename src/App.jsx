@@ -87,6 +87,7 @@ import {
   pickNearestTransitDeparture,
   resolveScheduleFilterSec,
   resolveTrackableRoute,
+  snapPointToPolylines,
   sortLines,
 } from "@/lib/transit.js";
 
@@ -648,9 +649,14 @@ export default function App() {
           lastGpsFixRef.current = fix;
           const lowAccuracy =
             Number.isFinite(fix.accuracy) && fix.accuracy > GPS_LOW_ACCURACY_METERS;
-          mapApiRef.current?.showUserLocation(fix.lat, fix.lng, fix.accuracy, {
+          const displayPos =
+            !lowAccuracy && currentSession.polylines?.length
+              ? snapPointToPolylines(fix, currentSession.polylines)
+              : { lat: fix.lat, lng: fix.lng, snapped: false };
+          mapApiRef.current?.showUserLocation(displayPos.lat, displayPos.lng, fix.accuracy, {
             follow: currentSession.isFollowingMap,
             lowAccuracy,
+            snapped: displayPos.snapped,
           });
           let nextProgress = evaluateTrackingProgress(
             currentSession,
@@ -996,9 +1002,16 @@ export default function App() {
       const nextFollow = !prev.isFollowingMap;
       if (nextFollow && lastGpsFixRef.current) {
         const fix = lastGpsFixRef.current;
-        mapApiRef.current?.showUserLocation(fix.lat, fix.lng, fix.accuracy, {
+        const lowAccuracy =
+          Number.isFinite(fix.accuracy) && fix.accuracy > GPS_LOW_ACCURACY_METERS;
+        const displayPos =
+          !lowAccuracy && prev.polylines?.length
+            ? snapPointToPolylines(fix, prev.polylines)
+            : { lat: fix.lat, lng: fix.lng, snapped: false };
+        mapApiRef.current?.showUserLocation(displayPos.lat, displayPos.lng, fix.accuracy, {
           follow: true,
-          lowAccuracy: Number.isFinite(fix.accuracy) && fix.accuracy > GPS_LOW_ACCURACY_METERS,
+          lowAccuracy,
+          snapped: displayPos.snapped,
         });
       }
       return { ...prev, isFollowingMap: nextFollow };
