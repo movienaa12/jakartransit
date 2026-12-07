@@ -744,114 +744,19 @@ export default function RoutePlanner({
                   <Radio className="size-3" aria-hidden="true" />
                   Live GPS · {activeTrackingSession.departureTime}
                 </Badge>
-                {trackingProgress.transitHandoff && (
-              <div
-                role="status"
-                aria-live="polite"
-                className="space-y-2.5 rounded-2xl border border-primary/35 bg-accent/55 px-3 py-2.5"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <Badge className="h-5 gap-1 rounded-full bg-primary px-2 text-[11px] font-bold text-primary-foreground">
-                    {trackingProgress.transitHandoff.phase === "confirmed" ||
-                    trackingProgress.transitHandoff.phase === "auto_confirmed" ? (
-                      <CheckCircle2 className="size-3" aria-hidden="true" />
-                    ) : (
-                      <Repeat className="size-3" aria-hidden="true" />
-                    )}
-                    {trackingProgress.transitHandoff.phase === "at_station"
-                      ? "Siap transit"
-                      : trackingProgress.transitHandoff.phase === "approaching"
-                        ? "Menuju transit"
-                        : "Leg lanjutan aktif"}
+                {trackingProgress.delayStatusLabel && (
+                  <Badge
+                    variant={trackingProgress.delayOffsetMinutes > 0 ? "destructive" : "secondary"}
+                    className={`h-5 rounded-full px-2 text-[11px] font-bold tabular-nums ${
+                      trackingProgress.delayOffsetMinutes < 0
+                        ? "bg-accent text-accent-foreground"
+                        : ""
+                    }`}
+                  >
+                    {trackingProgress.delayStatusLabel}
                   </Badge>
-                  {Number.isFinite(trackingProgress.transitHandoff.distanceMeters) &&
-                    (trackingProgress.transitHandoff.phase === "approaching" ||
-                      trackingProgress.transitHandoff.phase === "at_station") && (
-                      <span className="text-[11px] font-semibold tabular-nums text-muted-foreground">
-                        ~{trackingProgress.transitHandoff.distanceMeters} m
-                      </span>
-                    )}
-                  {trackingProgress.transitHandoff.departTime &&
-                    (trackingProgress.transitHandoff.phase === "confirmed" ||
-                      trackingProgress.transitHandoff.phase === "auto_confirmed") && (
-                      <Badge
-                        variant="secondary"
-                        className="h-5 rounded-full px-2 text-[11px] font-bold tabular-nums"
-                      >
-                        Jadwal {trackingProgress.transitHandoff.departTime}
-                      </Badge>
-                    )}
-                </div>
-
-                {trackingProgress.transitHandoff.promptText && (
-                  <p className="text-xs font-extrabold text-foreground">
-                    {trackingProgress.transitHandoff.promptText}
-                  </p>
                 )}
-                {trackingProgress.transitHandoff.statusText && (
-                  <p className="text-xs font-extrabold text-foreground">
-                    {trackingProgress.transitHandoff.statusText}
-                  </p>
-                )}
-
-                {(trackingProgress.transitHandoff.phase === "approaching" ||
-                  trackingProgress.transitHandoff.phase === "at_station") &&
-                  transitHandoffDepartures.length > 0 && (
-                    <div className="space-y-1.5">
-                      <span className="block text-[11px] font-semibold text-muted-foreground">
-                        Pilih jadwal lanjutan (1× ketuk):
-                      </span>
-                      <div className="flex flex-wrap gap-1.5">
-                        {transitHandoffDepartures.slice(0, 3).map((dep) => (
-                          <Button
-                            key={dep.id}
-                            type="button"
-                            size="sm"
-                            variant="default"
-                            onClick={() =>
-                              onConfirmTransitHandoff?.(
-                                trackingProgress.transitHandoff.transferIndex,
-                                dep
-                              )
-                            }
-                            className="h-11 cursor-pointer rounded-xl px-3 text-xs font-bold tabular-nums md:h-9"
-                          >
-                            <span>Naik jadwal {dep.departTime}</span>
-                            {dep.platform && (
-                              <span className="rounded bg-primary-foreground/20 px-1.5 py-0.5 text-[10px] font-semibold">
-                                P{dep.platform}
-                              </span>
-                            )}
-                          </Button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-              </div>
-            )}
-
-            {!trackingProgress.transitHandoff && trackingProgress.quickHubTransit && (
-              <button
-                type="button"
-                onClick={() => onOpenHubTransit?.(trackingProgress.quickHubTransit.station)}
-                className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-2xl border border-primary/35 bg-accent/50 px-3 py-2 text-left transition-colors hover:bg-accent active:bg-accent/80 md:min-h-10"
-              >
-                <span className="flex min-w-0 items-center gap-2">
-                  <Repeat className="size-4 shrink-0 text-primary" aria-hidden="true" />
-                  <span className="min-w-0">
-                    <span className="block text-xs font-extrabold text-foreground">
-                      {trackingProgress.quickHubTransit.promptText}
-                    </span>
-                    <span className="block text-[11px] tabular-nums text-muted-foreground">
-                      ~{trackingProgress.quickHubTransit.distanceMeters} m · Buka koridor &amp; jadwal lanjutan
-                    </span>
-                  </span>
-                </span>
-                <ChevronRight className="size-4 shrink-0 text-primary" aria-hidden="true" />
-              </button>
-            )}
-
-            {trackingProgress.signalStatus === "low" && (
+                {trackingProgress.signalStatus === "low" && (
                   <Badge variant="destructive" className="h-5 gap-1 rounded-full px-2 text-[11px] font-bold">
                     <AlertTriangle className="size-3" aria-hidden="true" />
                     Sinyal GPS rendah
@@ -889,8 +794,9 @@ export default function RoutePlanner({
                     : trackingProgress.currentStop?.stationName || activeTrackingSession.route.from?.name}
                 </span>
                 {!trackingProgress.isArrived && trackingProgress.nextStop && (
-                  <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
+                  <span className="mt-0.5 block truncate text-[11px] text-muted-foreground tabular-nums">
                     Berikutnya: {trackingProgress.nextStop.stationName}
+                    {trackingProgress.nextStopEtaTime ? ` (~${trackingProgress.nextStopEtaTime})` : ""}
                   </span>
                 )}
               </div>
@@ -1547,18 +1453,24 @@ export default function RoutePlanner({
               <div className="space-y-2">
                 {quickOnboard.options.map((opt) => {
                   const isExpanded = expandedOnboardOptionId === opt.id;
-                  const deltaLabel =
-                    opt.deltaMinutes === 0
-                      ? "Baru saja"
+                  const terminusLabel = opt.terminusName || opt.dest;
+                  const timeStatusText =
+                    opt.timeStatus ||
+                    (opt.deltaMinutes === 0
+                      ? "Berangkat sekarang"
                       : opt.deltaMinutes < 0
-                        ? `${Math.abs(opt.deltaMinutes)} mnt lalu`
-                        : `dlm ${opt.deltaMinutes} mnt`;
+                        ? `Lewat ${Math.abs(opt.deltaMinutes)} mnt (jika kereta telat)`
+                        : `Dlm ${opt.deltaMinutes} mnt`);
+                  const isPastSchedule = opt.timeStatusKind === "past" || opt.deltaMinutes < 0;
+                  const isNowSchedule = opt.timeStatusKind === "now" || opt.deltaMinutes === 0;
                   const upcomingStops = opt.stops.slice(1);
 
                   return (
                     <div
                       key={opt.id}
-                      className="overflow-hidden rounded-2xl border border-border/80 bg-muted/30"
+                      className={`overflow-hidden rounded-2xl border bg-muted/30 ${
+                        isPastSchedule ? "border-destructive/35" : "border-border/80"
+                      }`}
                     >
                       <button
                         type="button"
@@ -1570,8 +1482,16 @@ export default function RoutePlanner({
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="truncate text-xs font-extrabold text-foreground">
-                                Arah {opt.dest}
+                                Tujuan akhir {terminusLabel}
                               </span>
+                              {opt.trainId && (
+                                <Badge
+                                  variant="outline"
+                                  className="h-5 rounded-md border-border bg-card px-1.5 text-[10.5px] font-bold tabular-nums text-foreground"
+                                >
+                                  KA {opt.trainId}
+                                </Badge>
+                              )}
                               {opt.viaLabel && (
                                 <Badge
                                   variant="secondary"
@@ -1581,15 +1501,31 @@ export default function RoutePlanner({
                                 </Badge>
                               )}
                             </div>
-                            <p className="mt-0.5 truncate text-[11px] text-muted-foreground tabular-nums">
-                              {opt.lineName.replace("Commuter Line ", "")}
-                              {opt.trainId ? ` · KA ${opt.trainId}` : ""} · {deltaLabel}
-                            </p>
+                            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                              <span className="truncate text-[11px] font-medium text-muted-foreground">
+                                {opt.lineName.replace("Commuter Line ", "")}
+                              </span>
+                              <span
+                                className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10.5px] font-bold tabular-nums ${
+                                  isPastSchedule
+                                    ? "bg-destructive/12 text-destructive"
+                                    : isNowSchedule
+                                      ? "bg-primary text-primary-foreground"
+                                      : "bg-accent text-accent-foreground"
+                                }`}
+                              >
+                                {timeStatusText}
+                              </span>
+                            </div>
                           </div>
                         </div>
 
                         <div className="shrink-0 text-right tabular-nums">
-                          <span className="block text-xs font-extrabold text-primary">
+                          <span
+                            className={`block text-xs font-extrabold ${
+                              isPastSchedule ? "text-destructive" : "text-primary"
+                            }`}
+                          >
                             {opt.departureTime}
                           </span>
                           <span className="block text-[10.5px] font-semibold text-muted-foreground">

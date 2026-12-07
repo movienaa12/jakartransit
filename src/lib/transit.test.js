@@ -17,6 +17,7 @@ import {
   findQuickOnboardStation,
   findRoute,
   findRouteOptions,
+  formatQuickOnboardTimeStatus,
   formatRupiah,
   getDepartureTripStops,
   getLineDisplayName,
@@ -34,6 +35,7 @@ import {
   GPS_HUB_TRANSIT_RADIUS_METERS,
   GPS_LOW_ACCURACY_METERS,
   GPS_SNAP_TOLERANCE_METERS,
+  GPS_STATION_PASS_RADIUS_METERS,
   GPS_TRANSIT_RADIUS_METERS,
   haversineMeters,
   isSchedulePeriod,
@@ -2487,4 +2489,148 @@ test("snapPointToPolylines snaps GPS ~100m off track onto active polyline and fa
   assert.equal(railFallback.snapped, false);
   assert.equal(railFallback.lat, farTrackFix.lat);
   assert.equal(railFallback.lng, farTrackFix.lng);
+});
+
+test("Quick Onboard disambiguates close past (<= 12m) vs upcoming schedules with trainId, terminus, and contrasting time labels", () => {
+  const stById = Object.fromEntries(data.stations.map((s) => [s.id, s]));
+  const tanahAbang = byName("Tanah Abang");
+  const serpong = byName("Serpong");
+  const rangkas = byName("Rangkasbitung");
+  assert.ok(tanahAbang && serpong && rangkas);
+
+  // Format label waktu
+  assert.deepEqual(formatQuickOnboardTimeStatus(-5), {
+    kind: "past",
+    label: "Lewat 5 mnt (jika kereta telat)",
+  });
+  assert.deepEqual(formatQuickOnboardTimeStatus(0), {
+    kind: "now",
+    label: "Berangkat sekarang",
+  });
+  assert.deepEqual(formatQuickOnboardTimeStatus(4), {
+    kind: "upcoming",
+    label: "Dlm 4 mnt",
+  });
+
+  // Simulasi jadwal rapat di Tanah Abang pukul 17:10:
+  // - Rangkasbitung: KA 1702 lewat 5 mnt (17:05) + KA 1704 akan datang 4 mnt (17:14)
+  // - Serpong: KA 1706 berangkat sekarang (17:10)
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    TRANSIT_DATA: data,
+    TRANSIT_TIMETABLES: {},
+    TRANSIT_GAPEKA: {
+      lintas: { R: { line: "krl-R", name: "Commuter Line Rangkasbitung" } },
+      stations: {
+        [tanahAbang.id]: [
+          {
+            l: "R",
+            d: "Rangkasbitung",
+            r: [
+              [17 * 60 + 5, "1702"],
+              [17 * 60 + 14, "1704"],
+            ],
+          },
+          {
+            l: "R",
+            d: "Serpong",
+            r: [[17 * 60 + 10, "1706"]],
+          },
+        ],
+      },
+    },
+    TRANSIT_RELASI: {},
+  };
+  try {
+    const now1710 = { sec: 17 * 3600 + 10 * 60, dow: 2, d: 7, m: 12, y: 2026 };
+    const options = getQuickOnboardOptions(tanahAbang, {
+      stationById: stById,
+      lineById,
+      now: now1710,
+    });
+
+    const pastRk = options.find((o) => o.trainId === "1702");
+    const nextRk = options.find((o) => o.trainId === "1704");
+    const nowSrp = options.find((o) => o.trainId === "1706");
+
+    assert.ok(pastRk, "expected recent past (<= 12m) option KA 1702 to stay selectable");
+    assert.ok(nextRk, "expected upcoming option KA 1704");
+    assert.ok(nowSrp, "expected departing-now option KA 1706");
+
+    assert.equal(pastRk.terminusName, "Rangkasbitung");
+    assert.equal(pastRk.timeStatusKind, "past");
+    assert.equal(pastRk.timeStatus, "Lewat 5 mnt (jika kereta telat)");
+
+    assert.equal(nextRk.terminusName, "Rangkasbitung");
+    assert.equal(nextRk.timeStatusKind, "upcoming");
+    assert.equal(nextRk.timeStatus, "Dlm 4 mnt");
+
+    assert.equal(nowSrp.terminusName, "Serpong");
+    assert.equal(nowSrp.timeStatusKind, "now");
+    assert.equal(nowSrp.timeStatus, "Berangkat sekarang");
+  } finally {
+    globalThis.window = prevWindow;
+  }
+});
+
+test("evaluateTrackingProgress calibrates delayOffsetMinutes within 200m of intermediate stop and adjusts real-time ETA for late and early trains", () => {
+  const lebak = byName("Lebak Bulus");
+  const blokM = byName("Blok M");
+  const dukuh = byName("Dukuh Atas");
+  const hi = byName("Bundaran HI");
+  assert.ok(lebak && blokM && dukuh && hi);
+
+  const scheduledRoute = {
+    from: lebak,
+    to: hi,
+    sameStation: false,
+    viaLabel: "Langsung",
+    departSec: 8 * 3600,
+    departTime: "08:00",
+    arriveSec: 8 * 3600 + 26 * 60,
+    arriveTime: "08:26",
+    legs: [
+      {
+        type: "ride",
+        line: lineById["mrt-M"],
+        departSec: 8 * 3600,
+        departTime: "08:00",
+        arriveSec: 8 * 3600 + 26 * 60,
+        arriveTime: "08:26",
+        minutes: 26,
+        stops: [lebak, blokM, dukuh, hi],
+        stopTimes: [
+          { sec: 8 * 3600, time: "08:00" },
+          { sec: 8 * 3600 + 10 * 60, time: "08:10" },
+          { sec: 8 * 3600 + 20 * 60, time: "08:20" },
+          { sec: 8 * 3600 + 26 * 60, time: "08:26" },
+        ],
+      },
+    ],
+  };
+
+  const session = createTrackingSession(scheduledRoute, { startedAt: 1700000000000 });
+
+  // 1. Kereta terlambat +4 menit saat masuk radius <= 200m Blok M (jadwal 08:10, aktual 08:14)
+  const nearBlokM = { lat: blokM.lat + 0.0005, lng: blokM.lng, accuracy: 20, timestamp: 1700000840000 };
+  assert.ok(haversineMeters(nearBlokM, blokM) <= GPS_STATION_PASS_RADIUS_METERS);
+
+  const pLate = evaluateTrackingProgress(session, nearBlokM, null, 8 * 3600 + 14 * 60);
+  assert.equal(pLate.hasDelayCalibration, true);
+  assert.equal(pLate.delayOffsetMinutes, 4);
+  assert.equal(pLate.delayStatusLabel, "+4 mnt dari jadwal");
+  assert.equal(pLate.etaTime, "08:30"); // 08:26 + 4 mnt
+  assert.equal(pLate.nextStopEtaTime, "08:24"); // Dukuh Atas 08:20 + 4 mnt
+  assert.equal(pLate.remainingMinutes, 16);
+
+  // 2. Kereta mengejar waktu dan tiba di Dukuh Atas 2 menit lebih cepat (jadwal 08:20, aktual 08:18)
+  const nearDukuh = { lat: dukuh.lat, lng: dukuh.lng + 0.0004, accuracy: 18, timestamp: 1700001080000 };
+  assert.ok(haversineMeters(nearDukuh, dukuh) <= GPS_STATION_PASS_RADIUS_METERS);
+
+  const pEarly = evaluateTrackingProgress(session, nearDukuh, pLate, 8 * 3600 + 18 * 60);
+  assert.equal(pEarly.hasDelayCalibration, true);
+  assert.equal(pEarly.delayOffsetMinutes, -2);
+  assert.equal(pEarly.delayStatusLabel, "-2 mnt lebih cepat");
+  assert.equal(pEarly.etaTime, "08:24"); // 08:26 - 2 mnt
+  assert.equal(pEarly.remainingMinutes, 6);
 });

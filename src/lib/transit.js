@@ -4078,6 +4078,7 @@ export const GPS_TRANSIT_RADIUS_METERS = 350;
 export const GPS_TRANSIT_APPROACH_METERS = 1500;
 export const GPS_HUB_TRANSIT_RADIUS_METERS = 300;
 export const GPS_SNAP_TOLERANCE_METERS = 250;
+export const GPS_STATION_PASS_RADIUS_METERS = 200;
 
 export function extractRoutePolylines(route) {
   if (!route || !Array.isArray(route.legs)) return [];
@@ -4732,6 +4733,10 @@ export function evaluateTrackingProgress(
   let distanceToDestinationMeters = previousProgress?.distanceToDestinationMeters ?? null;
   let coords = previousProgress?.coords ?? null;
   let signalStatus = isLowSignal ? "low" : "good";
+  let delayOffsetMinutes = Number.isFinite(previousProgress?.delayOffsetMinutes)
+    ? previousProgress.delayOffsetMinutes
+    : 0;
+  let hasDelayCalibration = Boolean(previousProgress?.hasDelayCalibration);
 
   const originStation = stops[0]?.station || session.route?.from || null;
   const destStation = stops[lastIdx]?.station || session.route?.to || null;
@@ -4906,6 +4911,21 @@ export function evaluateTrackingProgress(
       shouldAutoStop = false;
     }
 
+    // Kalibrasi selisih waktu aktual (delayOffsetMinutes) saat masuk radius <= 200m stasiun setelah keberangkatan
+    if (!isArrived && passedStopIndex > 0) {
+      const passedSt = stops[passedStopIndex]?.station;
+      if (passedSt && Number.isFinite(passedSt.lat) && Number.isFinite(passedSt.lng)) {
+        const distToPassed = haversineMeters(coords, passedSt);
+        if (distToPassed <= GPS_STATION_PASS_RADIUS_METERS) {
+          const scheduledSec = stops[passedStopIndex]?.relSec;
+          if (Number.isFinite(scheduledSec)) {
+            delayOffsetMinutes = Math.round((relNowSec - scheduledSec) / 60);
+            hasDelayCalibration = true;
+          }
+        }
+      }
+    }
+
     // Opsi transit cepat untuk sesi single-leg "Udah di kereta" di radius <= 300m dari stasiun hub
     if (!isArrived && session.isQuickOnboard && (session.transfers?.length || 0) === 0) {
       const currentLineId = session.route?.legs?.find((l) => l.type === "ride")?.line?.id || null;
@@ -4979,12 +4999,17 @@ export function evaluateTrackingProgress(
   const destRelSec = session.arriveSec;
   const currentRelSec = currentStop?.relSec ?? session.departureSec;
   const scheduledRemainingSec = Math.max(0, destRelSec - currentRelSec);
+  const delayOffsetSec = delayOffsetMinutes * 60;
 
   let etaSec;
   let remainingMinutes;
   if (isArrived) {
     etaSec = relNowSec;
     remainingMinutes = 0;
+  } else if (hasDelayCalibration) {
+    const adjustedDestSec = destRelSec + delayOffsetSec;
+    etaSec = Math.max(relNowSec + 60, adjustedDestSec);
+    remainingMinutes = Math.max(1, Math.round((etaSec - relNowSec) / 60));
   } else if (relNowSec < session.departureSec) {
     etaSec = destRelSec;
     remainingMinutes = Math.max(0, Math.round((destRelSec - relNowSec) / 60));
@@ -4992,6 +5017,17 @@ export function evaluateTrackingProgress(
     etaSec = relNowSec + scheduledRemainingSec;
     remainingMinutes = Math.max(0, Math.round(scheduledRemainingSec / 60));
   }
+
+  const delayStatusLabel =
+    !isArrived && hasDelayCalibration && delayOffsetMinutes > 0
+      ? `+${delayOffsetMinutes} mnt dari jadwal`
+      : !isArrived && hasDelayCalibration && delayOffsetMinutes < 0
+        ? `${delayOffsetMinutes} mnt lebih cepat`
+        : null;
+  const nextStopEtaTime =
+    nextStop && Number.isFinite(nextStop.relSec)
+      ? safeClockOf(nextStop.relSec + (hasDelayCalibration ? delayOffsetSec : 0))
+      : null;
 
   return {
     lockedTripId: session.lockedTripId,
@@ -5001,6 +5037,7 @@ export function evaluateTrackingProgress(
     passedStopIndex,
     currentStop,
     nextStop,
+    nextStopEtaTime,
     remainingStops,
     totalStops: stops.length,
     distanceToNearestMeters,
@@ -5010,6 +5047,9 @@ export function evaluateTrackingProgress(
     arrivedStationName: isArrived ? destStation?.name || null : null,
     transitHandoff,
     quickHubTransit,
+    delayOffsetMinutes,
+    hasDelayCalibration,
+    delayStatusLabel,
     etaSec,
     etaTime: safeClockOf(etaSec),
     remainingMinutes,
@@ -5185,7 +5225,30 @@ export const QUICK_ONBOARD_CLUSTER_RADIUS_METERS = 550;
 export const QUICK_ONBOARD_CLUSTER_DELTA_METERS = 350;
 export const QUICK_ONBOARD_CLUSTER_MAX_STATIONS = 4;
 export const QUICK_ONBOARD_WINDOW_MINUTES = 15;
+export const QUICK_ONBOARD_RECENT_PAST_MINUTES = 12;
 export const QUICK_ONBOARD_FALLBACK_MINUTES = 60;
+
+export function formatQuickOnboardTimeStatus(deltaMinutes) {
+  if (!Number.isFinite(deltaMinutes)) {
+    return { kind: "upcoming", label: "" };
+  }
+  if (deltaMinutes < 0) {
+    return {
+      kind: "past",
+      label: `Lewat ${Math.abs(deltaMinutes)} mnt (jika kereta telat)`,
+    };
+  }
+  if (deltaMinutes === 0) {
+    return {
+      kind: "now",
+      label: "Berangkat sekarang",
+    };
+  }
+  return {
+    kind: "upcoming",
+    label: `Dlm ${deltaMinutes} mnt`,
+  };
+}
 
 function shortOnboardModeLabel(mode) {
   if (mode === "krl") return "KRL";
@@ -5314,53 +5377,82 @@ export function getQuickOnboardOptions(
 
   const options = [];
   for (const bucket of bucketMap.values()) {
-    let bestRow = null;
-    let bestDeltaMin = Infinity;
-    let bestAbs = Infinity;
+    let nearestPast = null;
+    let nearestUpcoming = null;
+    let closestFallback = null;
 
     for (const r of bucket.rows) {
       const rowOpSec = r.depSec < 4 * 3600 ? r.depSec + 86400 : r.depSec;
       const deltaMin = Math.round((rowOpSec - nowOpSec) / 60);
       const absMin = Math.abs(deltaMin);
       if (absMin > fallbackMinutes) continue;
-      // Prioritaskan selisih waktu terkecil terhadap jam sekarang; bila seri, utamakan yang baru/akan berangkat
-      if (absMin < bestAbs || (absMin === bestAbs && deltaMin >= 0 && bestDeltaMin < 0)) {
-        bestAbs = absMin;
-        bestDeltaMin = deltaMin;
-        bestRow = r;
+
+      if (
+        !closestFallback ||
+        absMin < closestFallback.absMin ||
+        (absMin === closestFallback.absMin && deltaMin >= 0 && closestFallback.deltaMin < 0)
+      ) {
+        closestFallback = { row: r, deltaMin, absMin };
+      }
+
+      if (deltaMin < 0 && absMin <= QUICK_ONBOARD_RECENT_PAST_MINUTES) {
+        if (!nearestPast || absMin < nearestPast.absMin) {
+          nearestPast = { row: r, deltaMin, absMin };
+        }
+      } else if (deltaMin >= 0 && deltaMin <= windowMinutes) {
+        if (!nearestUpcoming || deltaMin < nearestUpcoming.deltaMin) {
+          nearestUpcoming = { row: r, deltaMin, absMin };
+        }
       }
     }
 
-    if (!bestRow) continue;
+    const pickedCandidates = [];
+    if (nearestPast && nearestUpcoming) {
+      pickedCandidates.push(nearestUpcoming, nearestPast);
+    } else if (nearestUpcoming) {
+      pickedCandidates.push(nearestUpcoming);
+    } else if (nearestPast) {
+      pickedCandidates.push(nearestPast);
+    } else if (closestFallback) {
+      pickedCandidates.push(closestFallback);
+    }
 
-    const trip = getDepartureTripStops(station, bestRow, bucket.group, {
-      stationById,
-      lineById,
-    });
-    const stops = trip?.stops?.length >= 2 ? trip.stops : [];
-    const line = trip?.line || lineById[bucket.lineId] || null;
-    if (!stops.length || !line) continue;
+    for (const cand of pickedCandidates) {
+      const { row: bestRow, deltaMin: bestDeltaMin, absMin: bestAbs } = cand;
+      const trip = getDepartureTripStops(station, bestRow, bucket.group, {
+        stationById,
+        lineById,
+      });
+      const stops = trip?.stops?.length >= 2 ? trip.stops : [];
+      const line = trip?.line || lineById[bucket.lineId] || null;
+      if (!stops.length || !line) continue;
 
-    const defaultDestStation = stops[stops.length - 1].station;
-    if (!defaultDestStation || defaultDestStation.id === station.id) continue;
+      const defaultDestStation = stops[stops.length - 1].station;
+      if (!defaultDestStation || defaultDestStation.id === station.id) continue;
 
-    options.push({
-      id: `${bucket.lineId}|${bucket.dest}|${bucket.viaLabel}|${bestRow.depSec}|${bestRow.tid || ""}`,
-      lineId: bucket.lineId,
-      line,
-      lineName: getLineDisplayName(line) || bucket.lineId,
-      dest: bucket.dest || defaultDestStation.name,
-      viaLabel: bucket.viaLabel,
-      departureTime: bestRow.time || safeClockOf(bestRow.depSec),
-      departSec: bestRow.depSec,
-      deltaMinutes: bestDeltaMin,
-      trainId: bestRow.tid || "",
-      isWithinWindow: bestAbs <= windowMinutes,
-      stops,
-      defaultDestStation,
-      row: bestRow,
-      group: bucket.group,
-    });
+      const timeMeta = formatQuickOnboardTimeStatus(bestDeltaMin);
+
+      options.push({
+        id: `${bucket.lineId}|${bucket.dest}|${bucket.viaLabel}|${bestRow.depSec}|${bestRow.tid || ""}`,
+        lineId: bucket.lineId,
+        line,
+        lineName: getLineDisplayName(line) || bucket.lineId,
+        dest: bucket.dest || defaultDestStation.name,
+        terminusName: defaultDestStation.name,
+        viaLabel: bucket.viaLabel,
+        departureTime: bestRow.time || safeClockOf(bestRow.depSec),
+        departSec: bestRow.depSec,
+        deltaMinutes: bestDeltaMin,
+        timeStatus: timeMeta.label,
+        timeStatusKind: timeMeta.kind,
+        trainId: bestRow.tid || "",
+        isWithinWindow: bestAbs <= windowMinutes,
+        stops,
+        defaultDestStation,
+        row: bestRow,
+        group: bucket.group,
+      });
+    }
   }
 
   options.sort((a, b) => {
@@ -5368,6 +5460,7 @@ export function getQuickOnboardOptions(
     const da = Math.abs(a.deltaMinutes);
     const db = Math.abs(b.deltaMinutes);
     if (da !== db) return da - db;
+    if ((a.deltaMinutes >= 0) !== (b.deltaMinutes >= 0)) return a.deltaMinutes >= 0 ? -1 : 1;
     return (
       a.lineName.localeCompare(b.lineName, "id") ||
       a.dest.localeCompare(b.dest, "id") ||

@@ -2024,6 +2024,18 @@ export default function App() {
                   <Badge className="h-5 rounded-full bg-primary px-2 text-[11px] font-bold text-primary-foreground">
                     Live GPS · {activeTrackingSession.departureTime}
                   </Badge>
+                  {trackingProgress.delayStatusLabel && (
+                    <Badge
+                      variant={trackingProgress.delayOffsetMinutes > 0 ? "destructive" : "secondary"}
+                      className={`h-5 rounded-full px-2 text-[11px] font-bold tabular-nums ${
+                        trackingProgress.delayOffsetMinutes < 0
+                          ? "bg-accent text-accent-foreground"
+                          : ""
+                      }`}
+                    >
+                      {trackingProgress.delayStatusLabel}
+                    </Badge>
+                  )}
                   {trackingProgress.signalStatus === "low" && (
                     <Badge variant="destructive" className="h-5 rounded-full px-2 text-[11px] font-bold">
                       Sinyal rendah
