@@ -267,6 +267,19 @@
   border-radius: 6px;
 }
 
+@media (max-width: 767px) {
+  .leaflet-control-scale {
+    display: none !important;
+  }
+  .leaflet-bottom.leaflet-right {
+    bottom: calc(4.75rem + env(safe-area-inset-bottom));
+    right: 4rem;
+  }
+  .leaflet-control-attribution {
+    border-radius: 8px;
+  }
+}
+
 .leaflet-popup-content-wrapper {
   background: var(--card);
   color: var(--card-foreground);

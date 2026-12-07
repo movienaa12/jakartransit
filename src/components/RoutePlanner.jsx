@@ -1211,10 +1211,10 @@ export default function RoutePlanner({
                     </button>
                     <button
                       type="button"
-                      aria-pressed={isAnytime}
+                      aria-pressed={isAnytime || isPeriodFilter}
                       onClick={() => onChangeScheduleTimeFilter?.("any")}
                       className={`min-h-11 cursor-pointer rounded-lg px-2 text-xs font-bold transition-all md:h-9 md:min-h-0 ${
-                        isAnytime
+                        isAnytime || isPeriodFilter
                           ? "bg-card text-foreground shadow-2xs"
                           : "text-muted-foreground hover:text-foreground"
                       }`}
@@ -1247,31 +1247,33 @@ export default function RoutePlanner({
                     </button>
                   </div>
 
-                  {/* Filter cepat periode waktu (Pagi / Siang / Sore / Malam) */}
-                  <div
-                    role="group"
-                    aria-label="Filter periode waktu keberangkatan"
-                    className="grid grid-cols-4 gap-1.5 rounded-xl bg-muted/70 p-1"
-                  >
-                    {DEPARTURE_PERIODS.map((p) => {
-                      const active = scheduleTimeFilter === p.id;
-                      return (
-                        <button
-                          key={p.id}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => onChangeScheduleTimeFilter?.(p.id)}
-                          className={`min-h-11 cursor-pointer rounded-lg px-1.5 text-xs font-bold transition-all md:h-8 md:min-h-0 ${
-                            active
-                              ? "bg-card text-foreground shadow-2xs"
-                              : "text-muted-foreground hover:text-foreground"
-                          }`}
-                        >
-                          {p.label}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  {/* Filter cepat periode waktu (Pagi / Siang / Sore / Malam) — tampil saat mode Kapan saja */}
+                  {(isAnytime || isPeriodFilter) && (
+                    <div
+                      role="group"
+                      aria-label="Filter periode waktu keberangkatan"
+                      className="grid grid-cols-4 gap-1.5 rounded-xl bg-muted/70 p-1"
+                    >
+                      {DEPARTURE_PERIODS.map((p) => {
+                        const active = scheduleTimeFilter === p.id;
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => onChangeScheduleTimeFilter?.(p.id)}
+                            className={`min-h-11 cursor-pointer rounded-lg px-1.5 text-xs font-bold transition-all md:h-8 md:min-h-0 ${
+                              active
+                                ? "bg-card text-foreground shadow-2xs"
+                                : "text-muted-foreground hover:text-foreground"
+                            }`}
+                          >
+                            {p.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
 
                   {isSpecificTime && (
                     <Input
@@ -1289,30 +1291,34 @@ export default function RoutePlanner({
             )}
           </div>
 
-          {/* Tombol GPS Stasiun Terdekat & Quick Onboard ("Udah di kereta") */}
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {/* Tombol GPS Stasiun Terdekat & Quick Onboard ("Sudah di kereta") */}
+          <div className="grid grid-cols-2 gap-2">
             <Button
               type="button"
               variant="secondary"
               disabled={locatingOrigin}
               onClick={onLocateOrigin}
-              className="h-11 w-full cursor-pointer rounded-2xl text-xs font-bold text-secondary-foreground md:h-10"
+              className="h-11 w-full cursor-pointer rounded-2xl px-2.5 text-xs font-bold text-secondary-foreground md:h-10"
             >
               <Crosshair
-                className={`size-3.5 text-primary ${locatingOrigin ? "animate-spin" : ""}`}
+                className={`size-3.5 shrink-0 text-primary ${locatingOrigin ? "animate-spin" : ""}`}
                 aria-hidden="true"
               />
-              {locatingOrigin ? "Mencari stasiun…" : "Stasiun terdekat"}
+              <span className="truncate">
+                {locatingOrigin ? "Mencari…" : "Stasiun terdekat"}
+              </span>
             </Button>
             <Button
               type="button"
               variant="default"
               disabled={quickOnboard?.locating}
               onClick={onOpenQuickOnboard}
-              className="h-11 w-full cursor-pointer rounded-2xl text-xs font-bold md:h-10"
+              className="h-11 w-full cursor-pointer rounded-2xl px-2.5 text-xs font-bold md:h-10"
             >
-              <TrainFront className="size-3.5" aria-hidden="true" />
-              {quickOnboard?.locating ? "Mendeteksi kereta…" : "Udah di kereta"}
+              <TrainFront className="size-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">
+                {quickOnboard?.locating ? "Mendeteksi…" : "Sudah di kereta"}
+              </span>
             </Button>
           </div>
         </CardContent>
@@ -1331,7 +1337,7 @@ export default function RoutePlanner({
               <div className="flex flex-wrap items-center gap-1.5">
                 <Badge className="h-5 gap-1 rounded-full bg-primary px-2 text-[11px] font-bold text-primary-foreground">
                   <TrainFront className="size-3" aria-hidden="true" />
-                  Udah di kereta
+                  Sudah di kereta
                 </Badge>
                 {quickOnboard.meters !== null && quickOnboard.station && (
                   <Badge variant="secondary" className="h-5 rounded-full px-2 text-[11px] font-semibold tabular-nums">
@@ -1436,13 +1442,13 @@ export default function RoutePlanner({
 
             {quickOnboard.station && !quickOnboard.locating && (
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-semibold text-muted-foreground">
-                  Ketuk arah untuk langsung mulai live GPS
+                <span className="text-xs font-medium text-muted-foreground">
+                  Ketuk arah untuk mulai live GPS
                 </span>
                 <button
                   type="button"
                   onClick={() => setShowManualOnboardStation((v) => !v)}
-                  className="cursor-pointer text-[11px] font-bold text-primary hover:underline"
+                  className="inline-flex min-h-10 shrink-0 cursor-pointer items-center rounded-lg px-2.5 text-xs font-bold text-primary transition-colors hover:bg-muted/70 hover:underline md:min-h-8"
                 >
                   {showManualOnboardStation ? "Sembunyikan" : "Ganti stasiun"}
                 </button>
@@ -1455,12 +1461,11 @@ export default function RoutePlanner({
                   const isExpanded = expandedOnboardOptionId === opt.id;
                   const terminusLabel = opt.terminusName || opt.dest;
                   const timeStatusText =
-                    opt.timeStatus ||
-                    (opt.deltaMinutes === 0
+                    opt.deltaMinutes === 0
                       ? "Berangkat sekarang"
                       : opt.deltaMinutes < 0
-                        ? `Lewat ${Math.abs(opt.deltaMinutes)} mnt (jika kereta telat)`
-                        : `Dlm ${opt.deltaMinutes} mnt`);
+                        ? `Lewat ${Math.abs(opt.deltaMinutes)} mnt`
+                        : `Dalam ${opt.deltaMinutes} mnt`;
                   const isPastSchedule = opt.timeStatusKind === "past" || opt.deltaMinutes < 0;
                   const isNowSchedule = opt.timeStatusKind === "now" || opt.deltaMinutes === 0;
                   const upcomingStops = opt.stops.slice(1);
@@ -1481,13 +1486,13 @@ export default function RoutePlanner({
                           <ModeRingBadge mode={opt.line?.mode || "krl"} line={opt.line} size="sm" />
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="truncate text-xs font-extrabold text-foreground">
-                                Tujuan akhir {terminusLabel}
+                              <span className="truncate text-[13.5px] font-extrabold text-foreground">
+                                {terminusLabel}
                               </span>
                               {opt.trainId && (
                                 <Badge
                                   variant="outline"
-                                  className="h-5 rounded-md border-border bg-card px-1.5 text-[10.5px] font-bold tabular-nums text-foreground"
+                                  className="h-5 rounded-md border-border bg-card px-1.5 text-[11px] font-bold tabular-nums text-foreground"
                                 >
                                   KA {opt.trainId}
                                 </Badge>
@@ -1495,18 +1500,18 @@ export default function RoutePlanner({
                               {opt.viaLabel && (
                                 <Badge
                                   variant="secondary"
-                                  className="h-5 rounded-full px-2 text-[10.5px] font-bold text-foreground"
+                                  className="h-5 rounded-full px-2 text-[11px] font-bold text-foreground"
                                 >
                                   {opt.viaLabel}
                                 </Badge>
                               )}
                             </div>
                             <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                              <span className="truncate text-[11px] font-medium text-muted-foreground">
+                              <span className="truncate text-xs font-medium text-muted-foreground">
                                 {opt.lineName.replace("Commuter Line ", "")}
                               </span>
                               <span
-                                className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10.5px] font-bold tabular-nums ${
+                                className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ${
                                   isPastSchedule
                                     ? "bg-destructive/12 text-destructive"
                                     : isNowSchedule
@@ -1522,14 +1527,15 @@ export default function RoutePlanner({
 
                         <div className="shrink-0 text-right tabular-nums">
                           <span
-                            className={`block text-xs font-extrabold ${
+                            className={`block text-sm font-extrabold ${
                               isPastSchedule ? "text-destructive" : "text-primary"
                             }`}
                           >
                             {opt.departureTime}
                           </span>
-                          <span className="block text-[10.5px] font-semibold text-muted-foreground">
-                            Mulai GPS
+                          <span className="mt-0.5 inline-flex items-center justify-end gap-1 text-[11px] font-semibold text-muted-foreground">
+                            <Radio className="size-3" aria-hidden="true" />
+                            GPS
                           </span>
                         </div>
                       </button>
@@ -1701,7 +1707,7 @@ export default function RoutePlanner({
                             <div
                               role="group"
                               aria-label={`Pilih minimal jeda tunggu di ${activeBufferStation.name}`}
-                              className="grid grid-cols-5 gap-1 rounded-xl bg-muted p-1"
+                              className="ptj-no-scrollbar flex items-center gap-1.5 overflow-x-auto rounded-xl bg-muted p-1 sm:grid sm:grid-cols-5 sm:gap-1"
                             >
                               {TRANSFER_BUFFERS.map((b) => {
                                 const active = activeStationBufferMin === b.min;
@@ -1713,7 +1719,7 @@ export default function RoutePlanner({
                                     onClick={() =>
                                       onChangeTransferBuffer?.(activeBufferStation.id, b.min)
                                     }
-                                    className={`min-h-10 cursor-pointer whitespace-nowrap rounded-lg px-1 text-[11px] font-bold transition-all md:h-9 md:min-h-0 ${
+                                    className={`min-h-10 min-w-[70px] shrink-0 cursor-pointer whitespace-nowrap rounded-lg px-2 text-xs font-bold transition-all sm:min-w-0 sm:px-1 sm:text-[11px] md:h-9 md:min-h-0 ${
                                       active
                                         ? "bg-card text-foreground shadow-2xs"
                                         : "text-muted-foreground hover:text-foreground"
@@ -1925,7 +1931,7 @@ export default function RoutePlanner({
                 className="gap-0 overflow-hidden rounded-2xl border border-border/80 bg-card py-0 shadow-sm ring-0"
               >
                 <div className="bg-primary px-4 pt-4 pb-4 text-primary-foreground dark:bg-accent dark:text-accent-foreground">
-                  <div className="flex items-start justify-between gap-2">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                     <div className="min-w-0">
                       <p className="text-[11px] font-bold tracking-wider text-primary-foreground/90 uppercase dark:text-muted-foreground">
                         {route.viaLabel || "Estimasi perjalanan"}
@@ -1975,7 +1981,7 @@ export default function RoutePlanner({
                       ) : null}
                     </div>
 
-                    <div className="flex shrink-0 flex-col items-end gap-1.5 sm:flex-row sm:items-center">
+                    <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:shrink-0 sm:items-center">
                       {isTrackingThisTrip ? (
                         <Button
                           type="button"
@@ -1983,7 +1989,7 @@ export default function RoutePlanner({
                           size="sm"
                           aria-pressed={true}
                           onClick={onStopTracking}
-                          className="h-11 shrink-0 cursor-pointer rounded-full bg-primary-foreground text-primary px-3.5 text-xs font-bold hover:bg-primary-foreground/90 dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/90 md:h-9"
+                          className="h-11 w-full cursor-pointer rounded-full bg-primary-foreground text-primary px-3.5 text-xs font-bold hover:bg-primary-foreground/90 dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/90 sm:w-auto md:h-9"
                         >
                           <Square className="size-3" aria-hidden="true" />
                           Hentikan GPS
@@ -1996,7 +2002,7 @@ export default function RoutePlanner({
                           disabled={!canTrackRoute}
                           title={!canTrackRoute ? trackingEligibility?.reason : undefined}
                           onClick={() => onStartTracking?.(route)}
-                          className="h-11 shrink-0 cursor-pointer rounded-full bg-primary-foreground text-primary px-3.5 text-xs font-bold hover:bg-primary-foreground/90 disabled:cursor-not-allowed disabled:opacity-55 dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/90 md:h-9"
+                          className="h-11 w-full cursor-pointer rounded-full bg-primary-foreground text-primary px-3.5 text-xs font-bold hover:bg-primary-foreground/90 disabled:cursor-not-allowed disabled:opacity-55 dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/90 sm:w-auto md:h-9"
                         >
                           <Radio className="size-3.5" aria-hidden="true" />
                           {activeTrackingSession ? "Ganti tracking" : "Lacak GPS"}
@@ -2007,7 +2013,7 @@ export default function RoutePlanner({
                         variant="secondary"
                         size="sm"
                         onClick={onFocusRoute}
-                        className="h-11 shrink-0 cursor-pointer rounded-full bg-primary-foreground/15 px-3.5 text-xs font-bold text-primary-foreground hover:bg-primary-foreground/25 dark:bg-card dark:text-foreground dark:hover:bg-muted md:h-9"
+                        className="h-11 w-full cursor-pointer rounded-full bg-primary-foreground/15 px-3.5 text-xs font-bold text-primary-foreground hover:bg-primary-foreground/25 dark:bg-card dark:text-foreground dark:hover:bg-muted sm:w-auto md:h-9"
                       >
                         <Navigation className="size-3.5" aria-hidden="true" />
                         Fokus

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowLeft,
   ChevronDown,
   ChevronRight,
   ChevronUp,
@@ -315,6 +316,7 @@ export default function App() {
   const [mapReady, setMapReady] = useState(false);
   const [mapError, setMapError] = useState("");
   const [toast, setToast] = useState("");
+  const [sheetDragY, setSheetDragY] = useState(0);
 
   const mapContainerRef = useRef(null);
   const mapApiRef = useRef(null);
@@ -322,6 +324,28 @@ export default function App() {
   const lineSearchRef = useRef(null);
   const scrollAreaRef = useRef(null);
   const toastTimerRef = useRef(null);
+  const sheetDragStartRef = useRef(null);
+
+  const handleSheetTouchStart = (e) => {
+    if (!isMobile || !sheetOpen) return;
+    sheetDragStartRef.current = e.touches[0]?.clientY ?? null;
+  };
+
+  const handleSheetTouchMove = (e) => {
+    if (sheetDragStartRef.current === null) return;
+    const dy = (e.touches[0]?.clientY ?? sheetDragStartRef.current) - sheetDragStartRef.current;
+    if (dy > 0) setSheetDragY(dy);
+  };
+
+  const handleSheetTouchEnd = () => {
+    if (sheetDragStartRef.current === null) return;
+    sheetDragStartRef.current = null;
+    if (sheetDragY > 70) {
+      setSheetOpen(false);
+      setTimeout(() => mapApiRef.current?.invalidateSize(), 300);
+    }
+    setSheetDragY(0);
+  };
 
   const showToast = useCallback((msg, ms = 3200) => {
     clearTimeout(toastTimerRef.current);
@@ -1294,11 +1318,18 @@ export default function App() {
       <aside
         aria-label="Panel transit, jalur, dan stasiun"
         inert={isMobile && !sheetOpen}
-        className={`fixed inset-x-0 bottom-0 z-30 flex h-[85dvh] flex-col rounded-t-3xl border-t border-border bg-background shadow-2xl transition-transform duration-300 ease-out motion-reduce:transition-none md:static md:z-20 md:h-full md:w-[380px] md:shrink-0 md:translate-y-0 md:rounded-none md:border-t-0 md:border-r md:shadow-none lg:w-[416px] ${sheetOpen ? "translate-y-0" : "pointer-events-none translate-y-full md:pointer-events-auto"
+        style={isMobile && sheetDragY > 0 ? { transform: `translateY(${sheetDragY}px)` } : undefined}
+        className={`fixed inset-x-0 bottom-0 z-30 flex h-[85dvh] flex-col rounded-t-3xl border-t border-border bg-background shadow-2xl ${sheetDragY > 0 ? "" : "transition-transform duration-300 ease-out"} motion-reduce:transition-none md:static md:z-20 md:h-full md:w-[380px] md:shrink-0 md:translate-y-0 md:rounded-none md:border-t-0 md:border-r md:shadow-none lg:w-[416px] ${sheetOpen ? "translate-y-0" : "pointer-events-none translate-y-full md:pointer-events-auto"
           }`}
       >
-        {/* Handle tarik bottom sheet khusus mobile */}
-        <div className="flex shrink-0 flex-col rounded-t-3xl bg-card md:rounded-none">
+        {/* Handle tarik & header bottom sheet khusus mobile (bisa swipe turun > 70px untuk tutup) */}
+        <div
+          onTouchStart={handleSheetTouchStart}
+          onTouchMove={handleSheetTouchMove}
+          onTouchEnd={handleSheetTouchEnd}
+          onTouchCancel={handleSheetTouchEnd}
+          className="flex shrink-0 touch-none flex-col rounded-t-3xl bg-card md:touch-auto md:rounded-none"
+        >
           <button
             type="button"
             aria-expanded={sheetOpen}
@@ -1315,13 +1346,31 @@ export default function App() {
           {/* Header Mobile di dalam Bottom Sheet */}
           <div className="flex shrink-0 items-center justify-between gap-2 px-4 pt-1 pb-3 md:hidden">
             <div className="flex min-w-0 items-center gap-2.5">
-              <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-2xs">
-                <ModeIcon mode="all" className="size-4" />
-              </span>
+              {selectedStation || selectedLine ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="icon"
+                  aria-label={selectedStation ? "Kembali ke daftar" : "Kembali ke daftar jalur"}
+                  onClick={() => {
+                    setSelectedStationId(null);
+                    setSelectedLineId(null);
+                    mapApiRef.current?.clearHighlights();
+                    setHash(`tab=${tab}`);
+                  }}
+                  className="size-10 shrink-0 cursor-pointer rounded-full"
+                >
+                  <ArrowLeft className="size-4" aria-hidden="true" />
+                </Button>
+              ) : (
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-2xs">
+                  <ModeIcon mode="all" className="size-4" />
+                </span>
+              )}
               <div className="min-w-0">
-                <h1 className="truncate text-base font-extrabold tracking-tight text-foreground">
+                <p className="truncate text-base font-extrabold tracking-tight text-foreground">
                   {mobileSheetHeading}
-                </h1>
+                </p>
                 <p className="truncate text-xs font-medium text-muted-foreground">
                   Transit Jakarta · Menurut jadwal
                 </p>
@@ -1329,20 +1378,6 @@ export default function App() {
             </div>
 
             <div className="flex shrink-0 items-center gap-2">
-              <Button
-                type="button"
-                variant="secondary"
-                size="icon"
-                aria-label="Ganti tema terang/gelap"
-                onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
-                className="size-11 cursor-pointer rounded-full"
-              >
-                {theme === "dark" ? (
-                  <Sun className="size-4" aria-hidden="true" />
-                ) : (
-                  <Moon className="size-4" aria-hidden="true" />
-                )}
-              </Button>
               <Button
                 type="button"
                 variant="secondary"
@@ -2006,9 +2041,11 @@ export default function App() {
             </Button>
           </div>
 
-          <div className={sheetOpen ? "pointer-events-none" : "pointer-events-auto"}>
-            <ModeFilterPills mode={mode} onChange={handleModeChange} elevated />
-          </div>
+          {!activeTrackingSession && (
+            <div className={sheetOpen ? "pointer-events-none" : "pointer-events-auto"}>
+              <ModeFilterPills mode={mode} onChange={handleModeChange} elevated />
+            </div>
+          )}
         </div>
 
         {/* HUD Live GPS Tracking di Peta (mengacu mutlak pada activeTrackingSession) */}

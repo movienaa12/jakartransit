@@ -614,7 +614,7 @@ export function LineDetailPanel({
               size="icon"
               aria-label="Kembali ke daftar jalur"
               onClick={onClose}
-              className="size-11 shrink-0 cursor-pointer rounded-full md:size-9"
+              className="hidden size-11 shrink-0 cursor-pointer rounded-full md:inline-flex md:size-9"
             >
               <ArrowLeft className="size-4" aria-hidden="true" />
             </Button>
@@ -1158,7 +1158,7 @@ export function StationDetailPanel({
               size="icon"
               aria-label="Kembali ke daftar"
               onClick={onClose}
-              className="size-11 shrink-0 cursor-pointer rounded-full md:size-9"
+              className="hidden size-11 shrink-0 cursor-pointer rounded-full md:inline-flex md:size-9"
             >
               <ArrowLeft className="size-4" aria-hidden="true" />
             </Button>
@@ -1640,8 +1640,8 @@ export function StationDetailPanel({
                       setExpandedRowKey(null);
                       onPreviewTrip?.(null);
                     }}
-                    className="ptj-no-scrollbar flex items-center gap-1 overflow-x-auto rounded-2xl bg-muted p-1.5"
-                    itemClassName="min-w-[60px] flex-1 shrink-0"
+                    className="ptj-no-scrollbar flex items-center gap-1.5 overflow-x-auto rounded-2xl bg-muted p-1.5 sm:grid sm:grid-cols-5"
+                    itemClassName="min-w-[70px] shrink-0 sm:min-w-0"
                   />
 
                   {allItems.map((g) => {
