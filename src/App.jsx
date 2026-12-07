@@ -1199,7 +1199,7 @@ export default function App() {
     }
     if (forOrigin) setLocatingOrigin(true);
     else setLocating(true);
-    showToast("Mencari lokasi Anda…", 2500);
+    showToast("Mencari lokasi saat ini…", 2500);
 
     navigator.geolocation.getCurrentPosition(
       (pos) => {
@@ -1538,7 +1538,7 @@ export default function App() {
                 }}
                 onFocusLine={(id) => {
                   mapApiRef.current?.fitLine(id);
-                  if (window.innerWidth < 768) setSheetOpen(false);
+                  if (isMobile) setSheetOpen(false);
                 }}
                 onSelectStation={(id) => handleSelectStation(id)}
               />
@@ -1636,7 +1636,7 @@ export default function App() {
                       const target = activeTrackingSession ? activeTrackingSession.route : route;
                       if (target) {
                         mapApiRef.current?.highlightRoute(target);
-                        if (window.innerWidth < 768) setSheetOpen(false);
+                        if (isMobile) setSheetOpen(false);
                       }
                     }}
                     onSelectStation={(id) => handleSelectStation(id)}
@@ -1743,7 +1743,7 @@ export default function App() {
                                         {displayName}
                                       </span>
                                       {vis.colorName && (
-                                        <span className="shrink-0 text-[10.5px] font-semibold text-muted-foreground">
+                                        <span className="shrink-0 text-[11px] font-semibold text-muted-foreground">
                                           · {vis.colorName}
                                         </span>
                                       )}
@@ -1918,7 +1918,7 @@ export default function App() {
                                   {!isOperational && (
                                     <Badge
                                       variant="secondary"
-                                      className="h-4.5 shrink-0 px-1.5 text-[10px] font-semibold text-muted-foreground"
+                                      className="h-5 shrink-0 px-1.5 text-[11px] font-semibold text-muted-foreground"
                                     >
                                       Belum beroperasi
                                     </Badge>
@@ -2048,8 +2048,10 @@ export default function App() {
           )}
         </div>
 
-        {/* HUD Live GPS Tracking di Peta (mengacu mutlak pada activeTrackingSession) */}
-        {activeTrackingSession && trackingProgress && (
+        {/* HUD Live GPS Tracking di Peta (di desktop hanya tampil bila sidebar tidak sedang menampilkan kartu GPS di tab Rute) */}
+        {activeTrackingSession &&
+          trackingProgress &&
+          (isMobile || tab !== "rute" || Boolean(selectedStation || selectedLine)) && (
           <div
             role="region"
             aria-label="Status live GPS tracking"
@@ -2159,7 +2161,9 @@ export default function App() {
         )}
 
         {/* Banner Ringkasan Auto-Stop saat Tiba di Tujuan pada Peta */}
-        {!activeTrackingSession && trackingCompletedSummary && (
+        {!activeTrackingSession &&
+          trackingCompletedSummary &&
+          (isMobile || tab !== "rute" || Boolean(selectedStation || selectedLine)) && (
           <div
             role="status"
             aria-live="polite"
@@ -2174,7 +2178,7 @@ export default function App() {
                   Pelacakan GPS otomatis berhenti
                 </p>
                 <p className="mt-0.5 text-[11px] text-muted-foreground">
-                  Anda telah tiba di {trackingCompletedSummary.stationName}.
+                  Tiba di {trackingCompletedSummary.stationName}.
                 </p>
               </div>
               <Button
@@ -2590,7 +2594,7 @@ export default function App() {
                 <div key={src.title} className="space-y-1 p-3">
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <span className="font-semibold text-foreground">{src.title}</span>
-                    <Badge variant="secondary" className="text-[10px] font-medium">
+                    <Badge variant="secondary" className="text-[11px] font-medium">
                       {src.badge}
                     </Badge>
                   </div>

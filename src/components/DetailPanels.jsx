@@ -111,7 +111,7 @@ export function PeriodFilterTabs({
   disableAllEmpty = false,
 }) {
   return (
-    <div role="tablist" aria-label={ariaLabel} className={className}>
+    <div role="group" aria-label={ariaLabel} className={className}>
       {periods.map((p) => {
         const PeriodIcon = p.icon;
         const count = counts[p.id] || 0;
@@ -121,9 +121,8 @@ export function PeriodFilterTabs({
           <button
             key={p.id}
             type="button"
-            role="tab"
             disabled={disabled}
-            aria-selected={active}
+            aria-pressed={active}
             title={`${p.label} (${p.range} WIB) · ${count} jadwal`}
             onClick={() => onSelect(p.id)}
             className={`flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 transition-all md:min-h-10 ${itemClassName} ${
@@ -191,14 +190,13 @@ export function FareInfoCard({ fareInfo, className = "" }) {
           Tarif &amp; saldo tap
         </CardTitle>
         <div
-          role="tablist"
+          role="group"
           aria-label="Mode tarif sekali jalan atau pulang-pergi"
           className="inline-flex gap-2 rounded-xl bg-muted p-1"
         >
           <button
             type="button"
-            role="tab"
-            aria-selected={!isRoundTrip}
+            aria-pressed={!isRoundTrip}
             onClick={() => setIsRoundTrip(false)}
             className={`min-h-11 cursor-pointer rounded-lg px-3 text-xs font-bold transition-colors md:h-9 md:min-h-0 ${
               !isRoundTrip
@@ -210,8 +208,7 @@ export function FareInfoCard({ fareInfo, className = "" }) {
           </button>
           <button
             type="button"
-            role="tab"
-            aria-selected={isRoundTrip}
+            aria-pressed={isRoundTrip}
             onClick={() => setIsRoundTrip(true)}
             className={`min-h-11 cursor-pointer rounded-lg px-3 text-xs font-bold transition-colors md:h-9 md:min-h-0 ${
               isRoundTrip
@@ -1347,14 +1344,13 @@ export function StationDetailPanel({
           {/* Pilihan tampilan jadwal: Akan datang vs Semua jadwal tersedia hari ini */}
           {(board.allItems?.length || 0) > 0 && (
             <div
-              role="tablist"
+              role="group"
               aria-label="Tampilan jadwal stasiun"
               className="grid grid-cols-2 gap-2 rounded-2xl bg-muted p-1.5"
             >
               <button
                 type="button"
-                role="tab"
-                aria-selected={boardTab === "upcoming"}
+                aria-pressed={boardTab === "upcoming"}
                 onClick={() => {
                   setBoardTab("upcoming");
                   setExpandedRowKey(null);
@@ -1370,8 +1366,7 @@ export function StationDetailPanel({
               </button>
               <button
                 type="button"
-                role="tab"
-                aria-selected={boardTab === "all"}
+                aria-pressed={boardTab === "all"}
                 onClick={() => {
                   setBoardTab("all");
                   setExpandedRowKey(null);

@@ -595,7 +595,7 @@ export default function RoutePlanner({
   const dayDeparturesCard = showDayDepartures ? (
     <Card
       size="sm"
-      className="gap-0 overflow-hidden rounded-2xl border border-border/80 bg-card py-0 shadow-xs ring-0"
+      className="gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card py-0 shadow-xs ring-0"
     >
       <div className="flex items-center justify-between gap-2 border-b border-border/60 bg-muted/35 px-4 py-2.5">
         <span className="truncate text-xs font-bold tracking-wide text-muted-foreground uppercase">
@@ -694,7 +694,7 @@ export default function RoutePlanner({
           size="sm"
           role="status"
           aria-live="polite"
-          className="gap-0 overflow-hidden rounded-2xl border border-primary/40 bg-card py-0 shadow-xs ring-0"
+          className="gap-0 overflow-hidden rounded-3xl border border-primary/40 bg-card py-0 shadow-xs ring-0"
         >
           <div className="flex items-start justify-between gap-2 bg-primary/10 px-4 py-3">
             <div className="min-w-0">
@@ -714,7 +714,7 @@ export default function RoutePlanner({
                 {trackingCompletedSummary.stationName}.
               </p>
               <p className="mt-0.5 text-[11px] text-muted-foreground">
-                Filter jadwal terakhir Anda tetap dipertahankan.
+                Filter jadwal terakhir tetap dipertahankan.
               </p>
             </div>
             <Button
@@ -735,7 +735,7 @@ export default function RoutePlanner({
       {activeTrackingSession && trackingProgress && (
         <Card
           size="sm"
-          className="gap-0 overflow-hidden rounded-2xl border border-primary/40 bg-card py-0 shadow-sm ring-0"
+          className="gap-0 overflow-hidden rounded-3xl border border-primary/40 bg-card py-0 shadow-sm ring-0"
         >
           <div className="flex items-start justify-between gap-2 bg-primary/10 px-4 py-3">
             <div className="min-w-0">
@@ -890,7 +890,7 @@ export default function RoutePlanner({
                           >
                             <span>Naik jadwal {dep.departTime}</span>
                             {dep.platform && (
-                              <span className="rounded bg-primary-foreground/20 px-1.5 py-0.5 text-[10px] font-semibold">
+                              <span className="rounded bg-primary-foreground/20 px-1.5 py-0.5 text-[11px] font-semibold">
                                 P{dep.platform}
                               </span>
                             )}
@@ -961,7 +961,7 @@ export default function RoutePlanner({
       )}
 
       {/* Kartu Rencanakan Perjalanan */}
-      <Card size="sm" className="gap-3 overflow-visible rounded-2xl border border-border/80 bg-card py-4 shadow-xs ring-0">
+      <Card size="sm" className="gap-3 overflow-visible rounded-3xl border border-border/80 bg-card py-4 shadow-xs ring-0">
         <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 py-0">
           <div>
             <CardTitle className="text-base font-extrabold tracking-tight text-foreground">
@@ -1330,9 +1330,9 @@ export default function RoutePlanner({
           size="sm"
           role="region"
           aria-label="Mode cepat sudah di kereta"
-          className="gap-0 overflow-visible rounded-2xl border border-primary/40 bg-card py-0 shadow-sm ring-0"
+          className="gap-0 overflow-visible rounded-3xl border border-primary/40 bg-card py-0 shadow-sm ring-0"
         >
-          <div className="flex items-start justify-between gap-2 rounded-t-2xl border-b border-border/60 bg-primary/10 px-4 py-3">
+          <div className="flex items-start justify-between gap-2 rounded-t-3xl border-b border-border/60 bg-primary/10 px-4 py-3">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
                 <Badge className="h-5 gap-1 rounded-full bg-primary px-2 text-[11px] font-bold text-primary-foreground">
@@ -1347,11 +1347,11 @@ export default function RoutePlanner({
               </div>
               <p className="mt-1.5 text-xs font-extrabold text-foreground">
                 {quickOnboard.locating
-                  ? "Mendeteksi stasiun terdekat dari lokasimu…"
+                  ? "Mendeteksi stasiun terdekat dari lokasi saat ini…"
                   : quickOnboard.transitStationName
                     ? `Transit di ${quickOnboard.transitStationName}. Pilih koridor & jadwal lanjutan.`
                     : quickOnboard.station
-                      ? `Kamu terdeteksi di sekitar ${quickOnboard.station.name}. Naik kereta arah mana?`
+                      ? `Lokasi terdeteksi di sekitar ${quickOnboard.station.name}. Naik kereta arah mana?`
                       : "Pilih stasiun saat ini untuk mulai live tracking"}
               </p>
             </div>
@@ -1400,11 +1400,11 @@ export default function RoutePlanner({
             {!quickOnboard.locating && quickOnboard.nearbyStations?.length > 1 && (
               <div className="space-y-1.5">
                 <span className="block text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
-                  Stasiun terdekat di sekitarmu
+                  Stasiun terdekat di sekitar
                 </span>
                 <div
                   role="group"
-                  aria-label="Pilih stasiun terdekat di sekitar lokasimu"
+                  aria-label="Pilih stasiun terdekat di sekitar lokasi"
                   className="flex flex-wrap gap-1.5"
                 >
                   {quickOnboard.nearbyStations.map((item) => {
@@ -1605,7 +1605,7 @@ export default function RoutePlanner({
               {hasRoutePrefs && (
                 <Card
                   size="sm"
-                  className="gap-0 overflow-hidden rounded-2xl border border-border/80 bg-card py-0 shadow-xs ring-0"
+                  className="gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card py-0 shadow-xs ring-0"
                 >
                   <button
                     type="button"
@@ -1789,7 +1789,7 @@ export default function RoutePlanner({
               {routeOptions.length > 1 && (
                 <Card
                   size="sm"
-                  className="gap-0 overflow-hidden rounded-2xl border border-border/80 bg-card py-0 shadow-xs ring-0"
+                  className="gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card py-0 shadow-xs ring-0"
                 >
                   <div className="flex items-center justify-between border-b border-border/60 bg-muted/35 px-4 py-2">
                     <span className="text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
@@ -1928,7 +1928,7 @@ export default function RoutePlanner({
               {/* Kartu Tiket / Boarding Pass Rute Terpilih */}
               <Card
                 size="sm"
-                className="gap-0 overflow-hidden rounded-2xl border border-border/80 bg-card py-0 shadow-sm ring-0"
+                className="gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card py-0 shadow-sm ring-0"
               >
                 <div className="bg-primary px-4 pt-4 pb-4 text-primary-foreground dark:bg-accent dark:text-accent-foreground">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -2020,6 +2020,11 @@ export default function RoutePlanner({
                       </Button>
                     </div>
                   </div>
+                  {!isTrackingThisTrip && !canTrackRoute && trackingEligibility?.reason && (
+                    <p className="mt-2 text-xs font-medium text-primary-foreground/85 dark:text-muted-foreground">
+                      {trackingEligibility.reason}
+                    </p>
+                  )}
 
                   {/* Strip Visual Asal --- [Ikon Moda] --- Tujuan */}
                   <div className="mt-3.5 flex items-center gap-2.5 rounded-2xl bg-primary-foreground/12 px-3 py-2.5 dark:border dark:border-border/60 dark:bg-background/50">
@@ -2098,16 +2103,15 @@ export default function RoutePlanner({
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="font-bold text-foreground">Tarif &amp; saldo kartu</span>
                           <div
-                            role="tablist"
+                            role="group"
                             aria-label="Pilih sekali jalan atau pulang-pergi"
                             className="inline-flex gap-1 rounded-xl bg-muted p-1"
                           >
                             <button
                               type="button"
-                              role="tab"
-                              aria-selected={!isRoundTrip}
+                              aria-pressed={!isRoundTrip}
                               onClick={() => setTripType("oneway")}
-                              className={`min-h-9 cursor-pointer rounded-lg px-2.5 text-xs font-bold transition-colors md:h-8 md:min-h-0 ${
+                              className={`min-h-10 cursor-pointer rounded-lg px-2.5 text-xs font-bold transition-colors md:h-8 md:min-h-0 ${
                                 !isRoundTrip
                                   ? "bg-card text-foreground shadow-2xs"
                                   : "text-muted-foreground hover:text-foreground"
@@ -2117,10 +2121,9 @@ export default function RoutePlanner({
                             </button>
                             <button
                               type="button"
-                              role="tab"
-                              aria-selected={isRoundTrip}
+                              aria-pressed={isRoundTrip}
                               onClick={() => setTripType("roundtrip")}
-                              className={`min-h-9 cursor-pointer rounded-lg px-2.5 text-xs font-bold transition-colors md:h-8 md:min-h-0 ${
+                              className={`min-h-10 cursor-pointer rounded-lg px-2.5 text-xs font-bold transition-colors md:h-8 md:min-h-0 ${
                                 isRoundTrip
                                   ? "bg-card text-foreground shadow-2xs"
                                   : "text-muted-foreground hover:text-foreground"
