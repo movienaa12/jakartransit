@@ -225,10 +225,13 @@ export default function App() {
   // State khusus mode live GPS tracking (terisolasi penuh dari scheduleTimeFilter & findRouteOptions)
   const [activeTrackingSession, setActiveTrackingSession] = useState(null);
   const [trackingProgress, setTrackingProgress] = useState(null);
+  const [trackingCompletedSummary, setTrackingCompletedSummary] = useState(null);
   const watchIdRef = useRef(null);
   const trackingSessionRef = useRef(null);
+  const trackingProgressRef = useRef(null);
   const lastGpsFixRef = useRef(null);
   trackingSessionRef.current = activeTrackingSession;
+  trackingProgressRef.current = trackingProgress;
 
   useEffect(() => {
     if (scheduleTimeFilter) return;
@@ -614,8 +617,11 @@ export default function App() {
 
       lastGpsFixRef.current = null;
       trackingSessionRef.current = session;
+      const initialProgress = evaluateTrackingProgress(session, null, null);
+      trackingProgressRef.current = initialProgress;
+      setTrackingCompletedSummary(null);
       setActiveTrackingSession(session);
-      setTrackingProgress(evaluateTrackingProgress(session, null, null));
+      setTrackingProgress(initialProgress);
       mapApiRef.current?.highlightRoute(session.route);
       showToast(
         resolved.resolvedFromAnytime
@@ -641,7 +647,34 @@ export default function App() {
             follow: currentSession.isFollowingMap,
             lowAccuracy,
           });
-          setTrackingProgress((prev) => evaluateTrackingProgress(currentSession, fix, prev));
+          const nextProgress = evaluateTrackingProgress(
+            currentSession,
+            fix,
+            trackingProgressRef.current
+          );
+          if (nextProgress?.shouldAutoStop) {
+            if (watchIdRef.current !== null && navigator.geolocation) {
+              navigator.geolocation.clearWatch(watchIdRef.current);
+              watchIdRef.current = null;
+            }
+            const stationName =
+              nextProgress.arrivedStationName || currentSession.route.to?.name || "tujuan";
+            lastGpsFixRef.current = null;
+            trackingSessionRef.current = null;
+            trackingProgressRef.current = null;
+            setActiveTrackingSession(null);
+            setTrackingProgress(null);
+            setTrackingCompletedSummary({
+              stationName,
+              departureTime: currentSession.departureTime,
+              arrivedTime: nextProgress.etaTime,
+              lockedTripId: currentSession.lockedTripId,
+            });
+            showToast(`Tiba di ${stationName} · pelacakan GPS otomatis berhenti`, 4200);
+            return;
+          }
+          trackingProgressRef.current = nextProgress;
+          setTrackingProgress(nextProgress);
         },
         (err) => {
           const currentSession = trackingSessionRef.current;
@@ -667,6 +700,7 @@ export default function App() {
     }
     lastGpsFixRef.current = null;
     trackingSessionRef.current = null;
+    trackingProgressRef.current = null;
     setActiveTrackingSession(null);
     setTrackingProgress(null);
     showToast("Live tracking dihentikan · kembali ke filter jadwal");
@@ -1209,6 +1243,8 @@ export default function App() {
                     activeTrackingSession={activeTrackingSession}
                     trackingProgress={trackingProgress}
                     trackingEligibility={trackingEligibility}
+                    trackingCompletedSummary={trackingCompletedSummary}
+                    onDismissTrackingSummary={() => setTrackingCompletedSummary(null)}
                     onStartTracking={handleStartTracking}
                     onStopTracking={handleStopTracking}
                     onToggleFollowMap={handleToggleFollowMap}
@@ -1710,6 +1746,39 @@ export default function App() {
                 className="h-9 shrink-0 cursor-pointer rounded-full px-2.5 text-xs font-bold"
               >
                 Selesai
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {/* Banner Ringkasan Auto-Stop saat Tiba di Tujuan pada Peta */}
+        {!activeTrackingSession && trackingCompletedSummary && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="absolute right-16 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-3 z-20 max-w-sm rounded-2xl border border-primary/40 bg-card/95 p-3 shadow-lg backdrop-blur-md md:top-3 md:right-auto md:bottom-auto md:left-3"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <Badge className="h-5 rounded-full bg-primary px-2 text-[11px] font-bold text-primary-foreground">
+                  Tiba di tujuan · {trackingCompletedSummary.arrivedTime}
+                </Badge>
+                <p className="mt-1 text-xs font-extrabold text-foreground">
+                  Pelacakan GPS otomatis berhenti
+                </p>
+                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  Anda telah tiba di {trackingCompletedSummary.stationName}.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Tutup ringkasan kedatangan"
+                onClick={() => setTrackingCompletedSummary(null)}
+                className="size-10 shrink-0 cursor-pointer rounded-full text-muted-foreground hover:text-foreground md:size-8"
+              >
+                <X className="size-4" aria-hidden="true" />
               </Button>
             </div>
           </div>

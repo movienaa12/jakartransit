@@ -4298,9 +4298,17 @@ export function evaluateTrackingProgress(session, gpsFix = null, previousProgres
 
   let passedStopIndex = Math.min(lastIdx, Math.max(0, previousProgress?.passedStopIndex ?? 0));
   let isArrived = Boolean(previousProgress?.isArrived);
+  let shouldAutoStop = false;
   let distanceToNearestMeters = previousProgress?.distanceToNearestMeters ?? null;
+  let distanceToDestinationMeters = previousProgress?.distanceToDestinationMeters ?? null;
   let coords = previousProgress?.coords ?? null;
   let signalStatus = isLowSignal ? "low" : "good";
+
+  const originStation = stops[0]?.station || session.route?.from || null;
+  const destStation = stops[lastIdx]?.station || session.route?.to || null;
+  const hasDistinctDestination = Boolean(
+    originStation && destStation && originStation.id !== destStation.id && stops.length >= 2
+  );
 
   if (!isLowSignal) {
     coords = { lat: gpsFix.lat, lng: gpsFix.lng };
@@ -4317,16 +4325,30 @@ export function evaluateTrackingProgress(session, gpsFix = null, previousProgres
     }
     distanceToNearestMeters = Number.isFinite(bestDist) ? Math.round(bestDist) : null;
 
+    const distToDest =
+      destStation && Number.isFinite(destStation.lat) && Number.isFinite(destStation.lng)
+        ? haversineMeters(coords, destStation)
+        : Infinity;
+    const distToOrigin =
+      originStation && Number.isFinite(originStation.lat) && Number.isFinite(originStation.lng)
+        ? haversineMeters(coords, originStation)
+        : Infinity;
+    distanceToDestinationMeters = Number.isFinite(distToDest) ? Math.round(distToDest) : null;
+
     if (bestDist <= GPS_CORRIDOR_MAX_METERS) {
       passedStopIndex = previousProgress
         ? Math.min(lastIdx, Math.max(previousProgress.passedStopIndex ?? 0, bestIdx))
         : bestIdx;
-      const destStation = stops[lastIdx].station;
-      const distToDest =
-        destStation && Number.isFinite(destStation.lat) && Number.isFinite(destStation.lng)
-          ? haversineMeters(coords, destStation)
-          : Infinity;
-      isArrived = passedStopIndex === lastIdx && distToDest <= GPS_ARRIVAL_RADIUS_METERS;
+    }
+
+    const movedTowardDest = passedStopIndex > 0 || distToDest < distToOrigin;
+    if (hasDistinctDestination && movedTowardDest && distToDest <= GPS_ARRIVAL_RADIUS_METERS) {
+      passedStopIndex = lastIdx;
+      isArrived = true;
+      shouldAutoStop = true;
+    } else {
+      isArrived = false;
+      shouldAutoStop = false;
     }
   }
 
@@ -4362,7 +4384,10 @@ export function evaluateTrackingProgress(session, gpsFix = null, previousProgres
     remainingStops,
     totalStops: stops.length,
     distanceToNearestMeters,
+    distanceToDestinationMeters,
     isArrived,
+    shouldAutoStop,
+    arrivedStationName: isArrived ? destStation?.name || null : null,
     etaSec,
     etaTime: safeClockOf(etaSec),
     remainingMinutes,

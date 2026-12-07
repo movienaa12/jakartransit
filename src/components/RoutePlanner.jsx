@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowRight,
   ArrowUpDown,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
   ChevronUp,
@@ -18,6 +19,7 @@ import {
   SlidersHorizontal,
   Square,
   Ticket,
+  X,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -390,6 +392,8 @@ export default function RoutePlanner({
   activeTrackingSession = null,
   trackingProgress = null,
   trackingEligibility = null,
+  trackingCompletedSummary = null,
+  onDismissTrackingSummary,
   onStartTracking,
   onStopTracking,
   onToggleFollowMap,
@@ -666,6 +670,49 @@ export default function RoutePlanner({
 
   return (
     <div className="flex flex-col gap-4">
+      {/* Banner Ringkasan Auto-Stop saat Tiba di Tujuan */}
+      {!activeTrackingSession && trackingCompletedSummary && (
+        <Card
+          size="sm"
+          role="status"
+          aria-live="polite"
+          className="gap-0 overflow-hidden rounded-2xl border border-primary/40 bg-card py-0 shadow-xs ring-0"
+        >
+          <div className="flex items-start justify-between gap-2 bg-primary/10 px-4 py-3">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Badge className="h-5 gap-1 rounded-full bg-primary px-2 text-[11px] font-bold text-primary-foreground">
+                  <CheckCircle2 className="size-3" aria-hidden="true" />
+                  Tiba di tujuan
+                </Badge>
+                {trackingCompletedSummary.arrivedTime && (
+                  <span className="text-[11px] font-bold tabular-nums text-muted-foreground">
+                    {trackingCompletedSummary.arrivedTime} WIB
+                  </span>
+                )}
+              </div>
+              <p className="mt-1.5 text-xs font-extrabold text-foreground">
+                Pelacakan GPS otomatis berhenti karena sudah tiba di{" "}
+                {trackingCompletedSummary.stationName}.
+              </p>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">
+                Filter jadwal terakhir Anda tetap dipertahankan.
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Tutup ringkasan kedatangan"
+              onClick={onDismissTrackingSummary}
+              className="size-11 shrink-0 cursor-pointer rounded-full text-muted-foreground hover:text-foreground md:size-8"
+            >
+              <X className="size-4" aria-hidden="true" />
+            </Button>
+          </div>
+        </Card>
+      )}
+
       {/* Kartu Live GPS Tracking Aktif (terisolasi dari filter jadwal & jelajah rute lain) */}
       {activeTrackingSession && trackingProgress && (
         <Card

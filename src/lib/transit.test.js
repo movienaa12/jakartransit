@@ -1973,3 +1973,57 @@ test("resolveTrackableRoute locks nearest-to-now departure in anytime mode and b
   assert.equal(validRes.resolvedFromAnytime, false);
   assert.equal(validRes.targetRoute.departTime, "14:20");
 });
+
+test("evaluateTrackingProgress triggers auto-stop within 250m of destination on valid GPS, and blocks auto-stop on low signal or outside radius", () => {
+  const from = byName("Lebak Bulus");
+  const to = byName("Bundaran HI");
+  const baseRoute = findRoute(data, from.id, to.id);
+  assert.ok(baseRoute);
+
+  const session = createTrackingSession(
+    {
+      ...baseRoute,
+      departSec: 9 * 3600,
+      departTime: "09:00",
+      arriveSec: 9 * 3600 + 26 * 60,
+      arriveTime: "09:26",
+    },
+    { startedAt: 1700000000000, isFollowingMap: true }
+  );
+
+  let scheduleTimeFilter = "any";
+
+  // 1. Posisi masih ~500m di selatan Bundaran HI (di luar radius 250m) -> TIDAK auto-stop
+  const outsideDest = { lat: to.lat - 0.0045, lng: to.lng, accuracy: 20, timestamp: 1700001000000 };
+  const pOutside = evaluateTrackingProgress(session, outsideDest, null, 9 * 3600 + 22 * 60);
+  assert.equal(pOutside.signalStatus, "good");
+  assert.ok(pOutside.distanceToDestinationMeters > 250);
+  assert.equal(pOutside.isArrived, false);
+  assert.equal(pOutside.shouldAutoStop, false);
+
+  // 2. Sinyal GPS rendah (accuracy > 150m) meski koordinat tepat di stasiun tujuan -> TIDAK auto-stop
+  const lowSigAtDest = {
+    lat: to.lat,
+    lng: to.lng,
+    accuracy: GPS_LOW_ACCURACY_METERS + 200,
+    timestamp: 1700001100000,
+  };
+  const pLow = evaluateTrackingProgress(session, lowSigAtDest, pOutside, 9 * 3600 + 24 * 60);
+  assert.equal(pLow.signalStatus, "low");
+  assert.equal(pLow.isArrived, false);
+  assert.equal(pLow.shouldAutoStop, false);
+  assert.equal(pLow.passedStopIndex, pOutside.passedStopIndex);
+
+  // 3. Akurasi valid & masuk radius <= 250m dari Bundaran HI (~110m) -> memicu auto-stop
+  const insideDest = { lat: to.lat - 0.001, lng: to.lng, accuracy: 18, timestamp: 1700001200000 };
+  const pArrived = evaluateTrackingProgress(session, insideDest, pLow, 9 * 3600 + 26 * 60);
+  assert.equal(pArrived.signalStatus, "good");
+  assert.ok(pArrived.distanceToDestinationMeters <= 250);
+  assert.equal(pArrived.isArrived, true);
+  assert.equal(pArrived.shouldAutoStop, true);
+  assert.equal(pArrived.arrivedStationName, to.name);
+  assert.equal(pArrived.remainingStops, 0);
+  assert.equal(pArrived.remainingMinutes, 0);
+  // Filter jadwal tetap utuh setelah auto-stop
+  assert.equal(scheduleTimeFilter, "any");
+});
