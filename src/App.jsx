@@ -90,6 +90,7 @@ import {
   pickNearestTransitDeparture,
   resolveScheduleFilterSec,
   resolveTrackableRoute,
+  resolveTransitLookupNow,
   snapPointToPolylines,
   sortLines,
 } from "@/lib/transit.js";
@@ -156,43 +157,53 @@ function ModeFilterPills({ mode, onChange, elevated = false }) {
   ];
 
   return (
-    <div
-      role="group"
-      aria-label="Saring moda transportasi"
-      className="ptj-no-scrollbar -mx-1 flex items-center gap-2 overflow-x-auto px-1 py-0.5"
-    >
-      {pills.map((p) => {
-        const active = mode === p.id;
-        return (
-          <Button
-            key={p.id}
-            type="button"
-            size="sm"
-            variant={active ? "default" : "outline"}
-            aria-pressed={active}
-            onClick={() => onChange(p.id)}
-            className={`h-11 shrink-0 cursor-pointer rounded-full pr-3.5 pl-1.5 text-xs font-bold transition-colors active:scale-95 md:h-9 ${active
-                ? "border-primary bg-primary text-primary-foreground shadow-sm hover:bg-primary/90"
-                : elevated
-                  ? "border-border/80 bg-card/95 text-foreground shadow-sm backdrop-blur-md hover:bg-muted dark:bg-card/95 dark:hover:bg-muted"
-                  : "border-border/80 bg-card text-foreground hover:bg-muted dark:bg-card dark:hover:bg-muted"
-              }`}
-          >
-            <span
-              aria-hidden="true"
-              className={`flex size-6 shrink-0 items-center justify-center rounded-md ${active
-                  ? "bg-primary-foreground/20 text-primary-foreground"
-                  : p.bgClass
-                    ? `${p.bgClass} text-primary-foreground shadow-2xs`
-                    : "bg-muted text-foreground"
+    <div className="relative">
+      <div
+        role="group"
+        aria-label="Saring moda transportasi"
+        className={`ptj-no-scrollbar -mx-1 flex items-center gap-2 overflow-x-auto py-0.5 pl-1 ${
+          elevated ? "pr-1" : "pr-7"
+        }`}
+      >
+        {pills.map((p) => {
+          const active = mode === p.id;
+          return (
+            <Button
+              key={p.id}
+              type="button"
+              size="sm"
+              variant={active ? "default" : "outline"}
+              aria-pressed={active}
+              onClick={() => onChange(p.id)}
+              className={`h-11 shrink-0 cursor-pointer rounded-full pr-3.5 pl-1.5 text-xs font-bold transition-colors active:scale-95 md:h-9 ${active
+                  ? "border-primary bg-primary text-primary-foreground shadow-sm hover:bg-primary/90"
+                  : elevated
+                    ? "border-border/80 bg-card/95 text-foreground shadow-sm backdrop-blur-md hover:bg-muted dark:bg-card/95 dark:hover:bg-muted"
+                    : "border-border/80 bg-card text-foreground hover:bg-muted dark:bg-card dark:hover:bg-muted"
                 }`}
             >
-              <ModeIcon mode={p.id} className="size-3.5" />
-            </span>
-            <span>{p.label}</span>
-          </Button>
-        );
-      })}
+              <span
+                aria-hidden="true"
+                className={`flex size-6 shrink-0 items-center justify-center rounded-md ${active
+                    ? "bg-primary-foreground/20 text-primary-foreground"
+                    : p.bgClass
+                      ? `${p.bgClass} text-primary-foreground shadow-2xs`
+                      : "bg-muted text-foreground"
+                  }`}
+              >
+                <ModeIcon mode={p.id} className="size-3.5" />
+              </span>
+              <span>{p.label}</span>
+            </Button>
+          );
+        })}
+      </div>
+      {!elevated && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 -right-1 w-8 bg-gradient-to-l from-background via-background/80 to-transparent"
+        />
+      )}
     </div>
   );
 }
@@ -952,10 +963,14 @@ export default function App() {
     if (transferIndex === null || transferIndex === undefined) return [];
     const transfer = activeTrackingSession.transfers?.[transferIndex];
     if (!transfer) return [];
+    const isAtTransfer = handoff?.phase === "at_station";
+    const lookupNow = isAtTransfer
+      ? nowWIB()
+      : resolveTransitLookupNow(nowWIB(), preview?.arrivalSec);
     return getTransitHandoffDepartures(transfer, {
       stationById,
       lineById,
-      now: nowWIB(),
+      now: lookupNow,
       limit: 3,
       includeRecentMinutes: 0,
       maxFutureMinutes: HUB_TRANSIT_MAX_FUTURE_MINUTES,
@@ -967,6 +982,7 @@ export default function App() {
     trackingProgress?.transitHandoff?.transferIndex,
     trackingProgress?.upcomingTransitPreview?.kind,
     trackingProgress?.upcomingTransitPreview?.transferIndex,
+    trackingProgress?.upcomingTransitPreview?.arrivalSec,
     stationById,
     lineById,
     clockTick,
@@ -995,15 +1011,31 @@ export default function App() {
     if (!activeTrackingSession || !hubTransitStation) return [];
     const currentLineId =
       activeTrackingSession.route?.legs?.find((l) => l.type === "ride")?.line?.id || null;
+    const isAtHub = Boolean(trackingProgress?.quickHubTransit?.station);
+    const hubArrivalSec = isAtHub
+      ? null
+      : trackingProgress?.upcomingTransitPreview?.kind === "hub_option"
+        ? trackingProgress.upcomingTransitPreview.arrivalSec
+        : null;
+    const lookupNow = resolveTransitLookupNow(nowWIB(), hubArrivalSec);
     return getUpcomingHubTransitOptions(hubTransitStation, {
       currentLineId,
       stationById,
       lineById,
-      now: nowWIB(),
+      now: lookupNow,
       maxFutureMinutes: HUB_TRANSIT_MAX_FUTURE_MINUTES,
       limit: 3,
     });
-  }, [activeTrackingSession, hubTransitStation, stationById, lineById, clockTick]);
+  }, [
+    activeTrackingSession,
+    hubTransitStation,
+    trackingProgress?.quickHubTransit?.station,
+    trackingProgress?.upcomingTransitPreview?.kind,
+    trackingProgress?.upcomingTransitPreview?.arrivalSec,
+    stationById,
+    lineById,
+    clockTick,
+  ]);
 
   const handleConfirmTransitHandoff = useCallback(
     (transferIndex, departure) => {
@@ -1037,10 +1069,17 @@ export default function App() {
       if (!station) return;
       const currentLineId =
         trackingSessionRef.current?.route?.legs?.find((l) => l.type === "ride")?.line?.id || null;
+      const isAtHub = Boolean(trackingProgressRef.current?.quickHubTransit?.station);
+      const hubArrivalSec = isAtHub
+        ? null
+        : trackingProgressRef.current?.upcomingTransitPreview?.kind === "hub_option"
+          ? trackingProgressRef.current.upcomingTransitPreview.arrivalSec
+          : null;
+      const lookupNow = resolveTransitLookupNow(nowWIB(), hubArrivalSec);
       const allOpts = getQuickOnboardOptions(station, {
         stationById,
         lineById,
-        now: nowWIB(),
+        now: lookupNow,
       });
       const otherLineOpts = currentLineId
         ? allOpts.filter((o) => o.lineId !== currentLineId)
@@ -2293,8 +2332,11 @@ export default function App() {
                   hudTransferIdx !== null &&
                   transitHandoffDepartures.length > 0 && (
                     <div className="mt-2.5 border-t border-border/60 pt-2">
-                      <span className="mb-1.5 block text-[11px] font-semibold text-muted-foreground">
+                      <span className="mb-1.5 block text-[11px] font-semibold text-muted-foreground tabular-nums">
                         Lanjutan · {hudTransitName}
+                        {hudHandoff?.phase !== "at_station" && hudPreview?.arrivalTime
+                          ? ` · tiba ~${hudPreview.arrivalTime}`
+                          : ""}
                       </span>
                       <div className="divide-y divide-border/50 overflow-hidden rounded-xl border border-border/60 bg-muted/35">
                         {transitHandoffDepartures.slice(0, 2).map((dep) => {
@@ -2347,8 +2389,11 @@ export default function App() {
                   hubTransitStation && (
                     <div className="mt-2.5 border-t border-border/60 pt-2">
                       <div className="mb-1.5 flex items-center justify-between gap-2">
-                        <span className="truncate text-[11px] font-semibold text-muted-foreground">
+                        <span className="truncate text-[11px] font-semibold text-muted-foreground tabular-nums">
                           Lanjutan · {hubTransitStation.name}
+                          {!trackingProgress.quickHubTransit && hudPreview?.arrivalTime
+                            ? ` · tiba ~${hudPreview.arrivalTime}`
+                            : ""}
                         </span>
                         <button
                           type="button"

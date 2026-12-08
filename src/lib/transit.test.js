@@ -49,6 +49,7 @@ import {
   resolveRelativeTripSec,
   resolveScheduleFilterSec,
   resolveTrackableRoute,
+  resolveTransitLookupNow,
   runSearch,
   snapPointToPolylines,
 } from "./transit.js";
@@ -2977,4 +2978,201 @@ test("evaluateTrackingProgress advances Tanah Abang -> BNI City -> Sudirman -> M
   const p4 = evaluateTrackingProgress(session, { lat: sud.lat, lng: sud.lng, accuracy: 15 }, p3, 19 * 3600 + 49 * 60);
   assert.equal(p4.passedStopIndex, 2);
   assert.equal(p4.nextStop?.stationName, "Manggarai");
+});
+
+test("hub continuation schedules anchor to ETA at transit hub instead of current departure-station clock", () => {
+  const cisauk = byName("Cisauk");
+  const serpong = byName("Serpong");
+  const tanahAbang = byName("Tanah Abang");
+  assert.ok(cisauk && serpong && tanahAbang);
+
+  const route = {
+    from: cisauk,
+    to: tanahAbang,
+    sameStation: false,
+    viaLabel: "Langsung",
+    departSec: 21 * 3600 + 26 * 60,
+    departTime: "21:26",
+    arriveSec: 22 * 3600 + 5 * 60,
+    arriveTime: "22:05",
+    legs: [
+      {
+        type: "ride",
+        line: lineById["krl-R"],
+        trainId: "1793",
+        departSec: 21 * 3600 + 26 * 60,
+        departTime: "21:26",
+        arriveSec: 22 * 3600 + 5 * 60,
+        arriveTime: "22:05",
+        minutes: 39,
+        stops: [cisauk, serpong, tanahAbang],
+        stopTimes: [
+          { sec: 21 * 3600 + 26 * 60, time: "21:26" },
+          { sec: 21 * 3600 + 31 * 60, time: "21:31" },
+          { sec: 22 * 3600 + 5 * 60, time: "22:05" },
+        ],
+      },
+    ],
+  };
+
+  const session = createTrackingSession(route, { isQuickOnboard: true, startedAt: 1700000000000 });
+  const now2129 = { dow: 2, sec: 21 * 3600 + 29 * 60 };
+  const prog = evaluateTrackingProgress(
+    session,
+    { lat: cisauk.lat, lng: cisauk.lng, accuracy: 20 },
+    null,
+    now2129.sec
+  );
+  assert.equal(prog.upcomingTransitPreview?.kind, "hub_option");
+  assert.equal(prog.upcomingTransitPreview?.transitStationName, "Tanah Abang");
+  assert.equal(prog.upcomingTransitPreview?.arrivalTime, "22:05");
+
+  const lookupNow = resolveTransitLookupNow(now2129, prog.upcomingTransitPreview.arrivalSec);
+  assert.equal(lookupNow.sec, 22 * 3600 + 5 * 60);
+
+  // Bila sudah tiba/lewat jam ETA, tetap pakai jam sekarang
+  const afterArrivalNow = { dow: 2, sec: 22 * 3600 + 8 * 60 };
+  assert.equal(resolveTransitLookupNow(afterArrivalNow, prog.upcomingTransitPreview.arrivalSec).sec, afterArrivalNow.sec);
+
+  // Pastikan opsi lanjutan di Tanah Abang semuanya >= 22:05 (bukan 21:31)
+  const stById = Object.fromEntries(data.stations.map((s) => [s.id, s]));
+  const opts = getUpcomingHubTransitOptions(tanahAbang, {
+    currentLineId: "krl-R",
+    stationById: stById,
+    lineById,
+    now: lookupNow,
+    maxFutureMinutes: HUB_TRANSIT_MAX_FUTURE_MINUTES,
+    limit: 3,
+  });
+  for (const o of opts) {
+    assert.ok(o.departSec >= 22 * 3600 + 5 * 60, `Jadwal lanjutan ${o.departureTime} tidak boleh sebelum ETA 22:05`);
+  }
+});
+
+test("Quick Onboard adapts next-stop and destination ETA for ~2m delay after grace window and keeps nextStation sequential with debounce", () => {
+  const ta = byName("Tanah Abang");
+  const plm = byName("Palmerah");
+  const kby = byName("Kebayoran");
+  const pdr = byName("Pondok Ranji");
+  const srp = byName("Serpong");
+  assert.ok(ta && plm && kby && pdr && srp);
+
+  const route = {
+    from: ta,
+    to: srp,
+    sameStation: false,
+    viaLabel: "Langsung",
+    departSec: 17 * 3600,
+    departTime: "17:00",
+    arriveSec: 17 * 3600 + 25 * 60,
+    arriveTime: "17:25",
+    legs: [
+      {
+        type: "ride",
+        line: lineById["krl-R"],
+        trainId: "1700",
+        departSec: 17 * 3600,
+        departTime: "17:00",
+        arriveSec: 17 * 3600 + 25 * 60,
+        arriveTime: "17:25",
+        minutes: 25,
+        stops: [ta, plm, kby, pdr, srp],
+        stopTimes: [
+          { sec: 17 * 3600, time: "17:00" },
+          { sec: 17 * 3600 + 5 * 60, time: "17:05" },
+          { sec: 17 * 3600 + 10 * 60, time: "17:10" },
+          { sec: 17 * 3600 + 16 * 60, time: "17:16" },
+          { sec: 17 * 3600 + 25 * 60, time: "17:25" },
+        ],
+      },
+    ],
+  };
+
+  const session = createTrackingSession(route, {
+    startedAt: 1700000000000,
+    isQuickOnboard: true,
+  });
+
+  // 1. Baru menekan "Sudah di kereta" pukul 17:02 (masih dekat asal, grace window <= 2 mnt):
+  //    tidak langsung memicu status terlambat.
+  const pStart = evaluateTrackingProgress(
+    session,
+    { lat: ta.lat, lng: ta.lng, accuracy: 18, timestamp: 1700000000000 },
+    null,
+    17 * 3600 + 2 * 60
+  );
+  assert.equal(pStart.delayOffsetMinutes, 0);
+  assert.equal(pStart.delayStatusLabel, null);
+  assert.equal(pStart.nextStop?.stationName, "Palmerah");
+  assert.equal(pStart.nextStopEtaTime, "17:05");
+  assert.equal(pStart.etaTime, "17:25");
+
+  // 2. 60 detik kemudian (17:03, masih dalam grace window 120 detik) baru mulai melaju ~30% menuju Palmerah:
+  //    toleransi awal tetap menjaga status tenang.
+  const earlySeg = {
+    lat: ta.lat + (plm.lat - ta.lat) * 0.3,
+    lng: ta.lng + (plm.lng - ta.lng) * 0.3,
+    accuracy: 18,
+    timestamp: 1700000060000,
+  };
+  const pGrace = evaluateTrackingProgress(session, earlySeg, pStart, 17 * 3600 + 3 * 60);
+  assert.equal(pGrace.delayOffsetMinutes, 0);
+  assert.equal(pGrace.delayStatusLabel, null);
+  assert.equal(pGrace.nextStop?.stationName, "Palmerah");
+
+  // 3. Lewat grace window (17:05, +3 mnt sejak mulai) posisi baru 60% segmen Tanah Abang -> Palmerah
+  //    (jadwal di 60% = 17:03, aktual = 17:05 -> selisih +2 mnt):
+  //    ETA Stasiun Berikutnya (Palmerah) & Tujuan (Serpong) otomatis menyesuaikan +2 mnt.
+  const midSlow = {
+    lat: ta.lat + (plm.lat - ta.lat) * 0.6,
+    lng: ta.lng + (plm.lng - ta.lng) * 0.6,
+    accuracy: 18,
+    timestamp: 1700000180000,
+  };
+  const pDelayed = evaluateTrackingProgress(session, midSlow, pGrace, 17 * 3600 + 5 * 60);
+  assert.equal(pDelayed.hasDelayCalibration, true);
+  assert.equal(pDelayed.delayOffsetMinutes, 2);
+  assert.equal(pDelayed.delayStatusLabel, "Estimasi +2 mnt dari jadwal 17:00");
+  assert.equal(pDelayed.nextStop?.stationName, "Palmerah");
+  assert.equal(pDelayed.nextStopEtaTime, "17:07");
+  assert.equal(pDelayed.nextStopRemainingMinutes, 2);
+  assert.equal(pDelayed.etaTime, "17:27");
+  assert.equal(pDelayed.remainingMinutes, 22);
+
+  // 4. Tiba di Palmerah pukul 17:07 (dengan sedikit offset GPS lateral ~50m -> snap-to-line):
+  //    nextStation maju berurutan ke Kebayoran, ETA tetap selaras +2 mnt.
+  const pAtPlm = evaluateTrackingProgress(
+    session,
+    { lat: plm.lat + 0.0004, lng: plm.lng, accuracy: 20, timestamp: 1700000300000 },
+    pDelayed,
+    17 * 3600 + 7 * 60
+  );
+  assert.equal(pAtPlm.passedStopIndex, 1);
+  assert.equal(pAtPlm.nextStop?.stationName, "Kebayoran");
+  assert.equal(pAtPlm.nextStopEtaTime, "17:12");
+  assert.equal(pAtPlm.etaTime, "17:27");
+
+  // 5. Noise GPS mundur ke belakang Palmerah tidak membalikkan nextStation ke Palmerah.
+  const pNoiseBack = evaluateTrackingProgress(session, midSlow, pAtPlm, 17 * 3600 + 7 * 60 + 20);
+  assert.equal(pNoiseBack.passedStopIndex, 1);
+  assert.equal(pNoiseBack.nextStop?.stationName, "Kebayoran");
+
+  // 6. Glitch GPS 1x di tepi awal segmen setelah Kebayoran (rawT ~ 0.30) ditahan debounce,
+  //    baru maju ke Pondok Ranji jika dikonfirmasi fix berikutnya.
+  const edgePastKby = {
+    lat: kby.lat + (pdr.lat - kby.lat) * 0.3,
+    lng: kby.lng + (pdr.lng - kby.lng) * 0.3,
+    accuracy: 20,
+    timestamp: 1700000600000,
+  };
+  const pEdge1 = evaluateTrackingProgress(session, edgePastKby, pNoiseBack, 17 * 3600 + 13 * 60 + 45);
+  assert.equal(pEdge1.passedStopIndex, 1);
+  assert.equal(pEdge1.nextStop?.stationName, "Kebayoran");
+  assert.equal(pEdge1.pendingStopAdvanceIdx, 2);
+
+  const pEdge2 = evaluateTrackingProgress(session, edgePastKby, pEdge1, 17 * 3600 + 14 * 60);
+  assert.equal(pEdge2.passedStopIndex, 2);
+  assert.equal(pEdge2.nextStop?.stationName, "Pondok Ranji");
+  assert.equal(pEdge2.nextStopEtaTime, "17:18");
+  assert.equal(pEdge2.etaTime, "17:27");
 });

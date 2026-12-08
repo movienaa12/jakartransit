@@ -756,9 +756,6 @@ export default function RoutePlanner({
         const nearestTransitDep = transitHandoffDepartures[0] || null;
         const previewDepartTime = nearestTransitDep?.departTime || preview?.departTime || null;
         const isLowGps = trackingProgress.signalStatus === "low";
-        const scheduleIdentity = activeTrackingSession.trainId
-          ? `KA ${activeTrackingSession.trainId} · Jadwal ${activeTrackingSession.departureTime}`
-          : `Jadwal ${activeTrackingSession.departureTime}`;
         const updatedClock = Number.isFinite(trackingProgress.updatedAt)
           ? new Date(trackingProgress.updatedAt).toLocaleTimeString("id-ID", {
               hour: "2-digit",
@@ -786,7 +783,7 @@ export default function RoutePlanner({
                         : "Status Live, GPS akurat. Ketuk untuk detail."
                     }
                     onClick={() => setShowTrackingDetails((v) => !v)}
-                    className="-ml-1.5 flex min-h-10 max-w-full cursor-pointer items-center gap-1.5 rounded-xl px-1.5 py-1 text-left text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-muted/70 md:min-h-7"
+                    className="-ml-1.5 flex min-h-10 max-w-full cursor-pointer flex-wrap items-center gap-x-1 gap-y-0.5 rounded-xl px-1.5 py-1 text-left text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-muted/70 md:min-h-7"
                   >
                     <span
                       className={`size-2 shrink-0 rounded-full ${
@@ -797,12 +794,19 @@ export default function RoutePlanner({
                       aria-hidden="true"
                     />
                     <span className="shrink-0 font-bold text-foreground">Live</span>
-                    <span className="truncate tabular-nums">· {scheduleIdentity}</span>
-                    {showTrackingDetails ? (
-                      <ChevronUp className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                    ) : (
-                      <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    {activeTrackingSession.trainId && (
+                      <span className="shrink-0 whitespace-nowrap tabular-nums">
+                        · KA {activeTrackingSession.trainId}
+                      </span>
                     )}
+                    <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap tabular-nums">
+                      · Jadwal {activeTrackingSession.departureTime}
+                      {showTrackingDetails ? (
+                        <ChevronUp className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                      ) : (
+                        <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                      )}
+                    </span>
                   </button>
                   {trackingProgress.delayStatusLabel && (
                     <p
@@ -904,8 +908,8 @@ export default function RoutePlanner({
                 </div>
 
                 {!trackingProgress.isArrived && (
-                  <div className="flex items-center justify-between gap-3 border-t border-border/60 bg-card/60 px-3.5 py-2 text-xs">
-                    <span className="min-w-0 truncate text-muted-foreground">
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-border/60 bg-card/60 px-3.5 py-2 text-xs">
+                    <span className="max-w-full shrink-0 truncate text-muted-foreground">
                       Tujuan{" "}
                       <span className="font-semibold text-foreground">{destName}</span>
                     </span>
@@ -933,8 +937,11 @@ export default function RoutePlanner({
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <span className="flex min-w-0 items-center gap-1.5 font-semibold text-foreground">
                         <Repeat className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-                        <span className="truncate">
+                        <span className="truncate tabular-nums">
                           Lanjutan dari {handoff?.transitStationName || preview?.transitStationName}
+                          {!isAtTransitStation && preview?.arrivalTime
+                            ? ` · tiba ~${preview.arrivalTime}`
+                            : ""}
                         </span>
                       </span>
                       {Number.isFinite(handoff?.distanceMeters) && isAtTransitStation && (
@@ -1025,8 +1032,11 @@ export default function RoutePlanner({
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <span className="flex min-w-0 items-center gap-1.5 font-semibold text-foreground">
                       <Repeat className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-                      <span className="truncate">
+                      <span className="truncate tabular-nums">
                         Lanjutan · {hubTransitStation.name}
+                        {!trackingProgress.quickHubTransit && preview?.arrivalTime
+                          ? ` · tiba ~${preview.arrivalTime}`
+                          : ""}
                       </span>
                     </span>
                     <button
@@ -1170,7 +1180,7 @@ export default function RoutePlanner({
                   id="originInput"
                   label="Stasiun asal (Dari)"
                   visibleLabel="Dari"
-                  placeholder="Pilih stasiun asal…"
+                  placeholder="Stasiun asal"
                   filterType="station"
                   operationalOnly
                   limit={7}
@@ -1185,7 +1195,7 @@ export default function RoutePlanner({
                   id="destInput"
                   label="Stasiun tujuan"
                   visibleLabel="Tujuan"
-                  placeholder="Mau pergi ke mana?"
+                  placeholder="Stasiun tujuan"
                   filterType="station"
                   operationalOnly
                   limit={7}

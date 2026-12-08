@@ -4079,6 +4079,7 @@ export const GPS_TRANSIT_APPROACH_METERS = 1500;
 export const GPS_HUB_TRANSIT_RADIUS_METERS = 300;
 export const GPS_SNAP_TOLERANCE_METERS = 250;
 export const GPS_STATION_PASS_RADIUS_METERS = 200;
+export const QUICK_ONBOARD_GRACE_WINDOW_SEC = 120;
 
 export function extractRoutePolylines(route) {
   if (!route || !Array.isArray(route.legs)) return [];
@@ -4583,6 +4584,17 @@ export function getTransitHandoffDepartures(
 
 export const HUB_TRANSIT_MAX_FUTURE_MINUTES = 30;
 
+export function resolveTransitLookupNow(now = nowWIB(), arrivalSec = null) {
+  const base = now || nowWIB();
+  if (!Number.isFinite(arrivalSec)) return base;
+  const baseSec = Number.isFinite(base.sec) ? base.sec : nowWIB().sec;
+  const baseOpSec = baseSec < 4 * 3600 ? baseSec + 86400 : baseSec;
+  const arrNorm = ((Math.round(arrivalSec) % 86400) + 86400) % 86400;
+  const arrOpSec = arrNorm < 4 * 3600 ? arrNorm + 86400 : arrNorm;
+  if (arrOpSec <= baseOpSec) return base;
+  return { ...base, sec: arrNorm };
+}
+
 // Ambil kereta lanjutan terdekat di stasiun hub untuk pratinjau langsung:
 // hanya yang belum lewat (>= now) dan tidak terlalu jauh (<= maxFutureMinutes).
 export function getUpcomingHubTransitOptions(
@@ -4826,6 +4838,7 @@ export function evaluateTrackingProgress(
   const isLowSignal = !hasValidCoords || (accuracy !== null && accuracy > GPS_LOW_ACCURACY_METERS);
 
   let passedStopIndex = Math.min(lastIdx, Math.max(0, previousProgress?.passedStopIndex ?? 0));
+  let pendingStopAdvanceIdx = previousProgress?.pendingStopAdvanceIdx ?? null;
   let isArrived = Boolean(previousProgress?.isArrived);
   let shouldAutoStop = false;
   let distanceToNearestMeters = previousProgress?.distanceToNearestMeters ?? null;
@@ -4836,6 +4849,11 @@ export function evaluateTrackingProgress(
     ? previousProgress.delayOffsetMinutes
     : 0;
   let hasDelayCalibration = Boolean(previousProgress?.hasDelayCalibration);
+  const firstEvalRelSec = Number.isFinite(previousProgress?.firstEvalRelSec)
+    ? previousProgress.firstEvalRelSec
+    : relNowSec;
+  const elapsedTrackingSec = Math.max(0, relNowSec - firstEvalRelSec);
+  const hasGoodPrev = Boolean(previousProgress && previousProgress.signalStatus === "good");
 
   const originStation = stops[0]?.station || session.route?.from || null;
   const destStation = stops[lastIdx]?.station || session.route?.to || null;
@@ -4849,7 +4867,12 @@ export function evaluateTrackingProgress(
   let quickHubTransit = null;
 
   if (!isLowSignal) {
-    coords = { lat: gpsFix.lat, lng: gpsFix.lng };
+    const rawCoords = { lat: gpsFix.lat, lng: gpsFix.lng };
+    const snappedPos =
+      session.polylines?.length > 0
+        ? snapPointToPolylines(rawCoords, session.polylines)
+        : { lat: rawCoords.lat, lng: rawCoords.lng, snapped: false };
+    coords = { lat: snappedPos.lat, lng: snappedPos.lng };
     let bestIdx = 0;
     let bestDist = Infinity;
     for (let i = 0; i < stops.length; i++) {
@@ -4874,9 +4897,12 @@ export function evaluateTrackingProgress(
     distanceToDestinationMeters = Number.isFinite(distToDest) ? Math.round(distToDest) : null;
 
     if (bestDist <= GPS_CORRIDOR_MAX_METERS) {
-      // Maju indeks stasiun secara berurutan hanya jika benar-benar mencapai radius stasiun
-      // atau sudah jelas melewati stasiun menuju pemberhentian berikutnya (cegah lompatan Voronoi).
-      let resolvedPassedIdx = previousProgress ? Math.min(lastIdx, Math.max(0, previousProgress.passedStopIndex ?? 0)) : 0;
+      // Maju indeks stasiun secara berurutan setelah snap-to-line dengan debounce di tepi segmen
+      // agar noise GPS tidak memicu bolak-balik maupun melompati stasiun antara.
+      let resolvedPassedIdx = previousProgress
+        ? Math.min(lastIdx, Math.max(0, previousProgress.passedStopIndex ?? 0))
+        : 0;
+      pendingStopAdvanceIdx = null;
       for (let i = resolvedPassedIdx + 1; i <= lastIdx; i++) {
         const st = stops[i]?.station;
         if (!st || !Number.isFinite(st.lat) || !Number.isFinite(st.lng)) continue;
@@ -4899,6 +4925,7 @@ export function evaluateTrackingProgress(
         const reachedStop = distToStop <= adaptivePassRadius;
 
         let passedTowardNext = false;
+        let passedRawT = -1;
         if (!reachedStop && nextSt && Number.isFinite(nextSt.lat) && Number.isFinite(nextSt.lng)) {
           const segLen = nextDist;
           if (segLen > 0) {
@@ -4909,7 +4936,7 @@ export function evaluateTrackingProgress(
             const apy = coords.lat - st.lat;
             const lenSq = abx * abx + aby * aby;
             const rawT = lenSq > 0 ? (apx * abx + apy * aby) / lenSq : -1;
-            if (rawT >= 0.2 && rawT <= 1.15) {
+            if (rawT >= 0.25 && rawT <= 1.15) {
               const clampedT = Math.min(1, rawT);
               const projLat = st.lat + clampedT * (nextSt.lat - st.lat);
               const projLng = st.lng + clampedT * (nextSt.lng - st.lng);
@@ -4917,13 +4944,26 @@ export function evaluateTrackingProgress(
               const maxCrossTrack = Math.min(600, Math.max(250, segLen * 0.35));
               if (crossTrack <= maxCrossTrack && haversineMeters(coords, nextSt) < segLen) {
                 passedTowardNext = true;
+                passedRawT = rawT;
               }
             }
           }
         }
 
-        if (reachedStop || passedTowardNext) {
+        if (reachedStop) {
           resolvedPassedIdx = i;
+          pendingStopAdvanceIdx = null;
+        } else if (passedTowardNext) {
+          const needsDebounce = hasGoodPrev && passedRawT < 0.45;
+          if (!needsDebounce || previousProgress?.pendingStopAdvanceIdx === i) {
+            resolvedPassedIdx = i;
+            pendingStopAdvanceIdx = null;
+          } else {
+            pendingStopAdvanceIdx = i;
+            break;
+          }
+        } else if (hasGoodPrev) {
+          break;
         }
       }
       passedStopIndex = resolvedPassedIdx;
@@ -5060,7 +5100,8 @@ export function evaluateTrackingProgress(
       shouldAutoStop = false;
     }
 
-    // Kalibrasi selisih waktu aktual (delayOffsetMinutes) saat masuk radius <= 200m stasiun setelah keberangkatan
+    // Kalibrasi selisih waktu aktual (delayOffsetMinutes) di stasiun perantara maupun progres segmen berjalan
+    let calibratedAtStation = false;
     if (!isArrived && passedStopIndex > 0) {
       const passedSt = stops[passedStopIndex]?.station;
       if (passedSt && Number.isFinite(passedSt.lat) && Number.isFinite(passedSt.lng)) {
@@ -5072,6 +5113,58 @@ export function evaluateTrackingProgress(
             // Toleransi ±1 menit agar jeda berhenti/sinkronisasi jam tidak memicu false-positive telat
             delayOffsetMinutes = Math.abs(rawDelayMin) <= 1 ? 0 : rawDelayMin;
             hasDelayCalibration = true;
+            calibratedAtStation = true;
+          }
+        }
+      }
+    }
+
+    const inQuickOnboardGrace =
+      Boolean(session.isQuickOnboard) &&
+      passedStopIndex === 0 &&
+      elapsedTrackingSec <= QUICK_ONBOARD_GRACE_WINDOW_SEC;
+    if (!isArrived && !calibratedAtStation && passedStopIndex < lastIdx) {
+      const activeFrom = stops[passedStopIndex];
+      const activeTo = stops[passedStopIndex + 1];
+      const fromSt = activeFrom?.station;
+      const toSt = activeTo?.station;
+      if (
+        fromSt &&
+        toSt &&
+        Number.isFinite(fromSt.lat) &&
+        Number.isFinite(fromSt.lng) &&
+        Number.isFinite(toSt.lat) &&
+        Number.isFinite(toSt.lng) &&
+        Number.isFinite(activeFrom.relSec) &&
+        Number.isFinite(activeTo.relSec)
+      ) {
+        const segLen = haversineMeters(fromSt, toSt);
+        if (segLen > 0) {
+          const cosLat = Math.cos((fromSt.lat * Math.PI) / 180);
+          const abx = (toSt.lng - fromSt.lng) * cosLat;
+          const aby = toSt.lat - fromSt.lat;
+          const apx = (coords.lng - fromSt.lng) * cosLat;
+          const apy = coords.lat - fromSt.lat;
+          const lenSq = abx * abx + aby * aby;
+          const rawT = lenSq > 0 ? (apx * abx + apy * aby) / lenSq : -1;
+          if (rawT >= 0 && rawT <= 1.05) {
+            const clampedT = Math.max(0, Math.min(1, rawT));
+            const projLat = fromSt.lat + clampedT * (toSt.lat - fromSt.lat);
+            const projLng = fromSt.lng + clampedT * (toSt.lng - fromSt.lng);
+            const crossTrack = haversineMeters(coords, { lat: projLat, lng: projLng });
+            const maxCrossTrack = Math.min(600, Math.max(250, segLen * 0.35));
+            const canCalibrateSegment =
+              crossTrack <= maxCrossTrack &&
+              (passedStopIndex > 0
+                ? clampedT >= 0.2
+                : !inQuickOnboardGrace && Boolean(previousProgress) && clampedT >= 0.25);
+            if (canCalibrateSegment) {
+              const segDurSec = Math.max(60, activeTo.relSec - activeFrom.relSec);
+              const expectedRelSec = activeFrom.relSec + clampedT * segDurSec;
+              const rawDelayMin = Math.round((relNowSec - expectedRelSec) / 60);
+              delayOffsetMinutes = Math.abs(rawDelayMin) <= 1 ? 0 : rawDelayMin;
+              hasDelayCalibration = true;
+            }
           }
         }
       }
@@ -5159,13 +5252,13 @@ export function evaluateTrackingProgress(
     etaSec = relNowSec;
     remainingMinutes = 0;
   } else if (hasDelayCalibration) {
-    const adjustedDestSec = destRelSec + delayOffsetSec;
-    etaSec = Math.max(relNowSec + 60, adjustedDestSec);
-    remainingMinutes = Math.max(1, Math.round((etaSec - relNowSec) / 60));
     if (nextStop && Number.isFinite(nextStop.relSec)) {
       nextStopEtaSec = Math.max(relNowSec + 60, nextStop.relSec + delayOffsetSec);
       nextStopRemainingMinutes = Math.max(1, Math.round((nextStopEtaSec - relNowSec) / 60));
     }
+    const adjustedDestSec = destRelSec + delayOffsetSec;
+    etaSec = Math.max(nextStopEtaSec ?? relNowSec + 60, adjustedDestSec);
+    remainingMinutes = Math.max(1, Math.round((etaSec - relNowSec) / 60));
   } else if (relNowSec < session.departureSec) {
     etaSec = destRelSec;
     remainingMinutes = Math.max(0, Math.round((destRelSec - relNowSec) / 60));
@@ -5219,6 +5312,22 @@ export function evaluateTrackingProgress(
       const departTime = Number.isFinite(estDepSec)
         ? safeClockOf(estDepSec)
         : nextLeg?.departTime || null;
+      const fromLegTiming = session.legTimings?.find(
+        (l) => l.legIndex === pendingTransfer.fromLegIndex
+      );
+      const walkLegTiming = session.legTimings?.find(
+        (l) =>
+          l.type === "walk" &&
+          l.legIndex > pendingTransfer.fromLegIndex &&
+          l.legIndex < pendingTransfer.toLegIndex
+      );
+      const transitStopEntry =
+        stops[pendingTransfer.alightStopIndex ?? pendingTransfer.stopIndex] || null;
+      const rawTransitArrivalSec =
+        walkLegTiming?.arriveRelSec ?? fromLegTiming?.arriveRelSec ?? transitStopEntry?.relSec;
+      const estArrivalSec = Number.isFinite(rawTransitArrivalSec)
+        ? rawTransitArrivalSec + (hasDelayCalibration ? delayOffsetSec : 0)
+        : null;
       upcomingTransitPreview = {
         kind: "transfer",
         transferIndex: pendingTransfer.transferIndex,
@@ -5229,6 +5338,10 @@ export function evaluateTrackingProgress(
         dest: destName,
         nextLegLabel: pendingTransfer.nextLegLabel,
         departTime,
+        arrivalSec: estArrivalSec,
+        arrivalTime: Number.isFinite(estArrivalSec)
+          ? safeClockOf(estArrivalSec)
+          : transitStopEntry?.time || null,
         stopsUntilTransit: Math.max(0, pendingTransfer.stopIndex - passedStopIndex),
         phase: transitHandoff?.phase || "upcoming",
       };
@@ -5243,6 +5356,9 @@ export function evaluateTrackingProgress(
         const estHubSec = Number.isFinite(candidateStop.relSec)
           ? candidateStop.relSec + (hasDelayCalibration ? delayOffsetSec : 0)
           : null;
+        const estHubTime = Number.isFinite(estHubSec)
+          ? safeClockOf(estHubSec)
+          : candidateStop.time || null;
         upcomingTransitPreview = {
           kind: "hub_option",
           transferIndex: null,
@@ -5252,7 +5368,9 @@ export function evaluateTrackingProgress(
           shortLineName: null,
           dest: null,
           nextLegLabel: null,
-          departTime: Number.isFinite(estHubSec) ? safeClockOf(estHubSec) : candidateStop.time || null,
+          departTime: estHubTime,
+          arrivalSec: estHubSec,
+          arrivalTime: estHubTime,
           stopsUntilTransit: i - passedStopIndex,
           otherLineCount: otherLines.length,
           phase: "upcoming",
@@ -5268,6 +5386,8 @@ export function evaluateTrackingProgress(
     accuracy,
     coords,
     passedStopIndex,
+    pendingStopAdvanceIdx,
+    firstEvalRelSec,
     currentStop,
     nextStop,
     nextStopEtaSec,
