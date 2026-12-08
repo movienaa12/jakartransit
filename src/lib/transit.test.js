@@ -32,12 +32,14 @@ import {
   getStationLineCode,
   getTrackingTripId,
   getTransitHandoffDepartures,
+  getUpcomingHubTransitOptions,
   GPS_HUB_TRANSIT_RADIUS_METERS,
   GPS_LOW_ACCURACY_METERS,
   GPS_SNAP_TOLERANCE_METERS,
   GPS_STATION_PASS_RADIUS_METERS,
   GPS_TRANSIT_RADIUS_METERS,
   haversineMeters,
+  HUB_TRANSIT_MAX_FUTURE_MINUTES,
   isSchedulePeriod,
   isStationOperational,
   matchesSchedulePeriod,
@@ -2633,4 +2635,249 @@ test("evaluateTrackingProgress calibrates delayOffsetMinutes within 200m of inte
   assert.equal(pEarly.delayStatusLabel, "-2 mnt lebih cepat");
   assert.equal(pEarly.etaTime, "08:24"); // 08:26 - 2 mnt
   assert.equal(pEarly.remainingMinutes, 6);
+});
+
+test("Quick Onboard avoids false-positive late status when pressed after passing origin station on time", () => {
+  const stById = Object.fromEntries(data.stations.map((s) => [s.id, s]));
+  const tanahAbang = byName("Tanah Abang");
+  const palmerah = byName("Palmerah");
+  const serpong = byName("Serpong");
+  assert.ok(tanahAbang && palmerah && serpong);
+
+  // 1. Unit formatQuickOnboardTimeStatus: posisi sudah melewati stasiun dalam toleransi -> "departed", bukan "past"
+  assert.deepEqual(
+    formatQuickOnboardTimeStatus(-2, { hasPassedStation: true, maxOnTimeMinutes: 5 }),
+    { kind: "departed", label: "Berangkat 2 mnt lalu" }
+  );
+  // Di luar toleransi wajar -> tetap "past"
+  assert.deepEqual(
+    formatQuickOnboardTimeStatus(-9, { hasPassedStation: true, maxOnTimeMinutes: 5 }),
+    { kind: "past", label: "Lewat 9 mnt (jika kereta telat)" }
+  );
+
+  // 2. Simulasi pengguna menekan "Sudah di kereta" pukul 17:02 setelah kereta 17:00 berangkat tepat waktu ~450m menuju Palmerah
+  const segLen = haversineMeters(tanahAbang, palmerah);
+  const frac = 450 / segLen;
+  const userPastOrigin = {
+    lat: tanahAbang.lat + (palmerah.lat - tanahAbang.lat) * frac,
+    lng: tanahAbang.lng + (palmerah.lng - tanahAbang.lng) * frac,
+  };
+  const distFromOrigin = Math.round(haversineMeters(userPastOrigin, tanahAbang));
+  assert.ok(distFromOrigin >= 400 && distFromOrigin <= 500);
+
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    TRANSIT_DATA: data,
+    TRANSIT_TIMETABLES: {},
+    TRANSIT_GAPEKA: {
+      lintas: { R: { line: "krl-R", name: "Commuter Line Rangkasbitung" } },
+      stations: {
+        [tanahAbang.id]: [
+          {
+            l: "R",
+            d: "Serpong",
+            r: [
+              [17 * 60 + 0, "1700"],
+              [17 * 60 + 10, "1710"],
+            ],
+          },
+        ],
+        [palmerah.id]: [
+          {
+            l: "R",
+            d: "Serpong",
+            r: [
+              [17 * 60 + 5, "1700"],
+              [17 * 60 + 15, "1710"],
+            ],
+          },
+        ],
+      },
+    },
+    TRANSIT_RELASI: {},
+  };
+  try {
+    const now1702 = { sec: 17 * 3600 + 2 * 60, dow: 2, d: 7, m: 12, y: 2026 };
+    const options = getQuickOnboardOptions(tanahAbang, {
+      stationById: stById,
+      lineById,
+      now: now1702,
+      userCoords: userPastOrigin,
+      distanceMeters: distFromOrigin,
+    });
+
+    const departedOpt = options.find((o) => o.trainId === "1700");
+    assert.ok(departedOpt, "expected 17:00 train to remain selectable");
+    assert.equal(departedOpt.timeStatusKind, "departed");
+    assert.equal(departedOpt.timeStatus, "Berangkat 2 mnt lalu");
+    assert.equal(departedOpt.movedTowardNextStop, true);
+    // Kereta yang sesuai arah gerak pengguna diprioritaskan di atas
+    assert.equal(options[0].trainId, "1700");
+
+    // 3. Saat tracking dimulai di antara stasiun asal (17:00) dan Palmerah (17:05) pada 17:02:
+    //    tidak dianggap telat & ETA stasiun berikutnya (17:05, 3 mnt) tampil sebelum ETA tujuan akhir tanpa geser semu
+    const onboardRoute = buildQuickOnboardRoute(departedOpt, serpong.id);
+    assert.ok(onboardRoute);
+    const session = createTrackingSession(onboardRoute, {
+      startedAt: 1700000000000,
+      isQuickOnboard: true,
+    });
+    const prog = evaluateTrackingProgress(
+      session,
+      { ...userPastOrigin, accuracy: 20, timestamp: 1700000120000 },
+      null,
+      17 * 3600 + 2 * 60
+    );
+    assert.equal(prog.delayOffsetMinutes, 0);
+    assert.equal(prog.delayStatusLabel, null);
+    assert.equal(prog.nextStop?.stationName, "Palmerah");
+    assert.equal(prog.nextStopEtaTime, "17:05");
+    assert.equal(prog.nextStopRemainingMinutes, 3);
+    assert.equal(prog.destinationStationName, "Serpong");
+    assert.equal(prog.etaTime, session.arriveTime);
+    assert.ok(prog.nextStopRemainingMinutes < prog.remainingMinutes);
+
+    // 4. Toleransi ±1 mnt saat melintas stasiun perantara (tiba 17:06 untuk jadwal 17:05) tidak memicu label telat
+    const progNearPalmerah = evaluateTrackingProgress(
+      session,
+      { lat: palmerah.lat, lng: palmerah.lng, accuracy: 20, timestamp: 1700000360000 },
+      prog,
+      17 * 3600 + 6 * 60
+    );
+    assert.equal(progNearPalmerah.delayOffsetMinutes, 0);
+    assert.equal(progNearPalmerah.delayStatusLabel, null);
+  } finally {
+    globalThis.window = prevWindow;
+  }
+});
+
+test("evaluateTrackingProgress exposes subtle upcomingTransitPreview before transit and prioritizes next-stop ETA vs destination ETA", () => {
+  const loadWin = (rel, marker) => {
+    const txt = fs.readFileSync(new URL(rel, import.meta.url), "utf8");
+    const i = txt.lastIndexOf(marker);
+    const b = txt.indexOf("{", i);
+    return JSON.parse(txt.slice(b, txt.lastIndexOf("}") + 1));
+  };
+
+  const sudirman = data.stations.find((s) => s.mode === "krl" && s.name === "Sudirman");
+  const manggarai = byName("Manggarai");
+  const tanahAbang = byName("Tanah Abang");
+  const serpong = byName("Serpong");
+  assert.ok(sudirman && manggarai && tanahAbang && serpong);
+
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    TRANSIT_DATA: data,
+    TRANSIT_GAPEKA: loadWin("../../js/gapeka.js", "window.TRANSIT_GAPEKA"),
+    TRANSIT_RELASI: loadWin("../../js/relasi.js", "window.TRANSIT_RELASI"),
+    TRANSIT_TIMETABLES: loadWin("../../js/timetables.js", "window.TRANSIT_TIMETABLES"),
+    TRANSIT_PLATFORMS: loadWin("../../js/platforms.js", "window.TRANSIT_PLATFORMS"),
+  };
+  try {
+    const now1700 = { sec: 17 * 3600, dow: 2, d: 7, m: 12, y: 2026 };
+    const opts = findRouteOptions(data, manggarai.id, serpong.id, now1700);
+    assert.ok(opts.length >= 1, "expected Manggarai -> Serpong route with transit at Tanah Abang");
+    const route = opts[0];
+    const session = createTrackingSession(route, { startedAt: 1700000000000 });
+    assert.ok(session.transfers.length >= 1);
+
+    // Saat masih di Manggarai (jauh sebelum titik transit Tanah Abang):
+    // - transitHandoff belum aktif (null), sehingga panel penuh tidak terbuka otomatis
+    // - upcomingTransitPreview sudah tersedia untuk pratinjau 1 baris halus
+    // - nextStop (Sudirman) punya ETA tersendiri sebelum ETA akhir (Serpong)
+    const progAtStart = evaluateTrackingProgress(
+      session,
+      { lat: manggarai.lat, lng: manggarai.lng, accuracy: 20, timestamp: 1700000010000 },
+      null,
+      session.departureSec
+    );
+    assert.equal(progAtStart.transitHandoff, null);
+    assert.ok(progAtStart.upcomingTransitPreview);
+    assert.equal(progAtStart.upcomingTransitPreview.kind, "transfer");
+    assert.equal(progAtStart.upcomingTransitPreview.transitStationName, "Tanah Abang");
+    assert.equal(progAtStart.upcomingTransitPreview.phase, "upcoming");
+    assert.ok(progAtStart.upcomingTransitPreview.shortLineName);
+    assert.ok(progAtStart.upcomingTransitPreview.departTime);
+
+    assert.ok(progAtStart.nextStop);
+    assert.ok(progAtStart.nextStopEtaTime);
+    assert.ok(Number.isFinite(progAtStart.nextStopRemainingMinutes));
+    assert.equal(progAtStart.destinationStationName, "Serpong");
+    assert.ok(progAtStart.etaTime);
+    assert.ok(progAtStart.nextStopRemainingMinutes < progAtStart.remainingMinutes);
+  } finally {
+    globalThis.window = prevWindow;
+  }
+});
+
+test("getUpcomingHubTransitOptions returns only near-term upcoming trains (no past, no far) with trainId, direction, and time", () => {
+  const stById = Object.fromEntries(data.stations.map((s) => [s.id, s]));
+  const tanahAbang = byName("Tanah Abang");
+  assert.ok(tanahAbang);
+
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    TRANSIT_DATA: data,
+    TRANSIT_TIMETABLES: {},
+    TRANSIT_GAPEKA: {
+      lintas: {
+        R: { line: "krl-R", name: "Commuter Line Rangkasbitung" },
+        C: { line: "krl-C", name: "Commuter Line Cikarang" },
+      },
+      stations: {
+        [tanahAbang.id]: [
+          {
+            l: "R",
+            d: "Serpong",
+            r: [
+              [17 * 60 + 30, "1730"], // sudah lewat 5 mnt -> harus dibuang
+              [17 * 60 + 39, "1739"], // +4 mnt -> tampil
+              [17 * 60 + 50, "1750"], // +15 mnt -> tampil
+              [18 * 60 + 25, "1825"], // +50 mnt (> 30 mnt) -> terlalu jauh, dibuang
+            ],
+          },
+          {
+            l: "R",
+            d: "Rangkasbitung",
+            r: [[17 * 60 + 44, "1744"]], // +9 mnt -> tampil
+          },
+          {
+            l: "C",
+            d: "Kampung Bandan",
+            r: [[17 * 60 + 36, "5501"]], // lin asal (krl-C) -> disaring keluar karena ada koridor lain
+          },
+        ],
+      },
+    },
+    TRANSIT_RELASI: {},
+  };
+  try {
+    const now1735 = { sec: 17 * 3600 + 35 * 60, dow: 2, d: 7, m: 12, y: 2026 };
+    const opts = getUpcomingHubTransitOptions(tanahAbang, {
+      currentLineId: "krl-C",
+      stationById: stById,
+      lineById,
+      now: now1735,
+      maxFutureMinutes: HUB_TRANSIT_MAX_FUTURE_MINUTES,
+      limit: 3,
+    });
+
+    assert.deepEqual(
+      opts.map((o) => [o.trainId, o.dest, o.departureTime]),
+      [
+        ["1739", "Serpong", "17:39"],
+        ["1744", "Rangkasbitung", "17:44"],
+        ["1750", "Serpong", "17:50"],
+      ]
+    );
+    // Pastikan tidak ada kereta lewat atau > 30 menit
+    for (const o of opts) {
+      assert.ok(o.deltaMinutes >= 0 && o.deltaMinutes <= HUB_TRANSIT_MAX_FUTURE_MINUTES);
+    }
+    // Bisa langsung dipakai untuk mulai tracking (1x ketuk)
+    const nextRoute = buildQuickOnboardRoute(opts[0]);
+    assert.ok(nextRoute && nextRoute.from.id === tanahAbang.id && nextRoute.departTime === "17:39");
+  } finally {
+    globalThis.window = prevWindow;
+  }
 });

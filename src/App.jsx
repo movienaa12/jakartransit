@@ -75,7 +75,9 @@ import {
   getRouteDayDepartures,
   getStationCodes,
   getTransitHandoffDepartures,
+  getUpcomingHubTransitOptions,
   GPS_LOW_ACCURACY_METERS,
+  HUB_TRANSIT_MAX_FUTURE_MINUTES,
   isSchedulePeriod,
   isStationOperational,
   KALAYANG_LINE_META,
@@ -239,6 +241,7 @@ export default function App() {
     locating: false,
     station: null,
     meters: null,
+    userCoords: null,
     nearbyStations: [],
     error: "",
     options: [],
@@ -829,6 +832,7 @@ export default function App() {
       (pos) => {
         const { latitude: lat, longitude: lng, accuracy } = pos.coords;
         mapApiRef.current?.showUserLocation(lat, lng, accuracy, { follow: true });
+        const userCoords = { lat, lng };
         const detected = findQuickOnboardStation(data.stations, lat, lng);
         if (!detected.ok) {
           setQuickOnboard({
@@ -836,6 +840,7 @@ export default function App() {
             locating: false,
             station: null,
             meters: detected.meters,
+            userCoords,
             nearbyStations: [],
             error: detected.reason,
             options: [],
@@ -846,12 +851,15 @@ export default function App() {
           stationById,
           lineById,
           now: nowWIB(),
+          userCoords,
+          distanceMeters: detected.meters,
         });
         setQuickOnboard({
           open: true,
           locating: false,
           station: detected.station,
           meters: detected.meters,
+          userCoords,
           nearbyStations: detected.nearbyStations || [],
           error: options.length ? "" : `Belum ada keberangkatan aktif di sekitar ${detected.station.name} saat ini.`,
           options,
@@ -880,19 +888,24 @@ export default function App() {
     (stationId, { keepNearby = false } = {}) => {
       const st = stationId ? stationById[stationId] : null;
       if (!st) return;
-      const options = getQuickOnboardOptions(st, {
-        stationById,
-        lineById,
-        now: nowWIB(),
-      });
       setQuickOnboard((prev) => {
         const nearby = keepNearby ? prev.nearbyStations || [] : [];
         const matched = nearby.find((item) => item.station.id === st.id);
+        const userCoords = keepNearby ? prev.userCoords || null : null;
+        const distanceMeters = matched ? matched.meters : null;
+        const options = getQuickOnboardOptions(st, {
+          stationById,
+          lineById,
+          now: nowWIB(),
+          userCoords,
+          distanceMeters,
+        });
         return {
           open: true,
           locating: false,
           station: st,
-          meters: matched ? matched.meters : null,
+          meters: distanceMeters,
+          userCoords,
           nearbyStations: nearby,
           error: options.length ? "" : `Belum ada keberangkatan aktif di sekitar ${st.name} saat ini.`,
           options,
@@ -922,30 +935,73 @@ export default function App() {
   );
 
   const transitHandoffDepartures = useMemo(() => {
+    if (!activeTrackingSession || trackingProgress?.isArrived) return [];
     const handoff = trackingProgress?.transitHandoff;
-    if (
-      !activeTrackingSession ||
-      !handoff ||
-      (handoff.phase !== "approaching" && handoff.phase !== "at_station")
-    ) {
+    if (handoff?.phase === "confirmed" || handoff?.phase === "auto_confirmed") {
       return [];
     }
-    const transfer = activeTrackingSession.transfers?.[handoff.transferIndex];
+    const preview = trackingProgress?.upcomingTransitPreview;
+    const transferIndex =
+      handoff?.phase === "approaching" || handoff?.phase === "at_station"
+        ? handoff.transferIndex
+        : preview?.kind === "transfer"
+          ? preview.transferIndex
+          : null;
+    if (transferIndex === null || transferIndex === undefined) return [];
+    const transfer = activeTrackingSession.transfers?.[transferIndex];
     if (!transfer) return [];
     return getTransitHandoffDepartures(transfer, {
       stationById,
       lineById,
       now: nowWIB(),
       limit: 3,
+      includeRecentMinutes: 0,
+      maxFutureMinutes: HUB_TRANSIT_MAX_FUTURE_MINUTES,
     });
   }, [
     activeTrackingSession,
+    trackingProgress?.isArrived,
     trackingProgress?.transitHandoff?.phase,
     trackingProgress?.transitHandoff?.transferIndex,
+    trackingProgress?.upcomingTransitPreview?.kind,
+    trackingProgress?.upcomingTransitPreview?.transferIndex,
     stationById,
     lineById,
     clockTick,
   ]);
+
+  const hubTransitStation = useMemo(() => {
+    if (!activeTrackingSession || trackingProgress?.isArrived) return null;
+    if (trackingProgress?.transitHandoff) return null;
+    if (trackingProgress?.quickHubTransit?.station) {
+      return trackingProgress.quickHubTransit.station;
+    }
+    if (trackingProgress?.upcomingTransitPreview?.kind === "hub_option") {
+      return trackingProgress.upcomingTransitPreview.transitStation || null;
+    }
+    return null;
+  }, [
+    activeTrackingSession,
+    trackingProgress?.isArrived,
+    trackingProgress?.transitHandoff,
+    trackingProgress?.quickHubTransit?.station,
+    trackingProgress?.upcomingTransitPreview?.kind,
+    trackingProgress?.upcomingTransitPreview?.transitStation,
+  ]);
+
+  const hubTransitOptions = useMemo(() => {
+    if (!activeTrackingSession || !hubTransitStation) return [];
+    const currentLineId =
+      activeTrackingSession.route?.legs?.find((l) => l.type === "ride")?.line?.id || null;
+    return getUpcomingHubTransitOptions(hubTransitStation, {
+      currentLineId,
+      stationById,
+      lineById,
+      now: nowWIB(),
+      maxFutureMinutes: HUB_TRANSIT_MAX_FUTURE_MINUTES,
+      limit: 3,
+    });
+  }, [activeTrackingSession, hubTransitStation, stationById, lineById, clockTick]);
 
   const handleConfirmTransitHandoff = useCallback(
     (transferIndex, departure) => {
@@ -1575,7 +1631,10 @@ export default function App() {
                     activeTrackingSession={activeTrackingSession}
                     trackingProgress={trackingProgress}
                     transitHandoffDepartures={transitHandoffDepartures}
+                    hubTransitStation={hubTransitStation}
+                    hubTransitOptions={hubTransitOptions}
                     onConfirmTransitHandoff={handleConfirmTransitHandoff}
+                    onSelectHubTransitOption={handleConfirmQuickOnboard}
                     onOpenHubTransit={handleOpenHubTransit}
                     trackingEligibility={trackingEligibility}
                     trackingCompletedSummary={trackingCompletedSummary}
@@ -2051,114 +2110,236 @@ export default function App() {
         {/* HUD Live GPS Tracking di Peta (di desktop hanya tampil bila sidebar tidak sedang menampilkan kartu GPS di tab Rute) */}
         {activeTrackingSession &&
           trackingProgress &&
-          (isMobile || tab !== "rute" || Boolean(selectedStation || selectedLine)) && (
-          <div
-            role="region"
-            aria-label="Status live GPS tracking"
-            className="absolute right-16 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-3 z-20 max-w-sm rounded-2xl border border-border/80 bg-card/95 p-3 shadow-lg backdrop-blur-md md:top-3 md:right-auto md:bottom-auto md:left-3"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Badge className="h-5 rounded-full bg-primary px-2 text-[11px] font-bold text-primary-foreground">
-                    Live GPS · {activeTrackingSession.departureTime}
-                  </Badge>
-                  {trackingProgress.delayStatusLabel && (
-                    <Badge
-                      variant={trackingProgress.delayOffsetMinutes > 0 ? "destructive" : "secondary"}
-                      className={`h-5 rounded-full px-2 text-[11px] font-bold tabular-nums ${
-                        trackingProgress.delayOffsetMinutes < 0
-                          ? "bg-accent text-accent-foreground"
-                          : ""
-                      }`}
-                    >
-                      {trackingProgress.delayStatusLabel}
-                    </Badge>
-                  )}
-                  {trackingProgress.signalStatus === "low" && (
-                    <Badge variant="destructive" className="h-5 rounded-full px-2 text-[11px] font-bold">
-                      Sinyal rendah
-                    </Badge>
+          (isMobile || tab !== "rute" || Boolean(selectedStation || selectedLine)) && (() => {
+            const hudDestName =
+              trackingProgress.destinationStationName ||
+              activeTrackingSession.route.to?.name ||
+              "Tujuan";
+            const hudHandoff = trackingProgress.transitHandoff;
+            const hudPreview = trackingProgress.upcomingTransitPreview;
+            const hudTransitConfirmed =
+              hudHandoff?.phase === "confirmed" || hudHandoff?.phase === "auto_confirmed";
+            const hudTransferIdx =
+              hudHandoff?.phase === "approaching" || hudHandoff?.phase === "at_station"
+                ? hudHandoff.transferIndex
+                : hudPreview?.kind === "transfer"
+                  ? hudPreview.transferIndex
+                  : null;
+            const hudTransitName =
+              hudHandoff?.transitStationName ||
+              hudPreview?.transitStationName ||
+              hubTransitStation?.name ||
+              null;
+
+            return (
+              <div
+                role="region"
+                aria-label="Status live GPS tracking"
+                className="absolute right-16 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-3 z-20 max-w-sm rounded-2xl border border-border/80 bg-card/95 p-3 shadow-lg backdrop-blur-md md:top-3 md:right-auto md:bottom-auto md:left-3"
+              >
+                {/* Baris 1: Utility header ringkas agar konten utama dapat lebar penuh */}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] font-semibold text-muted-foreground">
+                    <span className="inline-flex items-center gap-1.5 font-bold text-foreground tabular-nums">
+                      <span className="size-1.5 rounded-full bg-primary" aria-hidden="true" />
+                      Live · {activeTrackingSession.departureTime}
+                    </span>
+                    {trackingProgress.delayStatusLabel && (
+                      <span
+                        className={`tabular-nums ${
+                          trackingProgress.delayOffsetMinutes > 0
+                            ? "font-semibold text-destructive"
+                            : "font-semibold text-primary"
+                        }`}
+                      >
+                        · {trackingProgress.delayStatusLabel}
+                      </span>
+                    )}
+                    {trackingProgress.signalStatus === "low" && (
+                      <span className="text-destructive">· GPS lemah</span>
+                    )}
+                  </div>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="xs"
+                    onClick={handleStopTracking}
+                    className="h-7 shrink-0 cursor-pointer rounded-full px-2.5 text-[11px] font-semibold"
+                  >
+                    Selesai
+                  </Button>
+                </div>
+
+                {/* Baris 2: Fokus utama lebar penuh — Stasiun berikutnya + Tiba */}
+                <div className="mt-2">
+                  {trackingProgress.isArrived ? (
+                    <div className="flex items-baseline justify-between gap-2">
+                      <p className="min-w-0 truncate text-sm font-extrabold text-foreground">
+                        Tiba di {hudDestName}
+                      </p>
+                      <span className="shrink-0 text-xs font-bold tabular-nums text-primary">
+                        {trackingProgress.etaTime}
+                      </span>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="text-[11px] font-medium text-muted-foreground">
+                          Berikutnya
+                        </span>
+                        <span className="shrink-0 text-xs font-extrabold tabular-nums text-primary">
+                          Tiba ~{trackingProgress.nextStopEtaTime || trackingProgress.etaTime}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 flex items-baseline justify-between gap-2">
+                        <p className="min-w-0 truncate text-sm font-extrabold leading-tight text-foreground">
+                          {trackingProgress.nextStop?.stationName ||
+                            trackingProgress.currentStop?.stationName ||
+                            activeTrackingSession.route.from?.name}
+                        </p>
+                        {Number.isFinite(trackingProgress.nextStopRemainingMinutes) && (
+                          <span className="shrink-0 text-[11px] font-semibold tabular-nums text-muted-foreground">
+                            {trackingProgress.nextStopRemainingMinutes} mnt
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Baris 3: Tujuan akhir lebar penuh, jam Tiba tidak pernah terpotong */}
+                      <div className="mt-1.5 flex items-baseline justify-between gap-2 text-[11px] tabular-nums text-muted-foreground">
+                        <span className="min-w-0 truncate">
+                          Tujuan <span className="font-semibold text-foreground">{hudDestName}</span>
+                        </span>
+                        <span className="shrink-0">
+                          <span className="font-semibold text-foreground">
+                            Tiba ~{trackingProgress.etaTime}
+                          </span>
+                          {" · "}
+                          {trackingProgress.remainingStops} stasiun
+                        </span>
+                      </div>
+                    </>
                   )}
                 </div>
-                <p className="mt-1 truncate text-xs font-extrabold text-foreground">
-                  {trackingProgress.isArrived
-                    ? `Tiba di ${activeTrackingSession.route.to?.name}`
-                    : trackingProgress.nextStop
-                      ? `Berikutnya: ${trackingProgress.nextStop.stationName}`
-                      : `Di ${trackingProgress.currentStop?.stationName || activeTrackingSession.route.from?.name}`}
-                </p>
-                <p className="text-[11px] font-medium tabular-nums text-muted-foreground">
-                  {trackingProgress.isArrived
-                    ? "Perjalanan selesai"
-                    : `Sisa ${trackingProgress.remainingStops} stasiun · ETA ~${trackingProgress.etaTime} (${trackingProgress.remainingMinutes} mnt)`}
-                </p>
-              </div>
-              <Button
-                type="button"
-                variant="secondary"
-                size="xs"
-                onClick={handleStopTracking}
-                className="h-9 shrink-0 cursor-pointer rounded-full px-2.5 text-xs font-bold"
-              >
-                Selesai
-              </Button>
-            </div>
 
-            {trackingProgress.transitHandoff && (
-              <div className="mt-2.5 space-y-2 border-t border-border/70 pt-2.5">
-                {trackingProgress.transitHandoff.promptText && (
-                  <p className="text-xs font-bold text-foreground">
-                    {trackingProgress.transitHandoff.promptText}
-                  </p>
-                )}
-                {trackingProgress.transitHandoff.statusText && (
-                  <p className="text-xs font-bold text-primary">
-                    {trackingProgress.transitHandoff.statusText}
-                  </p>
-                )}
-                {(trackingProgress.transitHandoff.phase === "approaching" ||
-                  trackingProgress.transitHandoff.phase === "at_station") &&
+                {/* Pilihan kereta lanjutan terdekat (multi-leg) dalam 1 daftar terpadu tanpa kotak bertumpuk */}
+                {!trackingProgress.isArrived &&
+                  !hudTransitConfirmed &&
+                  hudTransferIdx !== null &&
                   transitHandoffDepartures.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {transitHandoffDepartures.slice(0, 3).map((dep) => (
-                        <Button
-                          key={dep.id}
+                    <div className="mt-2.5 border-t border-border/60 pt-2">
+                      <span className="mb-1.5 block text-[11px] font-semibold text-muted-foreground">
+                        Lanjutan · {hudTransitName}
+                      </span>
+                      <div className="divide-y divide-border/50 overflow-hidden rounded-xl border border-border/60 bg-muted/35">
+                        {transitHandoffDepartures.slice(0, 2).map((dep) => {
+                          const depLine =
+                            activeTrackingSession.transfers?.[hudTransferIdx]?.nextLeg?.line || null;
+                          return (
+                            <button
+                              key={dep.id}
+                              type="button"
+                              onClick={() => handleConfirmTransitHandoff(hudTransferIdx, dep)}
+                              className="flex min-h-9 w-full cursor-pointer items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-muted/80"
+                            >
+                              <span className="flex min-w-0 items-center gap-1.5">
+                                {depLine && (
+                                  <ModeRingBadge
+                                    mode={depLine.mode || "krl"}
+                                    line={depLine}
+                                    size="xs"
+                                  />
+                                )}
+                                <span className="truncate font-semibold text-foreground">
+                                  {dep.dest || hudPreview?.dest || "Lanjutan"}
+                                </span>
+                                {dep.trainId && (
+                                  <span className="shrink-0 text-[11px] font-medium tabular-nums text-muted-foreground">
+                                    KA {dep.trainId}
+                                  </span>
+                                )}
+                              </span>
+                              <span className="shrink-0 font-bold tabular-nums text-primary">
+                                {dep.departTime}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                {/* Status konfirmasi leg lanjutan */}
+                {!trackingProgress.isArrived && hudTransitConfirmed && hudHandoff?.statusText && (
+                  <p className="mt-2 border-t border-border/60 pt-2 text-[11px] font-semibold text-primary">
+                    {hudHandoff.statusText}
+                  </p>
+                )}
+
+                {/* Pilihan kereta lanjutan terdekat di hub (Quick Onboard) dalam 1 daftar terpadu */}
+                {!trackingProgress.isArrived &&
+                  !hudHandoff &&
+                  hubTransitStation && (
+                    <div className="mt-2.5 border-t border-border/60 pt-2">
+                      <div className="mb-1.5 flex items-center justify-between gap-2">
+                        <span className="truncate text-[11px] font-semibold text-muted-foreground">
+                          Lanjutan · {hubTransitStation.name}
+                        </span>
+                        <button
                           type="button"
-                          size="xs"
-                          variant="default"
-                          onClick={() =>
-                            handleConfirmTransitHandoff(
-                              trackingProgress.transitHandoff.transferIndex,
-                              dep
-                            )
-                          }
-                          className="h-9 cursor-pointer rounded-full px-3 text-[11px] font-bold tabular-nums"
+                          onClick={() => handleOpenHubTransit(hubTransitStation)}
+                          className="inline-flex shrink-0 cursor-pointer items-center gap-0.5 text-[11px] font-semibold text-primary hover:underline"
                         >
-                          Naik jadwal {dep.departTime}
-                        </Button>
-                      ))}
+                          Lainnya
+                          <ChevronRight className="size-3" aria-hidden="true" />
+                        </button>
+                      </div>
+                      {hubTransitOptions.length > 0 ? (
+                        <div className="divide-y divide-border/50 overflow-hidden rounded-xl border border-border/60 bg-muted/35">
+                          {hubTransitOptions.slice(0, 2).map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => handleConfirmQuickOnboard(opt)}
+                              className="flex min-h-9 w-full cursor-pointer items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-muted/80"
+                            >
+                              <span className="flex min-w-0 items-center gap-1.5">
+                                {opt.line && (
+                                  <ModeRingBadge
+                                    mode={opt.line.mode || "krl"}
+                                    line={opt.line}
+                                    size="xs"
+                                  />
+                                )}
+                                <span className="truncate font-semibold text-foreground">
+                                  {opt.terminusName || opt.dest}
+                                </span>
+                                {opt.trainId && (
+                                  <span className="shrink-0 text-[11px] font-medium tabular-nums text-muted-foreground">
+                                    KA {opt.trainId}
+                                  </span>
+                                )}
+                              </span>
+                              <span className="shrink-0 font-bold tabular-nums text-primary">
+                                {opt.departureTime}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenHubTransit(hubTransitStation)}
+                          className="flex min-h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-xl bg-muted/40 px-2.5 py-1.5 text-left text-[11px] font-semibold text-foreground hover:bg-muted"
+                        >
+                          <span className="truncate">Lihat jadwal lanjutan di {hubTransitStation.name}</span>
+                          <ChevronRight className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                        </button>
+                      )}
                     </div>
                   )}
               </div>
-            )}
-
-            {!trackingProgress.transitHandoff && trackingProgress.quickHubTransit && (
-              <div className="mt-2.5 border-t border-border/70 pt-2">
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="secondary"
-                  onClick={() => handleOpenHubTransit(trackingProgress.quickHubTransit.station)}
-                  className="h-9 w-full cursor-pointer justify-between rounded-xl px-3 text-[11px] font-bold text-foreground"
-                >
-                  <span className="truncate">{trackingProgress.quickHubTransit.promptText}</span>
-                  <ChevronRight className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-                </Button>
-              </div>
-            )}
-          </div>
-        )}
+            );
+          })()}
 
         {/* Banner Ringkasan Auto-Stop saat Tiba di Tujuan pada Peta */}
         {!activeTrackingSession &&

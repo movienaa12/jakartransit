@@ -393,7 +393,10 @@ export default function RoutePlanner({
   activeTrackingSession = null,
   trackingProgress = null,
   transitHandoffDepartures = [],
+  hubTransitStation = null,
+  hubTransitOptions = [],
   onConfirmTransitHandoff,
+  onSelectHubTransitOption,
   onOpenHubTransit,
   trackingEligibility = null,
   trackingCompletedSummary = null,
@@ -731,234 +734,326 @@ export default function RoutePlanner({
         </Card>
       )}
 
-      {/* Kartu Live GPS Tracking Aktif (terisolasi dari filter jadwal & jelajah rute lain) */}
-      {activeTrackingSession && trackingProgress && (
-        <Card
-          size="sm"
-          className="gap-0 overflow-hidden rounded-3xl border border-primary/40 bg-card py-0 shadow-sm ring-0"
-        >
-          <div className="flex items-start justify-between gap-2 bg-primary/10 px-4 py-3">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <Badge className="h-5 gap-1 rounded-full bg-primary px-2 text-[11px] font-bold text-primary-foreground">
-                  <Radio className="size-3" aria-hidden="true" />
-                  Live GPS · {activeTrackingSession.departureTime}
-                </Badge>
-                {trackingProgress.delayStatusLabel && (
-                  <Badge
-                    variant={trackingProgress.delayOffsetMinutes > 0 ? "destructive" : "secondary"}
-                    className={`h-5 rounded-full px-2 text-[11px] font-bold tabular-nums ${
-                      trackingProgress.delayOffsetMinutes < 0
-                        ? "bg-accent text-accent-foreground"
-                        : ""
-                    }`}
-                  >
-                    {trackingProgress.delayStatusLabel}
-                  </Badge>
-                )}
-                {trackingProgress.signalStatus === "low" && (
-                  <Badge variant="destructive" className="h-5 gap-1 rounded-full px-2 text-[11px] font-bold">
-                    <AlertTriangle className="size-3" aria-hidden="true" />
-                    Sinyal GPS rendah
-                  </Badge>
-                )}
-              </div>
-              <p className="mt-1.5 truncate text-xs font-extrabold text-foreground">
-                {activeTrackingSession.route.from?.name} → {activeTrackingSession.route.to?.name}
-              </p>
-              <p className="mt-0.5 text-[11px] text-muted-foreground">
-                Progress &amp; ETA terkunci pada trip ini meski filter jadwal diubah.
-              </p>
-            </div>
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={onStopTracking}
-              className="h-11 shrink-0 cursor-pointer rounded-full px-3 text-xs font-bold md:h-9"
-            >
-              <Square className="size-3" aria-hidden="true" />
-              Selesai
-            </Button>
-          </div>
+      {/* Kartu Live GPS Tracking Aktif (tenang, fokus ETA stasiun berikutnya -> tujuan akhir, pratinjau transit halus) */}
+      {activeTrackingSession && trackingProgress && (() => {
+        const destName =
+          trackingProgress.destinationStationName || activeTrackingSession.route.to?.name || "Tujuan";
+        const currentName =
+          trackingProgress.currentStop?.stationName || activeTrackingSession.route.from?.name;
+        const nextStop = trackingProgress.nextStop;
+        const handoff = trackingProgress.transitHandoff;
+        const preview = trackingProgress.upcomingTransitPreview;
+        const isAtTransitStation = handoff?.phase === "at_station";
+        const isApproachingTransit = handoff?.phase === "approaching";
+        const isTransitConfirmed =
+          handoff?.phase === "confirmed" || handoff?.phase === "auto_confirmed";
+        const nearestTransitDep = transitHandoffDepartures[0] || null;
+        const previewDepartTime = nearestTransitDep?.departTime || preview?.departTime || null;
 
-          <CardContent className="space-y-2.5 px-4 py-3">
-            <div className="grid grid-cols-2 gap-2 text-xs">
-              <div className="rounded-xl bg-muted/50 px-3 py-2">
-                <span className="block text-[11px] font-semibold text-muted-foreground">
-                  {trackingProgress.isArrived ? "Status" : "Posisi stasiun"}
-                </span>
-                <span className="mt-0.5 block truncate font-extrabold text-foreground">
-                  {trackingProgress.isArrived
-                    ? "Tiba di tujuan"
-                    : trackingProgress.currentStop?.stationName || activeTrackingSession.route.from?.name}
-                </span>
-                {!trackingProgress.isArrived && trackingProgress.nextStop && (
-                  <span className="mt-0.5 block truncate text-[11px] text-muted-foreground tabular-nums">
-                    Berikutnya: {trackingProgress.nextStop.stationName}
-                    {trackingProgress.nextStopEtaTime ? ` (~${trackingProgress.nextStopEtaTime})` : ""}
+        return (
+          <Card
+            size="sm"
+            className="gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card py-0 shadow-sm ring-0"
+          >
+            {/* Header Ringkas & Tenang */}
+            <div className="flex items-center justify-between gap-2 border-b border-border/60 bg-muted/30 px-4 py-3">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-semibold text-muted-foreground">
+                  <span className="inline-flex items-center gap-1.5 font-bold text-foreground tabular-nums">
+                    <span className="size-2 rounded-full bg-primary" aria-hidden="true" />
+                    Live · {activeTrackingSession.departureTime}
                   </span>
-                )}
+                  {trackingProgress.delayStatusLabel && (
+                    <span
+                      className={`tabular-nums ${
+                        trackingProgress.delayOffsetMinutes > 0
+                          ? "font-semibold text-destructive"
+                          : "font-semibold text-primary"
+                      }`}
+                    >
+                      · {trackingProgress.delayStatusLabel}
+                    </span>
+                  )}
+                  {trackingProgress.signalStatus === "low" && (
+                    <span className="inline-flex items-center gap-1 text-destructive">
+                      · <AlertTriangle className="size-3" aria-hidden="true" />
+                      GPS lemah
+                    </span>
+                  )}
+                </div>
+                <p className="mt-0.5 truncate text-xs font-bold text-foreground">
+                  {activeTrackingSession.route.from?.name} → {destName}
+                </p>
               </div>
-
-              <div className="rounded-xl bg-muted/50 px-3 py-2">
-                <span className="block text-[11px] font-semibold text-muted-foreground">
-                  Estimasi tiba (ETA)
-                </span>
-                <span className="mt-0.5 block text-sm font-extrabold tabular-nums text-foreground">
-                  ~{trackingProgress.etaTime}
-                </span>
-                <span className="mt-0.5 block text-[11px] tabular-nums text-muted-foreground">
-                  {trackingProgress.isArrived
-                    ? "0 stasiun tersisa"
-                    : `${trackingProgress.remainingMinutes} mnt · sisa ${trackingProgress.remainingStops} stasiun`}
-                </span>
-              </div>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={onStopTracking}
+                className="h-11 shrink-0 cursor-pointer rounded-full px-3 text-xs font-semibold md:h-8"
+              >
+                <Square className="size-3" aria-hidden="true" />
+                Selesai
+              </Button>
             </div>
 
-            {trackingProgress.transitHandoff && (
-              <div
-                role="status"
-                aria-live="polite"
-                className="space-y-2.5 rounded-2xl border border-primary/35 bg-accent/55 px-3 py-2.5"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <Badge className="h-5 gap-1 rounded-full bg-primary px-2 text-[11px] font-bold text-primary-foreground">
-                    {trackingProgress.transitHandoff.phase === "confirmed" ||
-                    trackingProgress.transitHandoff.phase === "auto_confirmed" ? (
-                      <CheckCircle2 className="size-3" aria-hidden="true" />
-                    ) : (
-                      <Repeat className="size-3" aria-hidden="true" />
-                    )}
-                    {trackingProgress.transitHandoff.phase === "at_station"
-                      ? "Siap transit"
-                      : trackingProgress.transitHandoff.phase === "approaching"
-                        ? "Menuju transit"
-                        : "Leg lanjutan aktif"}
-                  </Badge>
-                  {Number.isFinite(trackingProgress.transitHandoff.distanceMeters) &&
-                    (trackingProgress.transitHandoff.phase === "approaching" ||
-                      trackingProgress.transitHandoff.phase === "at_station") && (
-                      <span className="text-[11px] font-semibold tabular-nums text-muted-foreground">
-                        ~{trackingProgress.transitHandoff.distanceMeters} m
+            <CardContent className="space-y-2.5 px-4 py-3">
+              {/* Hierarki ETA: Fokus Utama Stasiun Berikutnya + "Tiba", diikuti Stasiun Tujuan / Akhir */}
+              <div className="overflow-hidden rounded-2xl border border-border/70 bg-muted/30">
+                <div className="px-3.5 py-2.5">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <div className="min-w-0">
+                      <span className="block text-[11px] font-medium text-muted-foreground">
+                        {trackingProgress.isArrived ? "Status perjalanan" : "Stasiun berikutnya"}
                       </span>
-                    )}
-                  {trackingProgress.transitHandoff.departTime &&
-                    (trackingProgress.transitHandoff.phase === "confirmed" ||
-                      trackingProgress.transitHandoff.phase === "auto_confirmed") && (
-                      <Badge
-                        variant="secondary"
-                        className="h-5 rounded-full px-2 text-[11px] font-bold tabular-nums"
-                      >
-                        Jadwal {trackingProgress.transitHandoff.departTime}
-                      </Badge>
-                    )}
+                      <span className="mt-0.5 block truncate text-sm font-bold text-foreground">
+                        {trackingProgress.isArrived
+                          ? `Tiba di ${destName}`
+                          : nextStop?.stationName || destName}
+                      </span>
+                    </div>
+                    <div className="shrink-0 text-right tabular-nums">
+                      <span className="block text-sm font-extrabold leading-tight text-primary">
+                        {trackingProgress.isArrived
+                          ? `Tiba ${trackingProgress.etaTime}`
+                          : trackingProgress.nextStopEtaTime
+                            ? `Tiba ~${trackingProgress.nextStopEtaTime}`
+                            : `Tiba ~${trackingProgress.etaTime}`}
+                      </span>
+                      <span className="mt-0.5 block text-[11px] font-semibold text-muted-foreground">
+                        {trackingProgress.isArrived
+                          ? "Selesai"
+                          : Number.isFinite(trackingProgress.nextStopRemainingMinutes)
+                            ? `${trackingProgress.nextStopRemainingMinutes} mnt lagi`
+                            : `${trackingProgress.remainingMinutes} mnt lagi`}
+                      </span>
+                    </div>
+                  </div>
+                  {!trackingProgress.isArrived && currentName && currentName !== nextStop?.stationName && (
+                    <span className="mt-1 block truncate text-[11px] text-muted-foreground">
+                      Terakhir di {currentName}
+                    </span>
+                  )}
                 </div>
 
-                {trackingProgress.transitHandoff.promptText && (
-                  <p className="text-xs font-extrabold text-foreground">
-                    {trackingProgress.transitHandoff.promptText}
-                  </p>
+                {!trackingProgress.isArrived && (
+                  <div className="flex items-center justify-between gap-3 border-t border-border/60 bg-card/60 px-3.5 py-2 text-xs">
+                    <span className="min-w-0 truncate text-muted-foreground">
+                      Tujuan{" "}
+                      <span className="font-semibold text-foreground">{destName}</span>
+                    </span>
+                    <span className="shrink-0 tabular-nums text-muted-foreground">
+                      <span className="font-bold text-foreground">Tiba ~{trackingProgress.etaTime}</span>
+                      {" · "}
+                      {trackingProgress.remainingMinutes} mnt
+                      {trackingProgress.remainingStops > 0
+                        ? ` · ${trackingProgress.remainingStops} stasiun`
+                        : ""}
+                    </span>
+                  </div>
                 )}
-                {trackingProgress.transitHandoff.statusText && (
-                  <p className="text-xs font-extrabold text-foreground">
-                    {trackingProgress.transitHandoff.statusText}
-                  </p>
+              </div>
+
+              {/* Kereta Lanjutan Terdekat (multi-leg) langsung tampil tanpa ketuk dulu: KA · arah · jam */}
+              {!trackingProgress.isArrived &&
+                !isTransitConfirmed &&
+                (preview?.kind === "transfer" || isAtTransitStation) && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="space-y-1.5 rounded-2xl border border-border/70 bg-muted/25 px-3 py-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="flex min-w-0 items-center gap-1.5 font-semibold text-foreground">
+                        <Repeat className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                        <span className="truncate">
+                          Lanjutan dari {handoff?.transitStationName || preview?.transitStationName}
+                        </span>
+                      </span>
+                      {Number.isFinite(handoff?.distanceMeters) && isAtTransitStation && (
+                        <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
+                          ~{handoff.distanceMeters} m
+                        </span>
+                      )}
+                    </div>
+
+                    {transitHandoffDepartures.length > 0 ? (
+                      <div className="divide-y divide-border/50 overflow-hidden rounded-xl border border-border/60 bg-card/80">
+                        {transitHandoffDepartures.slice(0, 3).map((dep) => {
+                          const targetTransferIdx =
+                            handoff?.transferIndex ?? preview?.transferIndex;
+                          const depLine =
+                            activeTrackingSession.transfers?.[targetTransferIdx]?.nextLeg?.line ||
+                            null;
+                          return (
+                            <button
+                              key={dep.id}
+                              type="button"
+                              onClick={() =>
+                                onConfirmTransitHandoff?.(targetTransferIdx, dep)
+                              }
+                              className="flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-muted/60 md:min-h-9"
+                            >
+                              <span className="flex min-w-0 items-center gap-1.5">
+                                {depLine && (
+                                  <ModeRingBadge
+                                    mode={depLine.mode || "krl"}
+                                    line={depLine}
+                                    size="xs"
+                                  />
+                                )}
+                                <span className="truncate font-semibold text-foreground">
+                                  {dep.dest || preview?.dest || preview?.shortLineName}
+                                </span>
+                                {dep.trainId && (
+                                  <span className="shrink-0 text-[11px] font-medium tabular-nums text-muted-foreground">
+                                    KA {dep.trainId}
+                                  </span>
+                                )}
+                                {dep.platform && (
+                                  <span className="shrink-0 text-[11px] text-muted-foreground">
+                                    · P{dep.platform}
+                                  </span>
+                                )}
+                              </span>
+                              <span className="shrink-0 font-bold tabular-nums text-primary">
+                                {dep.departTime}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="truncate text-xs text-muted-foreground">
+                        {preview?.shortLineName}
+                        {preview?.dest ? ` (${preview.dest})` : ""}
+                        {previewDepartTime ? ` · ~${previewDepartTime}` : ""}
+                      </p>
+                    )}
+                  </div>
                 )}
 
-                {(trackingProgress.transitHandoff.phase === "approaching" ||
-                  trackingProgress.transitHandoff.phase === "at_station") &&
-                  transitHandoffDepartures.length > 0 && (
-                    <div className="space-y-1.5">
-                      <span className="block text-[11px] font-semibold text-muted-foreground">
-                        Pilih jadwal lanjutan (1× ketuk):
+              {/* Status Konfirmasi Leg Lanjutan (1 baris halus) */}
+              {!trackingProgress.isArrived && isTransitConfirmed && handoff?.statusText && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="flex items-center justify-between gap-2 rounded-2xl border border-border/70 bg-muted/25 px-3 py-2 text-xs"
+                >
+                  <span className="flex min-w-0 items-center gap-1.5 font-medium text-foreground">
+                    <CheckCircle2 className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                    <span className="truncate">{handoff.statusText}</span>
+                  </span>
+                  {handoff.departTime && (
+                    <span className="shrink-0 font-semibold tabular-nums text-muted-foreground">
+                      {handoff.departTime}
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {/* Kereta Lanjutan Terdekat di Hub (Quick Onboard) langsung tampil tanpa ketuk dulu */}
+              {!trackingProgress.isArrived && !handoff && hubTransitStation && (
+                <div className="space-y-1.5 rounded-2xl border border-border/70 bg-muted/25 px-3 py-2.5">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="flex min-w-0 items-center gap-1.5 font-semibold text-foreground">
+                      <Repeat className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                      <span className="truncate">
+                        Lanjutan · {hubTransitStation.name}
                       </span>
-                      <div className="flex flex-wrap gap-1.5">
-                        {transitHandoffDepartures.slice(0, 3).map((dep) => (
-                          <Button
-                            key={dep.id}
-                            type="button"
-                            size="sm"
-                            variant="default"
-                            onClick={() =>
-                              onConfirmTransitHandoff?.(
-                                trackingProgress.transitHandoff.transferIndex,
-                                dep
-                              )
-                            }
-                            className="h-11 cursor-pointer rounded-xl px-3 text-xs font-bold tabular-nums md:h-9"
-                          >
-                            <span>Naik jadwal {dep.departTime}</span>
-                            {dep.platform && (
-                              <span className="rounded bg-primary-foreground/20 px-1.5 py-0.5 text-[11px] font-semibold">
-                                P{dep.platform}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onOpenHubTransit?.(hubTransitStation)}
+                      className="inline-flex shrink-0 cursor-pointer items-center gap-0.5 text-[11px] font-semibold text-primary hover:underline"
+                    >
+                      Lainnya
+                      <ChevronRight className="size-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+
+                  {hubTransitOptions.length > 0 ? (
+                    <div className="divide-y divide-border/50 overflow-hidden rounded-xl border border-border/60 bg-card/80">
+                      {hubTransitOptions.slice(0, 3).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => onSelectHubTransitOption?.(opt)}
+                          className="flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-muted/60 md:min-h-9"
+                        >
+                          <span className="flex min-w-0 items-center gap-1.5">
+                            {opt.line && (
+                              <ModeRingBadge
+                                mode={opt.line.mode || "krl"}
+                                line={opt.line}
+                                size="xs"
+                              />
+                            )}
+                            <span className="truncate font-semibold text-foreground">
+                              {opt.terminusName || opt.dest}
+                            </span>
+                            {opt.trainId && (
+                              <span className="shrink-0 text-[11px] font-medium tabular-nums text-muted-foreground">
+                                KA {opt.trainId}
                               </span>
                             )}
-                          </Button>
-                        ))}
-                      </div>
+                          </span>
+                          <span className="shrink-0 font-bold tabular-nums text-primary">
+                            {opt.departureTime}
+                          </span>
+                        </button>
+                      ))}
                     </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onOpenHubTransit?.(hubTransitStation)}
+                      className="flex min-h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-xl bg-card/80 px-2.5 py-1.5 text-left text-xs font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                    >
+                      <span className="truncate">Lihat jadwal lanjutan di {hubTransitStation.name}</span>
+                      <ChevronRight className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                    </button>
                   )}
+                </div>
+              )}
+
+              {trackingProgress.signalStatus === "low" && (
+                <p className="rounded-xl bg-muted/60 px-3 py-2 text-[11px] text-muted-foreground">
+                  Akurasi GPS rendah
+                  {Number.isFinite(trackingProgress.accuracy)
+                    ? ` (±${Math.round(trackingProgress.accuracy)} m)`
+                    : ""}
+                  . Progres terakhir dipertahankan.
+                </p>
+              )}
+
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant={activeTrackingSession.isFollowingMap ? "default" : "outline"}
+                  size="sm"
+                  aria-pressed={activeTrackingSession.isFollowingMap}
+                  onClick={onToggleFollowMap}
+                  className="h-11 flex-1 cursor-pointer rounded-xl text-xs font-semibold md:h-9"
+                >
+                  <LocateFixed className="size-3.5" aria-hidden="true" />
+                  {activeTrackingSession.isFollowingMap ? "Mengikuti peta" : "Ikuti peta"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={onFocusRoute}
+                  className="h-11 cursor-pointer rounded-xl px-3 text-xs font-semibold md:h-9"
+                >
+                  <Navigation className="size-3.5" aria-hidden="true" />
+                  Fokus rute
+                </Button>
               </div>
-            )}
-
-            {!trackingProgress.transitHandoff && trackingProgress.quickHubTransit && (
-              <button
-                type="button"
-                onClick={() => onOpenHubTransit?.(trackingProgress.quickHubTransit.station)}
-                className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-2xl border border-primary/35 bg-accent/50 px-3 py-2 text-left transition-colors hover:bg-accent active:bg-accent/80 md:min-h-10"
-              >
-                <span className="flex min-w-0 items-center gap-2">
-                  <Repeat className="size-4 shrink-0 text-primary" aria-hidden="true" />
-                  <span className="min-w-0">
-                    <span className="block text-xs font-extrabold text-foreground">
-                      {trackingProgress.quickHubTransit.promptText}
-                    </span>
-                    <span className="block text-[11px] tabular-nums text-muted-foreground">
-                      ~{trackingProgress.quickHubTransit.distanceMeters} m · Buka koridor &amp; jadwal lanjutan
-                    </span>
-                  </span>
-                </span>
-                <ChevronRight className="size-4 shrink-0 text-primary" aria-hidden="true" />
-              </button>
-            )}
-
-            {trackingProgress.signalStatus === "low" && (
-              <p className="rounded-xl bg-destructive/10 px-3 py-2 text-[11px] font-medium text-destructive">
-                Akurasi GPS rendah
-                {Number.isFinite(trackingProgress.accuracy)
-                  ? ` (±${Math.round(trackingProgress.accuracy)} m)`
-                  : ""}
-                . Progres stasiun terakhir tetap dipertahankan.
-              </p>
-            )}
-
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                variant={activeTrackingSession.isFollowingMap ? "default" : "outline"}
-                size="sm"
-                aria-pressed={activeTrackingSession.isFollowingMap}
-                onClick={onToggleFollowMap}
-                className="h-11 flex-1 cursor-pointer rounded-xl text-xs font-bold md:h-9"
-              >
-                <LocateFixed className="size-3.5" aria-hidden="true" />
-                {activeTrackingSession.isFollowingMap ? "Mengikuti peta" : "Ikuti peta"}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={onFocusRoute}
-                className="h-11 cursor-pointer rounded-xl px-3 text-xs font-bold md:h-9"
-              >
-                <Navigation className="size-3.5" aria-hidden="true" />
-                Fokus rute
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      )}
+            </CardContent>
+          </Card>
+        );
+      })()}
 
       {/* Kartu Rencanakan Perjalanan */}
       <Card size="sm" className="gap-3 overflow-visible rounded-3xl border border-border/80 bg-card py-4 shadow-xs ring-0">
@@ -1324,35 +1419,33 @@ export default function RoutePlanner({
         </CardContent>
       </Card>
 
-      {/* Kartu Quick Onboard ("Udah di kereta"): 1x tap pilih arah & mulai live GPS */}
+      {/* Kartu Quick Onboard ("Sudah di kereta"): 1x tap pilih arah & mulai live GPS */}
       {quickOnboard?.open && (
         <Card
           size="sm"
           role="region"
           aria-label="Mode cepat sudah di kereta"
-          className="gap-0 overflow-visible rounded-3xl border border-primary/40 bg-card py-0 shadow-sm ring-0"
+          className="gap-0 overflow-visible rounded-3xl border border-border/80 bg-card py-0 shadow-sm ring-0"
         >
-          <div className="flex items-start justify-between gap-2 rounded-t-3xl border-b border-border/60 bg-primary/10 px-4 py-3">
+          <div className="flex items-start justify-between gap-2 rounded-t-3xl border-b border-border/60 bg-muted/30 px-4 py-3">
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <Badge className="h-5 gap-1 rounded-full bg-primary px-2 text-[11px] font-bold text-primary-foreground">
-                  <TrainFront className="size-3" aria-hidden="true" />
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-semibold text-muted-foreground">
+                <span className="inline-flex items-center gap-1.5 font-bold text-foreground">
+                  <TrainFront className="size-3.5 text-primary" aria-hidden="true" />
                   Sudah di kereta
-                </Badge>
+                </span>
                 {quickOnboard.meters !== null && quickOnboard.station && (
-                  <Badge variant="secondary" className="h-5 rounded-full px-2 text-[11px] font-semibold tabular-nums">
-                    ~{quickOnboard.meters} m
-                  </Badge>
+                  <span className="tabular-nums">· ~{quickOnboard.meters} m</span>
                 )}
               </div>
-              <p className="mt-1.5 text-xs font-extrabold text-foreground">
+              <p className="mt-1 text-xs font-semibold text-foreground">
                 {quickOnboard.locating
-                  ? "Mendeteksi stasiun terdekat dari lokasi saat ini…"
+                  ? "Mendeteksi stasiun terdekat…"
                   : quickOnboard.transitStationName
-                    ? `Transit di ${quickOnboard.transitStationName}. Pilih koridor & jadwal lanjutan.`
+                    ? `Transit di ${quickOnboard.transitStationName} · pilih jadwal lanjutan`
                     : quickOnboard.station
-                      ? `Lokasi terdeteksi di sekitar ${quickOnboard.station.name}. Naik kereta arah mana?`
-                      : "Pilih stasiun saat ini untuk mulai live tracking"}
+                      ? `Sekitar ${quickOnboard.station.name} · pilih arah kereta`
+                      : "Pilih stasiun saat ini"}
               </p>
             </div>
             <Button
@@ -1460,22 +1553,22 @@ export default function RoutePlanner({
                 {quickOnboard.options.map((opt) => {
                   const isExpanded = expandedOnboardOptionId === opt.id;
                   const terminusLabel = opt.terminusName || opt.dest;
-                  const timeStatusText =
-                    opt.deltaMinutes === 0
+                  const isDepartedOnTime = opt.timeStatusKind === "departed";
+                  const isPastSchedule = opt.timeStatusKind === "past";
+                  const isNowSchedule = opt.timeStatusKind === "now" || opt.deltaMinutes === 0;
+                  const timeStatusText = isDepartedOnTime
+                    ? opt.timeStatus || `Berangkat ${Math.abs(opt.deltaMinutes)} mnt lalu`
+                    : isNowSchedule
                       ? "Berangkat sekarang"
-                      : opt.deltaMinutes < 0
+                      : isPastSchedule
                         ? `Lewat ${Math.abs(opt.deltaMinutes)} mnt`
                         : `Dalam ${opt.deltaMinutes} mnt`;
-                  const isPastSchedule = opt.timeStatusKind === "past" || opt.deltaMinutes < 0;
-                  const isNowSchedule = opt.timeStatusKind === "now" || opt.deltaMinutes === 0;
                   const upcomingStops = opt.stops.slice(1);
 
                   return (
                     <div
                       key={opt.id}
-                      className={`overflow-hidden rounded-2xl border bg-muted/30 ${
-                        isPastSchedule ? "border-destructive/35" : "border-border/80"
-                      }`}
+                      className="overflow-hidden rounded-2xl border border-border/80 bg-muted/30"
                     >
                       <button
                         type="button"
@@ -1486,40 +1579,36 @@ export default function RoutePlanner({
                           <ModeRingBadge mode={opt.line?.mode || "krl"} line={opt.line} size="sm" />
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="truncate text-[13.5px] font-extrabold text-foreground">
+                              <span className="truncate text-[13.5px] font-bold text-foreground">
                                 {terminusLabel}
                               </span>
                               {opt.trainId && (
-                                <Badge
-                                  variant="outline"
-                                  className="h-5 rounded-md border-border bg-card px-1.5 text-[11px] font-bold tabular-nums text-foreground"
-                                >
+                                <span className="rounded-md bg-card px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-muted-foreground">
                                   KA {opt.trainId}
-                                </Badge>
+                                </span>
                               )}
                               {opt.viaLabel && (
-                                <Badge
-                                  variant="secondary"
-                                  className="h-5 rounded-full px-2 text-[11px] font-bold text-foreground"
-                                >
-                                  {opt.viaLabel}
-                                </Badge>
+                                <span className="text-[11px] font-medium text-muted-foreground">
+                                  · {opt.viaLabel}
+                                </span>
                               )}
                             </div>
-                            <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                              <span className="truncate text-xs font-medium text-muted-foreground">
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs">
+                              <span className="truncate font-medium text-muted-foreground">
                                 {opt.lineName.replace("Commuter Line ", "")}
                               </span>
                               <span
-                                className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ${
-                                  isPastSchedule
-                                    ? "bg-destructive/12 text-destructive"
-                                    : isNowSchedule
-                                      ? "bg-primary text-primary-foreground"
-                                      : "bg-accent text-accent-foreground"
+                                className={`tabular-nums text-[11px] font-semibold ${
+                                  isNowSchedule
+                                    ? "text-primary"
+                                    : isDepartedOnTime
+                                      ? "text-foreground"
+                                      : isPastSchedule
+                                        ? "text-muted-foreground"
+                                        : "text-muted-foreground"
                                 }`}
                               >
-                                {timeStatusText}
+                                · {timeStatusText}
                               </span>
                             </div>
                           </div>
@@ -1528,12 +1617,12 @@ export default function RoutePlanner({
                         <div className="shrink-0 text-right tabular-nums">
                           <span
                             className={`block text-sm font-extrabold ${
-                              isPastSchedule ? "text-destructive" : "text-primary"
+                              isPastSchedule ? "text-muted-foreground" : "text-foreground"
                             }`}
                           >
                             {opt.departureTime}
                           </span>
-                          <span className="mt-0.5 inline-flex items-center justify-end gap-1 text-[11px] font-semibold text-muted-foreground">
+                          <span className="mt-0.5 inline-flex items-center justify-end gap-1 text-[11px] font-medium text-muted-foreground">
                             <Radio className="size-3" aria-hidden="true" />
                             GPS
                           </span>
