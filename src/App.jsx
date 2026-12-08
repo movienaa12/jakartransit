@@ -236,6 +236,7 @@ export default function App() {
   const [activeTrackingSession, setActiveTrackingSession] = useState(null);
   const [trackingProgress, setTrackingProgress] = useState(null);
   const [trackingCompletedSummary, setTrackingCompletedSummary] = useState(null);
+  const [showHudDetails, setShowHudDetails] = useState(false);
   const [quickOnboard, setQuickOnboard] = useState({
     open: false,
     locating: false,
@@ -658,6 +659,7 @@ export default function App() {
       });
       trackingProgressRef.current = initialProgress;
       setTrackingCompletedSummary(null);
+      setShowHudDetails(false);
       setActiveTrackingSession(session);
       setTrackingProgress(initialProgress);
       mapApiRef.current?.highlightRoute(session.route);
@@ -2131,44 +2133,108 @@ export default function App() {
               hubTransitStation?.name ||
               null;
 
+            const isLowGps = trackingProgress.signalStatus === "low";
+            const scheduleIdentity = activeTrackingSession.trainId
+              ? `KA ${activeTrackingSession.trainId} · Jadwal ${activeTrackingSession.departureTime}`
+              : `Jadwal ${activeTrackingSession.departureTime}`;
+            const updatedClock = Number.isFinite(trackingProgress.updatedAt)
+              ? new Date(trackingProgress.updatedAt).toLocaleTimeString("id-ID", {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  second: "2-digit",
+                  hour12: false,
+                })
+              : null;
+
             return (
               <div
                 role="region"
                 aria-label="Status live GPS tracking"
-                className="absolute right-16 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-3 z-20 max-w-sm rounded-2xl border border-border/80 bg-card/95 p-3 shadow-lg backdrop-blur-md md:top-3 md:right-auto md:bottom-auto md:left-3"
+                className="absolute right-16 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-3 z-20 max-w-sm rounded-3xl border border-border/80 bg-card/95 p-3 shadow-lg backdrop-blur-md md:top-3 md:right-auto md:bottom-auto md:left-3"
               >
-                {/* Baris 1: Utility header ringkas agar konten utama dapat lebar penuh */}
+                {/* Baris 1: Status Live + titik GPS terpadu + jadwal aktif (ketuk untuk detail teknis) */}
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] font-semibold text-muted-foreground">
-                    <span className="inline-flex items-center gap-1.5 font-bold text-foreground tabular-nums">
-                      <span className="size-1.5 rounded-full bg-primary" aria-hidden="true" />
-                      Live · {activeTrackingSession.departureTime}
-                    </span>
-                    {trackingProgress.delayStatusLabel && (
-                      <span
-                        className={`tabular-nums ${
-                          trackingProgress.delayOffsetMinutes > 0
-                            ? "font-semibold text-destructive"
-                            : "font-semibold text-primary"
-                        }`}
-                      >
-                        · {trackingProgress.delayStatusLabel}
-                      </span>
+                  <button
+                    type="button"
+                    aria-expanded={showHudDetails}
+                    aria-label={
+                      isLowGps
+                        ? "Status Live, sinyal GPS lemah. Ketuk untuk detail."
+                        : "Status Live, GPS akurat. Ketuk untuk detail."
+                    }
+                    onClick={() => setShowHudDetails((v) => !v)}
+                    className="-ml-1.5 flex min-h-10 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-xl px-1.5 py-1 text-left text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-muted/60 md:min-h-8"
+                  >
+                    <span
+                      className={`size-2 shrink-0 rounded-full ${
+                        isLowGps
+                          ? "bg-status-warn"
+                          : "bg-status-live animate-pulse motion-reduce:animate-none"
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span className="shrink-0 font-bold text-foreground">Live</span>
+                    <span className="truncate tabular-nums">· {scheduleIdentity}</span>
+                    {showHudDetails ? (
+                      <ChevronUp className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    ) : (
+                      <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                     )}
-                    {trackingProgress.signalStatus === "low" && (
-                      <span className="text-destructive">· GPS lemah</span>
-                    )}
-                  </div>
+                  </button>
                   <Button
                     type="button"
                     variant="secondary"
                     size="xs"
                     onClick={handleStopTracking}
-                    className="h-7 shrink-0 cursor-pointer rounded-full px-2.5 text-[11px] font-semibold"
+                    className="h-9 shrink-0 cursor-pointer rounded-full px-3 text-[11px] font-semibold md:h-7 md:px-2.5"
                   >
                     Selesai
                   </Button>
                 </div>
+
+                {trackingProgress.delayStatusLabel && (
+                  <p
+                    className={`mt-1 text-[11px] font-semibold tabular-nums ${
+                      trackingProgress.delayOffsetMinutes > 0
+                        ? "text-status-warn"
+                        : "text-status-live"
+                    }`}
+                  >
+                    {trackingProgress.delayStatusLabel}
+                  </p>
+                )}
+
+                {showHudDetails && (
+                  <div className="mt-2 space-y-1 rounded-2xl bg-muted/50 px-3 py-2 text-[11px] text-muted-foreground">
+                    <p className="flex items-center gap-1.5 font-medium text-foreground">
+                      <span
+                        className={`size-1.5 shrink-0 rounded-full ${
+                          isLowGps ? "bg-status-warn" : "bg-status-live"
+                        }`}
+                        aria-hidden="true"
+                      />
+                      {isLowGps
+                        ? `Sinyal GPS lemah${
+                            Number.isFinite(trackingProgress.accuracy)
+                              ? ` (±${Math.round(trackingProgress.accuracy)} m)`
+                              : ""
+                          } · progres dipertahankan`
+                        : `GPS akurat${
+                            Number.isFinite(trackingProgress.accuracy)
+                              ? ` (±${Math.round(trackingProgress.accuracy)} m)`
+                              : ""
+                          }`}
+                    </p>
+                    <p className="tabular-nums">
+                      Jadwal acuan: {activeTrackingSession.route.from?.name}{" "}
+                      {activeTrackingSession.departureTime} → {hudDestName}{" "}
+                      {activeTrackingSession.arriveTime}
+                    </p>
+                    {updatedClock && (
+                      <p className="tabular-nums">Pembaruan GPS terakhir: {updatedClock}</p>
+                    )}
+                  </div>
+                )}
 
                 {/* Baris 2: Fokus utama lebar penuh — Stasiun berikutnya + Tiba */}
                 <div className="mt-2">

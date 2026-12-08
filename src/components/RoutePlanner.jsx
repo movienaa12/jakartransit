@@ -46,6 +46,7 @@ import {
   isSchedulePeriod,
   matchesSchedulePeriod,
   SCHEDULE_PERIOD_RANGES,
+  shortOnboardModeLabel,
 } from "@/lib/transit.js";
 
 const SPEED_TAG_META = {
@@ -435,7 +436,12 @@ export default function RoutePlanner({
   const [depLimit, setDepLimit] = useState(8);
   const [showManualOnboardStation, setShowManualOnboardStation] = useState(false);
   const [expandedOnboardOptionId, setExpandedOnboardOptionId] = useState(null);
+  const [showTrackingDetails, setShowTrackingDetails] = useState(false);
   const dateInputRef = useRef(null);
+
+  useEffect(() => {
+    setShowTrackingDetails(false);
+  }, [activeTrackingSession?.lockedTripId]);
 
   useEffect(() => {
     if (!quickOnboard?.open) {
@@ -749,52 +755,113 @@ export default function RoutePlanner({
           handoff?.phase === "confirmed" || handoff?.phase === "auto_confirmed";
         const nearestTransitDep = transitHandoffDepartures[0] || null;
         const previewDepartTime = nearestTransitDep?.departTime || preview?.departTime || null;
+        const isLowGps = trackingProgress.signalStatus === "low";
+        const scheduleIdentity = activeTrackingSession.trainId
+          ? `KA ${activeTrackingSession.trainId} · Jadwal ${activeTrackingSession.departureTime}`
+          : `Jadwal ${activeTrackingSession.departureTime}`;
+        const updatedClock = Number.isFinite(trackingProgress.updatedAt)
+          ? new Date(trackingProgress.updatedAt).toLocaleTimeString("id-ID", {
+              hour: "2-digit",
+              minute: "2-digit",
+              second: "2-digit",
+              hour12: false,
+            })
+          : null;
 
         return (
           <Card
             size="sm"
             className="gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card py-0 shadow-sm ring-0"
           >
-            {/* Header Ringkas & Tenang */}
-            <div className="flex items-center justify-between gap-2 border-b border-border/60 bg-muted/30 px-4 py-3">
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-semibold text-muted-foreground">
-                  <span className="inline-flex items-center gap-1.5 font-bold text-foreground tabular-nums">
-                    <span className="size-2 rounded-full bg-primary" aria-hidden="true" />
-                    Live · {activeTrackingSession.departureTime}
-                  </span>
-                  {trackingProgress.delayStatusLabel && (
+            {/* Header Ringkas & Tenang (ketuk baris Live untuk detail GPS & jadwal) */}
+            <div className="border-b border-border/60 bg-muted/30 px-4 py-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <button
+                    type="button"
+                    aria-expanded={showTrackingDetails}
+                    aria-label={
+                      isLowGps
+                        ? "Status Live, sinyal GPS lemah. Ketuk untuk detail."
+                        : "Status Live, GPS akurat. Ketuk untuk detail."
+                    }
+                    onClick={() => setShowTrackingDetails((v) => !v)}
+                    className="-ml-1.5 flex min-h-10 max-w-full cursor-pointer items-center gap-1.5 rounded-xl px-1.5 py-1 text-left text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-muted/70 md:min-h-7"
+                  >
                     <span
-                      className={`tabular-nums ${
+                      className={`size-2 shrink-0 rounded-full ${
+                        isLowGps
+                          ? "bg-status-warn"
+                          : "bg-status-live animate-pulse motion-reduce:animate-none"
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span className="shrink-0 font-bold text-foreground">Live</span>
+                    <span className="truncate tabular-nums">· {scheduleIdentity}</span>
+                    {showTrackingDetails ? (
+                      <ChevronUp className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    ) : (
+                      <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    )}
+                  </button>
+                  {trackingProgress.delayStatusLabel && (
+                    <p
+                      className={`mt-0.5 text-[11px] font-semibold tabular-nums ${
                         trackingProgress.delayOffsetMinutes > 0
-                          ? "font-semibold text-destructive"
-                          : "font-semibold text-primary"
+                          ? "text-status-warn"
+                          : "text-status-live"
                       }`}
                     >
-                      · {trackingProgress.delayStatusLabel}
-                    </span>
+                      {trackingProgress.delayStatusLabel}
+                    </p>
                   )}
-                  {trackingProgress.signalStatus === "low" && (
-                    <span className="inline-flex items-center gap-1 text-destructive">
-                      · <AlertTriangle className="size-3" aria-hidden="true" />
-                      GPS lemah
-                    </span>
+                  <p className="mt-0.5 truncate text-xs font-bold text-foreground">
+                    {activeTrackingSession.route.from?.name} → {destName}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={onStopTracking}
+                  className="h-11 shrink-0 cursor-pointer rounded-full px-3 text-xs font-semibold md:h-8"
+                >
+                  <Square className="size-3" aria-hidden="true" />
+                  Selesai
+                </Button>
+              </div>
+
+              {showTrackingDetails && (
+                <div className="mt-2 space-y-1 rounded-2xl bg-card/80 px-3 py-2 text-[11px] text-muted-foreground">
+                  <p className="flex items-center gap-1.5 font-medium text-foreground">
+                    <span
+                      className={`size-1.5 shrink-0 rounded-full ${
+                        isLowGps ? "bg-status-warn" : "bg-status-live"
+                      }`}
+                      aria-hidden="true"
+                    />
+                    {isLowGps
+                      ? `Sinyal GPS lemah${
+                          Number.isFinite(trackingProgress.accuracy)
+                            ? ` (±${Math.round(trackingProgress.accuracy)} m)`
+                            : ""
+                        } · progres terakhir dipertahankan`
+                      : `GPS akurat${
+                          Number.isFinite(trackingProgress.accuracy)
+                            ? ` (±${Math.round(trackingProgress.accuracy)} m)`
+                            : ""
+                        }`}
+                  </p>
+                  <p className="tabular-nums">
+                    Jadwal acuan: {activeTrackingSession.route.from?.name}{" "}
+                    {activeTrackingSession.departureTime} → {destName}{" "}
+                    {activeTrackingSession.arriveTime}
+                  </p>
+                  {updatedClock && (
+                    <p className="tabular-nums">Pembaruan GPS terakhir: {updatedClock}</p>
                   )}
                 </div>
-                <p className="mt-0.5 truncate text-xs font-bold text-foreground">
-                  {activeTrackingSession.route.from?.name} → {destName}
-                </p>
-              </div>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={onStopTracking}
-                className="h-11 shrink-0 cursor-pointer rounded-full px-3 text-xs font-semibold md:h-8"
-              >
-                <Square className="size-3" aria-hidden="true" />
-                Selesai
-              </Button>
+              )}
             </div>
 
             <CardContent className="space-y-2.5 px-4 py-3">
@@ -1015,16 +1082,6 @@ export default function RoutePlanner({
                     </button>
                   )}
                 </div>
-              )}
-
-              {trackingProgress.signalStatus === "low" && (
-                <p className="rounded-xl bg-muted/60 px-3 py-2 text-[11px] text-muted-foreground">
-                  Akurasi GPS rendah
-                  {Number.isFinite(trackingProgress.accuracy)
-                    ? ` (±${Math.round(trackingProgress.accuracy)} m)`
-                    : ""}
-                  . Progres terakhir dipertahankan.
-                </p>
               )}
 
               <div className="flex items-center gap-2">
@@ -1444,7 +1501,7 @@ export default function RoutePlanner({
                   : quickOnboard.transitStationName
                     ? `Transit di ${quickOnboard.transitStationName} · pilih jadwal lanjutan`
                     : quickOnboard.station
-                      ? `Sekitar ${quickOnboard.station.name} · pilih arah kereta`
+                      ? `Sekitar ${shortOnboardModeLabel(quickOnboard.station.mode)} ${quickOnboard.station.name} · pilih arah kereta`
                       : "Pilih stasiun saat ini"}
               </p>
             </div>
@@ -1518,14 +1575,14 @@ export default function RoutePlanner({
                             : "border-border/80 bg-muted/50 text-foreground hover:bg-muted"
                         }`}
                       >
-                        <span className="truncate">{item.station.name}</span>
                         <span
-                          className={`shrink-0 text-[11px] font-semibold ${
-                            active ? "opacity-90" : "text-muted-foreground"
+                          className={`shrink-0 text-[11px] font-extrabold ${
+                            active ? "opacity-95" : "text-primary"
                           }`}
                         >
-                          · {item.modeLabel}
+                          {item.modeLabel}
                         </span>
+                        <span className="truncate">{item.station.name}</span>
                       </button>
                     );
                   })}
@@ -1561,29 +1618,45 @@ export default function RoutePlanner({
                     : isNowSchedule
                       ? "Berangkat sekarang"
                       : isPastSchedule
-                        ? `Lewat ${Math.abs(opt.deltaMinutes)} mnt`
-                        : `Dalam ${opt.deltaMinutes} mnt`;
+                        ? `Lewat ${Math.abs(opt.deltaMinutes)} mnt (jika telat)`
+                        : `Berangkat ${opt.deltaMinutes} mnt lagi`;
                   const upcomingStops = opt.stops.slice(1);
 
                   return (
                     <div
                       key={opt.id}
-                      className="overflow-hidden rounded-2xl border border-border/80 bg-muted/30"
+                      className={`overflow-hidden rounded-2xl border ${
+                        isPastSchedule
+                          ? "border-dashed border-border/90 bg-muted/20"
+                          : "border-border/80 bg-card"
+                      }`}
                     >
                       <button
                         type="button"
                         onClick={() => onConfirmQuickOnboard?.(opt)}
-                        className="flex min-h-14 w-full cursor-pointer items-center justify-between gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-muted/70 active:bg-muted"
+                        className="flex min-h-14 w-full cursor-pointer items-center justify-between gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-muted/60 active:bg-muted"
                       >
                         <div className="flex min-w-0 flex-1 items-center gap-2.5">
                           <ModeRingBadge mode={opt.line?.mode || "krl"} line={opt.line} size="sm" />
                           <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="truncate text-[13.5px] font-bold text-foreground">
+                            {/* Baris utama: Jam Jadwal + Tujuan Akhir (Terminus) + Nomor KA */}
+                            <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+                              <span
+                                className={`shrink-0 text-sm font-extrabold tabular-nums ${
+                                  isPastSchedule ? "text-muted-foreground" : "text-foreground"
+                                }`}
+                              >
+                                {opt.departureTime}
+                              </span>
+                              <span
+                                className={`truncate text-[13.5px] font-bold ${
+                                  isPastSchedule ? "text-foreground/85" : "text-foreground"
+                                }`}
+                              >
                                 {terminusLabel}
                               </span>
                               {opt.trainId && (
-                                <span className="rounded-md bg-card px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-muted-foreground">
+                                <span className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-muted-foreground">
                                   KA {opt.trainId}
                                 </span>
                               )}
@@ -1593,37 +1666,31 @@ export default function RoutePlanner({
                                 </span>
                               )}
                             </div>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs">
-                              <span className="truncate font-medium text-muted-foreground">
-                                {opt.lineName.replace("Commuter Line ", "")}
-                              </span>
+                            {/* Baris sekunder: Koridor + keterangan waktu kontras */}
+                            <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs">
                               <span
                                 className={`tabular-nums text-[11px] font-semibold ${
                                   isNowSchedule
-                                    ? "text-primary"
-                                    : isDepartedOnTime
-                                      ? "text-foreground"
-                                      : isPastSchedule
-                                        ? "text-muted-foreground"
-                                        : "text-muted-foreground"
+                                    ? "text-status-live"
+                                    : isPastSchedule
+                                      ? "text-status-warn"
+                                      : isDepartedOnTime
+                                        ? "text-foreground"
+                                        : "text-primary"
                                 }`}
                               >
-                                · {timeStatusText}
+                                {timeStatusText}
+                              </span>
+                              <span className="truncate text-[11px] font-medium text-muted-foreground">
+                                · {opt.lineName.replace("Commuter Line ", "")}
                               </span>
                             </div>
                           </div>
                         </div>
 
-                        <div className="shrink-0 text-right tabular-nums">
-                          <span
-                            className={`block text-sm font-extrabold ${
-                              isPastSchedule ? "text-muted-foreground" : "text-foreground"
-                            }`}
-                          >
-                            {opt.departureTime}
-                          </span>
-                          <span className="mt-0.5 inline-flex items-center justify-end gap-1 text-[11px] font-medium text-muted-foreground">
-                            <Radio className="size-3" aria-hidden="true" />
+                        <div className="shrink-0 text-right">
+                          <span className="inline-flex items-center justify-end gap-1 text-[11px] font-medium text-muted-foreground">
+                            <Radio className="size-3.5" aria-hidden="true" />
                             GPS
                           </span>
                         </div>

@@ -4439,12 +4439,16 @@ export function createTrackingSession(
     lockedTripIdOverride ||
     `${route.from?.id || ""}|${route.to?.id || ""}|${departureSec}|${route.viaLabel || ""}|${trainSig}`;
 
+  const firstRideLeg = route.legs.find((l) => l.type === "ride") || null;
+  const activeTrainId = firstRideLeg?.trainId || null;
+
   return {
     lockedTripId,
     departureTime,
     departureSec,
     arriveTime,
     arriveSec,
+    trainId: activeTrainId,
     legTimings,
     stops,
     transfers,
@@ -4870,9 +4874,59 @@ export function evaluateTrackingProgress(
     distanceToDestinationMeters = Number.isFinite(distToDest) ? Math.round(distToDest) : null;
 
     if (bestDist <= GPS_CORRIDOR_MAX_METERS) {
-      passedStopIndex = previousProgress
-        ? Math.min(lastIdx, Math.max(previousProgress.passedStopIndex ?? 0, bestIdx))
-        : bestIdx;
+      // Maju indeks stasiun secara berurutan hanya jika benar-benar mencapai radius stasiun
+      // atau sudah jelas melewati stasiun menuju pemberhentian berikutnya (cegah lompatan Voronoi).
+      let resolvedPassedIdx = previousProgress ? Math.min(lastIdx, Math.max(0, previousProgress.passedStopIndex ?? 0)) : 0;
+      for (let i = resolvedPassedIdx + 1; i <= lastIdx; i++) {
+        const st = stops[i]?.station;
+        if (!st || !Number.isFinite(st.lat) || !Number.isFinite(st.lng)) continue;
+        const prevSt = stops[i - 1]?.station;
+        const nextSt = i < lastIdx ? stops[i + 1]?.station : null;
+        const prevDist =
+          prevSt && Number.isFinite(prevSt.lat) && Number.isFinite(prevSt.lng)
+            ? haversineMeters(prevSt, st)
+            : Infinity;
+        const nextDist =
+          nextSt && Number.isFinite(nextSt.lat) && Number.isFinite(nextSt.lng)
+            ? haversineMeters(st, nextSt)
+            : Infinity;
+        const minAdjDist = Math.min(prevDist, nextDist);
+        const adaptivePassRadius = Number.isFinite(minAdjDist)
+          ? Math.max(80, Math.min(GPS_STATION_PASS_RADIUS_METERS, Math.round(minAdjDist * 0.35)))
+          : GPS_STATION_PASS_RADIUS_METERS;
+
+        const distToStop = haversineMeters(coords, st);
+        const reachedStop = distToStop <= adaptivePassRadius;
+
+        let passedTowardNext = false;
+        if (!reachedStop && nextSt && Number.isFinite(nextSt.lat) && Number.isFinite(nextSt.lng)) {
+          const segLen = nextDist;
+          if (segLen > 0) {
+            const cosLat = Math.cos((st.lat * Math.PI) / 180);
+            const abx = (nextSt.lng - st.lng) * cosLat;
+            const aby = nextSt.lat - st.lat;
+            const apx = (coords.lng - st.lng) * cosLat;
+            const apy = coords.lat - st.lat;
+            const lenSq = abx * abx + aby * aby;
+            const rawT = lenSq > 0 ? (apx * abx + apy * aby) / lenSq : -1;
+            if (rawT >= 0.2 && rawT <= 1.15) {
+              const clampedT = Math.min(1, rawT);
+              const projLat = st.lat + clampedT * (nextSt.lat - st.lat);
+              const projLng = st.lng + clampedT * (nextSt.lng - st.lng);
+              const crossTrack = haversineMeters(coords, { lat: projLat, lng: projLng });
+              const maxCrossTrack = Math.min(600, Math.max(250, segLen * 0.35));
+              if (crossTrack <= maxCrossTrack && haversineMeters(coords, nextSt) < segLen) {
+                passedTowardNext = true;
+              }
+            }
+          }
+        }
+
+        if (reachedStop || passedTowardNext) {
+          resolvedPassedIdx = i;
+        }
+      }
+      passedStopIndex = resolvedPassedIdx;
     }
 
     // Evaluasi Smart Transit Handoff untuk sesi multi-leg dengan transit belum terkonfirmasi
@@ -5140,9 +5194,9 @@ export function evaluateTrackingProgress(
 
   const delayStatusLabel =
     !isArrived && hasDelayCalibration && delayOffsetMinutes > 0
-      ? `+${delayOffsetMinutes} mnt dari jadwal`
+      ? `Estimasi +${delayOffsetMinutes} mnt dari jadwal ${session.departureTime}`
       : !isArrived && hasDelayCalibration && delayOffsetMinutes < 0
-        ? `${delayOffsetMinutes} mnt lebih cepat`
+        ? `Estimasi ${delayOffsetMinutes} mnt dari jadwal ${session.departureTime}`
         : null;
   const nextStopEtaTime = Number.isFinite(nextStopEtaSec) ? safeClockOf(nextStopEtaSec) : null;
 
@@ -5404,7 +5458,7 @@ export function resolveTrackableRoute(
 /* ───────────────── Quick Onboard ("Udah di kereta") ───────────────── */
 
 export const QUICK_ONBOARD_MAX_STATION_METERS = 1500;
-export const QUICK_ONBOARD_CLUSTER_RADIUS_METERS = 550;
+export const QUICK_ONBOARD_CLUSTER_RADIUS_METERS = 600;
 export const QUICK_ONBOARD_CLUSTER_DELTA_METERS = 350;
 export const QUICK_ONBOARD_CLUSTER_MAX_STATIONS = 4;
 export const QUICK_ONBOARD_WINDOW_MINUTES = 15;
@@ -5457,7 +5511,7 @@ export function formatQuickOnboardTimeStatus(
   };
 }
 
-function shortOnboardModeLabel(mode) {
+export function shortOnboardModeLabel(mode) {
   if (mode === "krl") return "KRL";
   if (mode === "mrt") return "MRT";
   if (mode === "lrt-jabodebek" || mode === "lrt-jakarta" || mode === "lrt") return "LRT";
@@ -5527,7 +5581,9 @@ export function findQuickOnboardStation(
       (item, idx) =>
         idx === 0 ||
         item.meters <= clusterRadiusMeters ||
-        item.meters - nearest.meters <= clusterDeltaMeters
+        item.meters - nearest.meters <= clusterDeltaMeters ||
+        (item.meters <= maxMeters &&
+          haversineMeters(nearest.station, item.station) <= clusterRadiusMeters)
     )
     .slice(0, maxClusterStations);
 

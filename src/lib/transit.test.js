@@ -2620,7 +2620,7 @@ test("evaluateTrackingProgress calibrates delayOffsetMinutes within 200m of inte
   const pLate = evaluateTrackingProgress(session, nearBlokM, null, 8 * 3600 + 14 * 60);
   assert.equal(pLate.hasDelayCalibration, true);
   assert.equal(pLate.delayOffsetMinutes, 4);
-  assert.equal(pLate.delayStatusLabel, "+4 mnt dari jadwal");
+  assert.equal(pLate.delayStatusLabel, "Estimasi +4 mnt dari jadwal 08:00");
   assert.equal(pLate.etaTime, "08:30"); // 08:26 + 4 mnt
   assert.equal(pLate.nextStopEtaTime, "08:24"); // Dukuh Atas 08:20 + 4 mnt
   assert.equal(pLate.remainingMinutes, 16);
@@ -2632,7 +2632,7 @@ test("evaluateTrackingProgress calibrates delayOffsetMinutes within 200m of inte
   const pEarly = evaluateTrackingProgress(session, nearDukuh, pLate, 8 * 3600 + 18 * 60);
   assert.equal(pEarly.hasDelayCalibration, true);
   assert.equal(pEarly.delayOffsetMinutes, -2);
-  assert.equal(pEarly.delayStatusLabel, "-2 mnt lebih cepat");
+  assert.equal(pEarly.delayStatusLabel, "Estimasi -2 mnt dari jadwal 08:00");
   assert.equal(pEarly.etaTime, "08:24"); // 08:26 - 2 mnt
   assert.equal(pEarly.remainingMinutes, 6);
 });
@@ -2880,4 +2880,101 @@ test("getUpcomingHubTransitOptions returns only near-term upcoming trains (no pa
   } finally {
     globalThis.window = prevWindow;
   }
+});
+
+test("Quick Onboard includes both LRT and KRL Manggarai even when user stands on far side of hub (~370m from LRT)", () => {
+  const mriKrl = data.stations.find((s) => s.name === "Manggarai" && s.mode === "krl");
+  const mriLrt = data.stations.find((s) => s.name === "Manggarai" && s.mode === "lrt-jakarta");
+  assert.ok(mriKrl && mriLrt);
+
+  // Posisi ~370m di barat LRT Manggarai (~860m dari KRL Manggarai)
+  const testLat = mriLrt.lat;
+  const testLng = mriLrt.lng - 0.0033;
+  const res = findQuickOnboardStation(data.stations, testLat, testLng);
+  assert.equal(res.ok, true);
+  assert.equal(res.station.id, mriLrt.id);
+
+  const nearbyIds = res.nearbyStations.map((n) => n.station.id);
+  assert.ok(nearbyIds.includes(mriLrt.id), "LRT Manggarai harus muncul di cluster hub");
+  assert.ok(nearbyIds.includes(mriKrl.id), "KRL Manggarai harus tetap muncul di cluster hub");
+  const krlEntry = res.nearbyStations.find((n) => n.station.id === mriKrl.id);
+  const lrtEntry = res.nearbyStations.find((n) => n.station.id === mriLrt.id);
+  assert.equal(krlEntry.modeLabel, "KRL");
+  assert.equal(lrtEntry.modeLabel, "LRT");
+});
+
+test("evaluateTrackingProgress advances Tanah Abang -> BNI City -> Sudirman -> Manggarai strictly one by one without Voronoi skip", () => {
+  const ta = data.stations.find((s) => s.name === "Tanah Abang");
+  const bni = data.stations.find((s) => s.name === "BNI City");
+  const sud = data.stations.find((s) => s.name === "Sudirman");
+  const mri = data.stations.find((s) => s.name === "Manggarai" && s.mode === "krl");
+  assert.ok(ta && bni && sud && mri);
+
+  const route = {
+    from: ta,
+    to: mri,
+    sameStation: false,
+    viaLabel: "Langsung",
+    departSec: 19 * 3600 + 43 * 60,
+    departTime: "19:43",
+    arriveSec: 19 * 3600 + 57 * 60,
+    arriveTime: "19:57",
+    legs: [
+      {
+        type: "ride",
+        line: lineById["krl-C"],
+        trainId: "5148",
+        departSec: 19 * 3600 + 43 * 60,
+        departTime: "19:43",
+        arriveSec: 19 * 3600 + 57 * 60,
+        arriveTime: "19:57",
+        minutes: 14,
+        stops: [ta, bni, sud, mri],
+        stopTimes: [
+          { sec: 19 * 3600 + 43 * 60, time: "19:43" },
+          { sec: 19 * 3600 + 47 * 60, time: "19:47" },
+          { sec: 19 * 3600 + 49 * 60, time: "19:49" },
+          { sec: 19 * 3600 + 57 * 60, time: "19:57" },
+        ],
+      },
+    ],
+  };
+
+  const session = createTrackingSession(route, { startedAt: 1700000000000 });
+  assert.equal(session.trainId, "5148");
+
+  // 1. Di Tanah Abang -> berikutnya BNI City
+  const p0 = evaluateTrackingProgress(session, { lat: ta.lat, lng: ta.lng, accuracy: 15 }, null, 19 * 3600 + 43 * 60);
+  assert.equal(p0.passedStopIndex, 0);
+  assert.equal(p0.nextStop?.stationName, "BNI City");
+
+  // 2. 70% menuju BNI City (~600m sebelum BNI City, lebih dekat ke BNI City daripada Tanah Abang) -> tetap BNI City
+  const midTaBni = {
+    lat: ta.lat + (bni.lat - ta.lat) * 0.7,
+    lng: ta.lng + (bni.lng - ta.lng) * 0.7,
+    accuracy: 15,
+  };
+  const p1 = evaluateTrackingProgress(session, midTaBni, p0, 19 * 3600 + 46 * 60);
+  assert.equal(p1.passedStopIndex, 0);
+  assert.equal(p1.nextStop?.stationName, "BNI City");
+
+  // 3. Tiba di BNI City -> berikutnya Sudirman (bukan melompat ke Manggarai)
+  const p2 = evaluateTrackingProgress(session, { lat: bni.lat, lng: bni.lng, accuracy: 15 }, p1, 19 * 3600 + 47 * 60);
+  assert.equal(p2.passedStopIndex, 1);
+  assert.equal(p2.nextStop?.stationName, "Sudirman");
+
+  // 4. 55% antara BNI City dan Sudirman (~190m sebelum Sudirman) -> tetap Sudirman
+  const midBniSud = {
+    lat: bni.lat + (sud.lat - bni.lat) * 0.55,
+    lng: bni.lng + (sud.lng - bni.lng) * 0.55,
+    accuracy: 15,
+  };
+  const p3 = evaluateTrackingProgress(session, midBniSud, p2, 19 * 3600 + 48 * 60);
+  assert.equal(p3.passedStopIndex, 1);
+  assert.equal(p3.nextStop?.stationName, "Sudirman");
+
+  // 5. Tiba di Sudirman -> berikutnya Manggarai
+  const p4 = evaluateTrackingProgress(session, { lat: sud.lat, lng: sud.lng, accuracy: 15 }, p3, 19 * 3600 + 49 * 60);
+  assert.equal(p4.passedStopIndex, 2);
+  assert.equal(p4.nextStop?.stationName, "Manggarai");
 });
