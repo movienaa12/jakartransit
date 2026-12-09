@@ -4638,6 +4638,9 @@ export function createTrackingSession(
     now = null,
     stationById = {},
     lineById = {},
+    shortTurnWarning = null,
+    shortTurnStopId = null,
+    corridorStops = null,
   } = {}
 ) {
   if (!route || route.sameStation || !Array.isArray(route.legs) || route.legs.length === 0) {
@@ -4884,6 +4887,9 @@ export function createTrackingSession(
     originalLegBaselines: resolvedOriginalLegBaselines,
     trainAdjustment: trainAdjustment || null,
     boardingStop: defaultBoardingStop,
+    shortTurnWarning: shortTurnWarning || null,
+    shortTurnStopId: shortTurnStopId || null,
+    corridorStops: Array.isArray(corridorStops) ? corridorStops : null,
     legTimings,
     stops,
     transfers,
@@ -6494,6 +6500,16 @@ export function evaluateTrackingProgress(
     }
   }
 
+  // Auto-recovery short-turn: bila kereta ternyata melaju melewati stasiun short-turn,
+  // hapus peringatan short-turn otomatis karena rangkaian terbukti lanjut.
+  let activeShortTurnWarning = session.shortTurnWarning || null;
+  if (activeShortTurnWarning && session.shortTurnStopId) {
+    const shortTurnIdx = stops.findIndex((s) => s.stationId === session.shortTurnStopId);
+    if (shortTurnIdx >= 0 && passedStopIndex > shortTurnIdx) {
+      activeShortTurnWarning = null;
+    }
+  }
+
   return {
     lockedTripId: session.lockedTripId,
     signalStatus,
@@ -6518,6 +6534,7 @@ export function evaluateTrackingProgress(
     transitHandoff,
     upcomingTransitPreview,
     quickHubTransit,
+    shortTurnWarning: activeShortTurnWarning,
     delayOffsetMinutes,
     hasDelayCalibration,
     delayStatusLabel,
@@ -7380,6 +7397,187 @@ export function getQuickOnboardOptions(
   });
 
   return options;
+}
+
+export function groupQuickOnboardByCorridor(options = [], { targetDestId = null } = {}) {
+  if (!Array.isArray(options) || options.length === 0) return [];
+
+  const buckets = new Map();
+  for (const opt of options) {
+    if (!opt || !Array.isArray(opt.stops) || opt.stops.length < 2) continue;
+    const nextStop = opt.stops[1]?.station || null;
+    const nextStopId = nextStop?.id || opt.dest || "";
+    const key = `${opt.lineId || opt.line?.id || ""}|${nextStopId}`;
+    let bucket = buckets.get(key);
+    if (!bucket) {
+      bucket = {
+        key,
+        lineId: opt.lineId || opt.line?.id || "",
+        line: opt.line || null,
+        lineName: opt.lineName || "",
+        nextStop,
+        nextStopName: nextStop?.name || "",
+        options: [],
+        terminiSet: new Set(),
+        termini: [],
+        movedTowardNextStop: false,
+      };
+      buckets.set(key, bucket);
+    }
+    bucket.options.push(opt);
+    if (opt.movedTowardNextStop) bucket.movedTowardNextStop = true;
+    const term = opt.terminusName || opt.dest || "";
+    if (term && !bucket.terminiSet.has(term)) {
+      bucket.terminiSet.add(term);
+      bucket.termini.push(term);
+    }
+  }
+
+  const groups = [];
+  for (const b of buckets.values()) {
+    const longestOption = b.options.reduce(
+      (best, cur) => ((cur.stops?.length || 0) > (best.stops?.length || 0) ? cur : best),
+      b.options[0]
+    );
+    const primaryOption = b.options[0];
+    let selectedOption = primaryOption;
+    let shortTurnWarning = null;
+    let shortTurnStopId = null;
+
+    if (targetDestId) {
+      const reachesTarget = (opt) =>
+        Array.isArray(opt.stops) &&
+        opt.stops.some((s, idx) => idx > 0 && s.station?.id === targetDestId);
+
+      const primaryReaches = reachesTarget(primaryOption);
+      const matchingOption = primaryReaches
+        ? primaryOption
+        : b.options.find((opt) => reachesTarget(opt)) || null;
+
+      if (!matchingOption) continue; // Koridor ini tidak melewati stasiun tujuan user
+      selectedOption = matchingOption;
+
+      if (!primaryReaches) {
+        const shortEnd = primaryOption.stops[primaryOption.stops.length - 1]?.station || null;
+        const shortName = shortEnd?.name || primaryOption.terminusName || primaryOption.dest;
+        shortTurnStopId = shortEnd?.id || null;
+        shortTurnWarning = `Kereta terdekat berakhir di ${shortName} · cek pengumuman`;
+      }
+    }
+
+    // Urutkan label terminus: ambil 2 terminus paling representatif (terpanjang dulu agar Bekasi / Cikarang rapi)
+    const terminiRanked = Array.from(b.termini).sort((a, c) => {
+      const lenA = Math.max(
+        ...b.options.filter((o) => (o.terminusName || o.dest) === a).map((o) => o.stops.length)
+      );
+      const lenC = Math.max(
+        ...b.options.filter((o) => (o.terminusName || o.dest) === c).map((o) => o.stops.length)
+      );
+      return lenA - lenC || a.localeCompare(c, "id");
+    });
+    const corridorLabel =
+      terminiRanked.length > 1
+        ? terminiRanked.slice(-2).join(" / ")
+        : terminiRanked[0] || primaryOption.dest || b.lineName;
+
+    groups.push({
+      key: b.key,
+      lineId: b.lineId,
+      line: b.line,
+      lineName: b.lineName,
+      nextStop: b.nextStop,
+      nextStopName: b.nextStopName,
+      corridorLabel,
+      termini: terminiRanked,
+      movedTowardNextStop: b.movedTowardNextStop,
+      primaryOption,
+      selectedOption,
+      longestOption,
+      options: b.options,
+      shortTurnWarning,
+      shortTurnStopId,
+    });
+  }
+
+  groups.sort((a, b) => {
+    if (a.movedTowardNextStop !== b.movedTowardNextStop) {
+      return a.movedTowardNextStop ? -1 : 1;
+    }
+    const da = Math.abs(a.primaryOption?.deltaMinutes ?? 999);
+    const db = Math.abs(b.primaryOption?.deltaMinutes ?? 999);
+    if (da !== db) return da - db;
+    return a.corridorLabel.localeCompare(b.corridorLabel, "id");
+  });
+
+  return groups;
+}
+
+export function updateTrackingDestination(session, destStationId) {
+  if (!session || !destStationId || !session.route?.legs?.length) return session;
+  const rideLegs = session.route.legs.filter((l) => l.type === "ride");
+  if (rideLegs.length !== 1) return session; // Khusus sesi single-leg / quick onboard
+
+  const legIdx = session.route.legs.findIndex((l) => l.type === "ride");
+  const leg = session.route.legs[legIdx];
+  const baseStops =
+    Array.isArray(session.corridorStops) && session.corridorStops.length >= (leg.stops?.length || 0)
+      ? session.corridorStops
+      : (leg.stops || []).map((st, idx) => ({
+          station: st,
+          sec: leg.stopTimes?.[idx]?.sec ?? session.stops?.[idx]?.relSec ?? null,
+          time: leg.stopTimes?.[idx]?.time ?? session.stops?.[idx]?.time ?? null,
+          exact: Boolean(leg.stopTimes?.[idx]?.exact),
+        }));
+
+  const targetIdx = baseStops.findIndex((s, idx) => idx > 0 && s.station?.id === destStationId);
+  if (targetIdx <= 0) return session;
+
+  const sliced = baseStops.slice(0, targetIdx + 1);
+  const first = sliced[0];
+  const last = sliced[sliced.length - 1];
+  const depSec = Number.isFinite(first?.sec) ? first.sec : session.departureSec;
+  const arrSec = Number.isFinite(last?.sec)
+    ? resolveRelativeTripSec(last.sec, depSec)
+    : depSec + Math.max(60, targetIdx * 180);
+  const totalMinutes = Math.max(1, Math.round((arrSec - depSec) / 60));
+
+  const nextLeg = {
+    ...leg,
+    arriveSec: arrSec,
+    arriveTime: last?.time || safeClockOf(arrSec),
+    minutes: totalMinutes,
+    stops: sliced.map((s) => s.station),
+    stopTimes: sliced.map((s) => ({
+      sec: s.sec,
+      time: s.time || safeClockOf(s.sec),
+      exact: Boolean(s.exact),
+    })),
+  };
+
+  const nextRoute = {
+    ...session.route,
+    to: last.station,
+    arriveSec: arrSec,
+    arriveTime: last?.time || safeClockOf(arrSec),
+    totalMinutes,
+    totalStops: sliced.length - 1,
+    legs: session.route.legs.map((l, idx) => (idx === legIdx ? nextLeg : l)),
+  };
+
+  return createTrackingSession(nextRoute, {
+    startedAt: session.startedAt,
+    isFollowingMap: session.isFollowingMap,
+    isQuickOnboard: session.isQuickOnboard,
+    confirmedTransfers: session.confirmedTransfers,
+    lockedTripIdOverride: session.lockedTripId,
+    initialTrainId: session.initialTrainId,
+    activeTrainIdOverride: session.trainId,
+    trainAdjustment: session.trainAdjustment,
+    boardingStop: session.boardingStop,
+    shortTurnWarning: session.shortTurnWarning,
+    shortTurnStopId: session.shortTurnStopId,
+    corridorStops: baseStops,
+  });
 }
 
 export function buildQuickOnboardRoute(option, destStationId = null) {

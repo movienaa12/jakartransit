@@ -20,7 +20,6 @@ import {
   SlidersHorizontal,
   Square,
   Ticket,
-  TrainFront,
   X,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -47,7 +46,6 @@ import {
   isSchedulePeriod,
   matchesSchedulePeriod,
   SCHEDULE_PERIOD_RANGES,
-  shortOnboardModeLabel,
 } from "@/lib/transit.js";
 
 const SPEED_TAG_META = {
@@ -591,11 +589,6 @@ export default function RoutePlanner({
   trackingEligibility = null,
   trackingCompletedSummary = null,
   onDismissTrackingSummary,
-  quickOnboard = null,
-  onOpenQuickOnboard,
-  onCloseQuickOnboard,
-  onSelectQuickOnboardStation,
-  onConfirmQuickOnboard,
   onStartTracking,
   onStopTracking,
   onToggleFollowMap,
@@ -623,21 +616,12 @@ export default function RoutePlanner({
   const [selectedBufferStationId, setSelectedBufferStationId] = useState(null);
   const [depPeriod, setDepPeriod] = useState("pagi");
   const [depLimit, setDepLimit] = useState(8);
-  const [showManualOnboardStation, setShowManualOnboardStation] = useState(false);
-  const [expandedOnboardOptionId, setExpandedOnboardOptionId] = useState(null);
   const [showTrackingDetails, setShowTrackingDetails] = useState(false);
   const dateInputRef = useRef(null);
 
   useEffect(() => {
     setShowTrackingDetails(false);
   }, [activeTrackingSession?.lockedTripId]);
-
-  useEffect(() => {
-    if (!quickOnboard?.open) {
-      setShowManualOnboardStation(false);
-      setExpandedOnboardOptionId(null);
-    }
-  }, [quickOnboard?.open]);
 
   useEffect(() => {
     setDepPeriod(isSchedulePeriod(scheduleTimeFilter) ? scheduleTimeFilter : "pagi");
@@ -1008,6 +992,12 @@ export default function RoutePlanner({
                       {activeTrackingSession.trainAdjustment.summaryText}
                     </p>
                   ) : null}
+                  {trackingProgress.shortTurnWarning && (
+                    <p className="mt-1 flex items-center gap-1 text-[11px] font-semibold text-status-warn">
+                      <AlertTriangle className="size-3 shrink-0" aria-hidden="true" />
+                      <span>{trackingProgress.shortTurnWarning}</span>
+                    </p>
+                  )}
                   <p className="mt-0.5 truncate text-xs font-bold text-foreground">
                     {activeTrackingSession.route.from?.name} → {destName}
                   </p>
@@ -1241,12 +1231,12 @@ export default function RoutePlanner({
                     type="button"
                     variant="outline"
                     size="sm"
-                    aria-label="Ganti atau sesuaikan kereta"
+                    aria-label="Sesuaikan tujuan atau kereta"
                     onClick={onOpenTrainSwitch}
                     className="h-11 cursor-pointer touch-manipulation rounded-xl px-3 text-xs font-semibold md:h-9"
                   >
                     <ArrowLeftRight className="size-3.5" aria-hidden="true" />
-                    Ganti KA
+                    Ubah
                   </Button>
                 )}
                 <Button
@@ -1596,306 +1586,24 @@ export default function RoutePlanner({
             )}
           </div>
 
-          {/* Tombol GPS Stasiun Terdekat & Quick Onboard ("Sudah di kereta") */}
-          <div className="grid grid-cols-2 gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={locatingOrigin}
-              onClick={onLocateOrigin}
-              className="h-11 w-full cursor-pointer rounded-2xl px-2.5 text-xs font-bold text-secondary-foreground md:h-10"
-            >
-              <Crosshair
-                className={`size-3.5 shrink-0 text-primary ${locatingOrigin ? "animate-spin" : ""}`}
-                aria-hidden="true"
-              />
-              <span className="truncate">
-                {locatingOrigin ? "Mencari…" : "Stasiun terdekat"}
-              </span>
-            </Button>
-            <Button
-              type="button"
-              variant="default"
-              disabled={quickOnboard?.locating}
-              onClick={onOpenQuickOnboard}
-              className="h-11 w-full cursor-pointer rounded-2xl px-2.5 text-xs font-bold md:h-10"
-            >
-              <TrainFront className="size-3.5 shrink-0" aria-hidden="true" />
-              <span className="truncate">
-                {quickOnboard?.locating ? "Mendeteksi…" : "Sudah di kereta"}
-              </span>
-            </Button>
-          </div>
+          {/* Tombol GPS Stasiun Terdekat untuk isi titik asal */}
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={locatingOrigin}
+            onClick={onLocateOrigin}
+            className="h-11 w-full cursor-pointer touch-manipulation rounded-2xl px-3 text-xs font-bold text-secondary-foreground md:h-10"
+          >
+            <Crosshair
+              className={`size-3.5 shrink-0 text-primary ${locatingOrigin ? "animate-spin" : ""}`}
+              aria-hidden="true"
+            />
+            <span className="truncate">
+              {locatingOrigin ? "Mencari…" : "Gunakan stasiun terdekat sebagai asal"}
+            </span>
+          </Button>
         </CardContent>
       </Card>
-
-      {/* Kartu Quick Onboard ("Sudah di kereta"): 1x tap pilih arah & mulai live GPS */}
-      {quickOnboard?.open && (
-        <Card
-          size="sm"
-          role="region"
-          aria-label="Mode cepat sudah di kereta"
-          className="gap-0 overflow-visible rounded-3xl border border-border/80 bg-card py-0 shadow-sm ring-0"
-        >
-          <div className="flex items-start justify-between gap-2 rounded-t-3xl border-b border-border/60 bg-muted/30 px-4 py-3">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-semibold text-muted-foreground">
-                <span className="inline-flex items-center gap-1.5 font-bold text-foreground">
-                  <TrainFront className="size-3.5 text-primary" aria-hidden="true" />
-                  Sudah di kereta
-                </span>
-                {quickOnboard.meters !== null && quickOnboard.station && (
-                  <span className="tabular-nums">· ~{quickOnboard.meters} m</span>
-                )}
-              </div>
-              <p className="mt-1 text-xs font-semibold text-foreground">
-                {quickOnboard.locating
-                  ? "Mendeteksi stasiun terdekat…"
-                  : quickOnboard.transitStationName
-                    ? `Transit di ${quickOnboard.transitStationName} · pilih jadwal lanjutan`
-                    : quickOnboard.station
-                      ? `Sekitar ${shortOnboardModeLabel(quickOnboard.station.mode)} ${quickOnboard.station.name} · pilih arah kereta`
-                      : "Pilih stasiun saat ini"}
-              </p>
-            </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Tutup panel sudah di kereta"
-              onClick={onCloseQuickOnboard}
-              className="size-11 shrink-0 cursor-pointer rounded-full text-muted-foreground hover:text-foreground md:size-8"
-            >
-              <X className="size-4" aria-hidden="true" />
-            </Button>
-          </div>
-
-          <CardContent className="space-y-3 px-4 py-3">
-            {quickOnboard.error && (
-              <p className="rounded-xl bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive">
-                {quickOnboard.error}
-              </p>
-            )}
-
-            {/* Fallback pilihan stasiun manual bila GPS gagal/terlalu jauh atau pengguna ingin ganti stasiun */}
-            {(!quickOnboard.locating && (!quickOnboard.station || showManualOnboardStation)) && (
-              <TransitSearchBox
-                id="quickOnboardStationInput"
-                label="Pilih stasiun saat ini"
-                visibleLabel="Stasiun saat ini"
-                placeholder="Ketik nama atau kode stasiun…"
-                filterType="station"
-                operationalOnly
-                limit={7}
-                valueLabel={quickOnboard.station?.name || ""}
-                searchIndex={searchIndex}
-                inputClassName="bg-background"
-                onSelect={(item) => {
-                  setShowManualOnboardStation(false);
-                  setExpandedOnboardOptionId(null);
-                  onSelectQuickOnboardStation?.(item.id);
-                }}
-                onClear={() => setShowManualOnboardStation(true)}
-              />
-            )}
-
-            {/* Selector cepat multi-stasiun di kawasan hub/TOD (mis. Sudirman, BNI City, Dukuh Atas MRT/LRT) */}
-            {!quickOnboard.locating && quickOnboard.nearbyStations?.length > 1 && (
-              <div className="space-y-1.5">
-                <span className="block text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
-                  Stasiun terdekat di sekitar
-                </span>
-                <div
-                  role="group"
-                  aria-label="Pilih stasiun terdekat di sekitar lokasi"
-                  className="flex flex-wrap gap-1.5"
-                >
-                  {quickOnboard.nearbyStations.map((item) => {
-                    const active = quickOnboard.station?.id === item.station.id;
-                    return (
-                      <button
-                        key={item.station.id}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => {
-                          setShowManualOnboardStation(false);
-                          setExpandedOnboardOptionId(null);
-                          onSelectQuickOnboardStation?.(item.station.id, { keepNearby: true });
-                        }}
-                        className={`inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold transition-colors md:min-h-9 ${
-                          active
-                            ? "border-primary bg-primary text-primary-foreground shadow-2xs"
-                            : "border-border/80 bg-muted/50 text-foreground hover:bg-muted"
-                        }`}
-                      >
-                        <span
-                          className={`shrink-0 text-[11px] font-extrabold ${
-                            active ? "opacity-95" : "text-primary"
-                          }`}
-                        >
-                          {item.modeLabel}
-                        </span>
-                        <span className="truncate">{item.station.name}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {quickOnboard.station && !quickOnboard.locating && (
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-muted-foreground">
-                  Ketuk arah untuk mulai live GPS
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setShowManualOnboardStation((v) => !v)}
-                  className="inline-flex min-h-10 shrink-0 cursor-pointer items-center rounded-lg px-2.5 text-xs font-bold text-primary transition-colors hover:bg-muted/70 hover:underline md:min-h-8"
-                >
-                  {showManualOnboardStation ? "Sembunyikan" : "Ganti stasiun"}
-                </button>
-              </div>
-            )}
-
-            {!quickOnboard.locating && quickOnboard.options?.length > 0 && (
-              <div className="space-y-2">
-                {quickOnboard.options.map((opt) => {
-                  const isExpanded = expandedOnboardOptionId === opt.id;
-                  const terminusLabel = opt.terminusName || opt.dest;
-                  const isDepartedOnTime = opt.timeStatusKind === "departed";
-                  const isPastSchedule = opt.timeStatusKind === "past";
-                  const isNowSchedule = opt.timeStatusKind === "now" || opt.deltaMinutes === 0;
-                  const timeStatusText = isDepartedOnTime
-                    ? opt.timeStatus || `Berangkat ${Math.abs(opt.deltaMinutes)} mnt lalu`
-                    : isNowSchedule
-                      ? "Berangkat sekarang"
-                      : isPastSchedule
-                        ? `Lewat ${Math.abs(opt.deltaMinutes)} mnt (jika telat)`
-                        : `Berangkat ${opt.deltaMinutes} mnt lagi`;
-                  const upcomingStops = opt.stops.slice(1);
-
-                  return (
-                    <div
-                      key={opt.id}
-                      className={`overflow-hidden rounded-2xl border ${
-                        isPastSchedule
-                          ? "border-dashed border-border/90 bg-muted/20"
-                          : "border-border/80 bg-card"
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => onConfirmQuickOnboard?.(opt)}
-                        className="flex min-h-14 w-full cursor-pointer items-center justify-between gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-muted/60 active:bg-muted"
-                      >
-                        <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                          <ModeRingBadge mode={opt.line?.mode || "krl"} line={opt.line} size="sm" />
-                          <div className="min-w-0 flex-1">
-                            {/* Baris utama: Jam Jadwal + Tujuan Akhir (Terminus) + Nomor KA */}
-                            <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
-                              <span
-                                className={`shrink-0 text-sm font-extrabold tabular-nums ${
-                                  isPastSchedule ? "text-muted-foreground" : "text-foreground"
-                                }`}
-                              >
-                                {opt.departureTime}
-                              </span>
-                              <span
-                                className={`truncate text-[13.5px] font-bold ${
-                                  isPastSchedule ? "text-foreground/85" : "text-foreground"
-                                }`}
-                              >
-                                {terminusLabel}
-                              </span>
-                              {opt.trainId && (
-                                <span className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-muted-foreground">
-                                  KA {opt.trainId}
-                                </span>
-                              )}
-                              {opt.viaLabel && (
-                                <span className="text-[11px] font-medium text-muted-foreground">
-                                  · {opt.viaLabel}
-                                </span>
-                              )}
-                            </div>
-                            {/* Baris sekunder: Koridor + keterangan waktu kontras */}
-                            <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs">
-                              <span
-                                className={`tabular-nums text-[11px] font-semibold ${
-                                  isNowSchedule
-                                    ? "text-status-live"
-                                    : isPastSchedule
-                                      ? "text-status-warn"
-                                      : isDepartedOnTime
-                                        ? "text-foreground"
-                                        : "text-primary"
-                                }`}
-                              >
-                                {timeStatusText}
-                              </span>
-                              <span className="truncate text-[11px] font-medium text-muted-foreground">
-                                · {opt.lineName.replace("Commuter Line ", "")}
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="shrink-0 text-right">
-                          <span className="inline-flex items-center justify-end gap-1 text-[11px] font-medium text-muted-foreground">
-                            <Radio className="size-3.5" aria-hidden="true" />
-                            GPS
-                          </span>
-                        </div>
-                      </button>
-
-                      {upcomingStops.length > 1 && (
-                        <div className="border-t border-border/60 bg-card/60 px-3 py-1.5">
-                          <button
-                            type="button"
-                            aria-expanded={isExpanded}
-                            onClick={() =>
-                              setExpandedOnboardOptionId(isExpanded ? null : opt.id)
-                            }
-                            className="inline-flex min-h-9 cursor-pointer items-center gap-1 text-[11px] font-semibold text-muted-foreground hover:text-foreground"
-                          >
-                            {isExpanded ? (
-                              <ChevronUp className="size-3.5" aria-hidden="true" />
-                            ) : (
-                              <ChevronDown className="size-3.5" aria-hidden="true" />
-                            )}
-                            {isExpanded
-                              ? "Tutup pilihan stasiun turun"
-                              : `Pilih stasiun turun (${upcomingStops.length} stasiun)`}
-                          </button>
-
-                          {isExpanded && (
-                            <div className="mt-1.5 flex flex-wrap gap-1.5 pb-1">
-                              {upcomingStops.map((s) => (
-                                <button
-                                  key={s.station.id}
-                                  type="button"
-                                  onClick={() => onConfirmQuickOnboard?.(opt, s.station.id)}
-                                  className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full border border-border/80 bg-card px-2.5 py-1 text-[11px] font-bold text-foreground transition-colors hover:border-primary/50 hover:bg-accent"
-                                >
-                                  <span>{s.station.name}</span>
-                                  <span className="font-semibold tabular-nums text-muted-foreground">
-                                    {s.time}
-                                  </span>
-                                </button>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      )}
 
       {/* Hasil Rute */}
       {originId && destId ? (

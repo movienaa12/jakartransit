@@ -44,6 +44,7 @@ import {
   getTrackingTripId,
   getTransitHandoffDepartures,
   getUpcomingHubTransitOptions,
+  groupQuickOnboardByCorridor,
   GPS_HUB_DEPART_HYSTERESIS_METERS,
   GPS_HUB_TRANSIT_RADIUS_METERS,
   GPS_LOW_ACCURACY_METERS,
@@ -73,6 +74,7 @@ import {
   serializeTrackingSnapshot,
   snapPointToPolylines,
   TRACKING_SNAPSHOT_MAX_AGE_MS,
+  updateTrackingDestination,
 } from "./transit.js";
 
 const rawData = JSON.parse(
@@ -4411,4 +4413,124 @@ test("hub Lanjutan hysteresis suppresses > 2 stops ahead, stabilizes <= 2 stops,
   );
   assert.equal(p2StopsFast.upcomingTransitPreview?.transitStationName, "Manggarai");
   assert.equal(p2StopsFast.upcomingTransitPreview?.stopsUntilTransit, 2);
+});
+
+test("groupQuickOnboardByCorridor collapses Bekasi/Cikarang into 1 corridor, flags short-turn, and updateTrackingDestination + GPS auto-clear work", () => {
+  const mri = data.stations.find((s) => s.mode === "krl" && s.name === "Manggarai");
+  const mtr = data.stations.find((s) => s.mode === "krl" && s.name === "Matraman");
+  const bks = data.stations.find((s) => s.mode === "krl" && s.name === "Bekasi");
+  const bkst = data.stations.find((s) => s.mode === "krl" && s.name === "Bekasi Timur");
+  const tbn = data.stations.find((s) => s.mode === "krl" && s.name === "Tambun");
+  const ckr = data.stations.find((s) => s.mode === "krl" && s.name === "Cikarang");
+  const sud = data.stations.find((s) => s.mode === "krl" && s.name === "Sudirman");
+  const thb = data.stations.find((s) => s.mode === "krl" && s.name === "Tanah Abang");
+  assert.ok(mri && mtr && bks && bkst && tbn && ckr && sud && thb);
+
+  const lineC = lineById["krl-C"];
+  const mockOptions = [
+    {
+      id: "opt-bekasi",
+      lineId: "krl-C",
+      line: lineC,
+      lineName: "Commuter Line Cikarang",
+      dest: "Bekasi",
+      terminusName: "Bekasi",
+      departureTime: "08:02",
+      departSec: 8 * 3600 + 2 * 60,
+      deltaMinutes: 2,
+      movedTowardNextStop: true,
+      trainId: "5519",
+      stops: [
+        { station: mri, sec: 8 * 3600 + 2 * 60, time: "08:02", exact: true },
+        { station: mtr, sec: 8 * 3600 + 6 * 60, time: "08:06", exact: true },
+        { station: bks, sec: 8 * 3600 + 24 * 60, time: "08:24", exact: true },
+      ],
+    },
+    {
+      id: "opt-cikarang",
+      lineId: "krl-C",
+      line: lineC,
+      lineName: "Commuter Line Cikarang",
+      dest: "Cikarang",
+      terminusName: "Cikarang",
+      departureTime: "08:10",
+      departSec: 8 * 3600 + 10 * 60,
+      deltaMinutes: 10,
+      movedTowardNextStop: false,
+      trainId: "5521",
+      stops: [
+        { station: mri, sec: 8 * 3600 + 10 * 60, time: "08:10", exact: true },
+        { station: mtr, sec: 8 * 3600 + 14 * 60, time: "08:14", exact: true },
+        { station: bks, sec: 8 * 3600 + 32 * 60, time: "08:32", exact: true },
+        { station: bkst, sec: 8 * 3600 + 37 * 60, time: "08:37", exact: true },
+        { station: tbn, sec: 8 * 3600 + 42 * 60, time: "08:42", exact: true },
+        { station: ckr, sec: 8 * 3600 + 52 * 60, time: "08:52", exact: true },
+      ],
+    },
+    {
+      id: "opt-west",
+      lineId: "krl-C",
+      line: lineC,
+      lineName: "Commuter Line Cikarang",
+      dest: "Tanah Abang",
+      terminusName: "Tanah Abang",
+      departureTime: "08:01",
+      departSec: 8 * 3600 + 1 * 60,
+      deltaMinutes: 1,
+      movedTowardNextStop: false,
+      trainId: "5518",
+      stops: [
+        { station: mri, sec: 8 * 3600 + 1 * 60, time: "08:01", exact: true },
+        { station: sud, sec: 8 * 3600 + 6 * 60, time: "08:06", exact: true },
+        { station: thb, sec: 8 * 3600 + 12 * 60, time: "08:12", exact: true },
+      ],
+    },
+  ];
+
+  // Tanpa tujuan: Bekasi + Cikarang digabung jadi 1 koridor, dan koridor searah GPS naik ke urutan #1
+  const allCorridors = groupQuickOnboardByCorridor(mockOptions);
+  assert.equal(allCorridors.length, 2);
+  assert.equal(allCorridors[0].corridorLabel, "Bekasi / Cikarang");
+  assert.equal(allCorridors[0].nextStopName, "Matraman");
+  assert.equal(allCorridors[0].movedTowardNextStop, true);
+  assert.equal(allCorridors[0].shortTurnWarning, null);
+
+  // Dengan tujuan Tambun: hanya koridor timur yang lolos & muncul peringatan short-turn Bekasi
+  const toTambun = groupQuickOnboardByCorridor(mockOptions, { targetDestId: tbn.id });
+  assert.equal(toTambun.length, 1);
+  assert.equal(toTambun[0].selectedOption.id, "opt-cikarang");
+  assert.equal(toTambun[0].shortTurnStopId, bks.id);
+  assert.match(toTambun[0].shortTurnWarning, /Bekasi/);
+
+  // Bangun sesi tracking ke Tambun + ubah tujuan ke Cikarang dengan updateTrackingDestination
+  const route = buildQuickOnboardRoute(toTambun[0].selectedOption, tbn.id);
+  const session = createTrackingSession(route, {
+    isQuickOnboard: true,
+    shortTurnWarning: toTambun[0].shortTurnWarning,
+    shortTurnStopId: toTambun[0].shortTurnStopId,
+    corridorStops: toTambun[0].longestOption.stops,
+    startedAt: 1700000000000,
+  });
+  assert.equal(session.route.to.id, tbn.id);
+  const extended = updateTrackingDestination(session, ckr.id);
+  assert.equal(extended.lockedTripId, session.lockedTripId);
+  assert.equal(extended.route.to.id, ckr.id);
+  assert.equal(extended.stops.at(-1).stationId, ckr.id);
+
+  // Saat masih di Bekasi -> peringatan short-turn tetap ada; saat lanjut ke Bekasi Timur -> peringatan hilang otomatis
+  const pAtBks = evaluateTrackingProgress(
+    extended,
+    { lat: bks.lat, lng: bks.lng, accuracy: 15, speed: 0, timestamp: 1700001000000 },
+    null,
+    8 * 3600 + 32 * 60
+  );
+  assert.ok(pAtBks.shortTurnWarning);
+
+  const pAtBkst = evaluateTrackingProgress(
+    extended,
+    { lat: bkst.lat, lng: bkst.lng, accuracy: 15, speed: 12, timestamp: 1700001300000 },
+    pAtBks,
+    8 * 3600 + 37 * 60
+  );
+  assert.equal(pAtBkst.shortTurnWarning, null);
 });

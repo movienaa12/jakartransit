@@ -20,6 +20,7 @@ import {
   RotateCcw,
   Search,
   Sun,
+  TrainFront,
   Waypoints,
   WifiOff,
   X,
@@ -58,6 +59,7 @@ import {
 } from "@/components/DetailPanels.jsx";
 import RoutePlanner, { HubTransitSwipeCard } from "@/components/RoutePlanner.jsx";
 import NearbyRadarCard from "@/components/NearbyRadarCard.jsx";
+import QuickOnboardCard from "@/components/QuickOnboardCard.jsx";
 import { createTransitMap } from "@/lib/map.js";
 import {
   applyScheduleDepartureClick,
@@ -108,6 +110,7 @@ import {
   snapPointToPolylines,
   sortLines,
   TRACKING_SNAPSHOT_STORAGE_KEY,
+  updateTrackingDestination,
 } from "@/lib/transit.js";
 
 function setHash(hash) {
@@ -940,7 +943,17 @@ export default function App() {
   }, [applyGpsPosition, handleGpsWatchError]);
 
   const beginTrackingForRoute = useCallback(
-    (resolvedRoute, toastMsg, { isQuickOnboard = false, boardingStop = null } = {}) => {
+    (
+      resolvedRoute,
+      toastMsg,
+      {
+        isQuickOnboard = false,
+        boardingStop = null,
+        shortTurnWarning = null,
+        shortTurnStopId = null,
+        corridorStops = null,
+      } = {}
+    ) => {
       if (!resolvedRoute || resolvedRoute.sameStation) return false;
       if (!navigator.geolocation) {
         showToast("Perangkat ini tidak mendukung GPS");
@@ -956,6 +969,9 @@ export default function App() {
         isFollowingMap: true,
         isQuickOnboard,
         boardingStop,
+        shortTurnWarning,
+        shortTurnStopId,
+        corridorStops,
       });
       if (!session) return false;
 
@@ -1105,6 +1121,8 @@ export default function App() {
 
   const handleOpenQuickOnboard = useCallback(() => {
     if (!data) return;
+    setNearbyRadar((prev) => (prev.open ? { ...prev, open: false } : prev));
+    setSheetOpen(false);
     if (!navigator.geolocation) {
       setQuickOnboard({
         open: true,
@@ -1112,6 +1130,7 @@ export default function App() {
         station: null,
         meters: null,
         nearbyStations: [],
+        slides: [],
         error: "Perangkat tidak mendukung GPS. Pilih stasiun saat ini secara manual.",
         options: [],
       });
@@ -1124,6 +1143,7 @@ export default function App() {
       station: null,
       meters: null,
       nearbyStations: [],
+      slides: [],
       error: "",
       options: [],
     });
@@ -1171,18 +1191,28 @@ export default function App() {
             meters: detected.meters,
             userCoords,
             nearbyStations: [],
+            slides: [],
             error: detected.reason,
             options: [],
           });
           return;
         }
-        const options = getQuickOnboardOptions(detected.station, {
-          stationById,
-          lineById,
-          now: nowWIB(),
-          userCoords,
-          distanceMeters: detected.meters,
-        });
+        const now = nowWIB();
+        const candidateList =
+          detected.nearbyStations?.length > 0
+            ? detected.nearbyStations
+            : [{ station: detected.station, meters: detected.meters }];
+        const slides = candidateList.map((item) => ({
+          ...item,
+          options: getQuickOnboardOptions(item.station, {
+            stationById,
+            lineById,
+            now,
+            userCoords,
+            distanceMeters: item.meters,
+          }),
+        }));
+        const primaryOptions = slides[0]?.options || [];
         setQuickOnboard({
           open: true,
           locating: false,
@@ -1190,8 +1220,12 @@ export default function App() {
           meters: detected.meters,
           userCoords,
           nearbyStations: detected.nearbyStations || [],
-          error: options.length ? "" : `Belum ada keberangkatan aktif di sekitar ${detected.station.name} saat ini.`,
-          options,
+          slides,
+          error:
+            slides.some((s) => s.options.length > 0)
+              ? ""
+              : `Belum ada keberangkatan aktif di sekitar ${detected.station.name} saat ini.`,
+          options: primaryOptions,
         });
       },
       (err) => {
@@ -1205,6 +1239,7 @@ export default function App() {
           station: null,
           meters: null,
           nearbyStations: [],
+          slides: [],
           error: reason,
           options: [],
         });
@@ -1212,6 +1247,14 @@ export default function App() {
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
     );
   }, [data, route, stationById, lineById, beginTrackingForRoute]);
+
+  const handleToggleQuickOnboard = useCallback(() => {
+    if (quickOnboard.open && !quickOnboard.locating) {
+      setQuickOnboard((prev) => ({ ...prev, open: false }));
+      return;
+    }
+    handleOpenQuickOnboard();
+  }, [quickOnboard.open, quickOnboard.locating, handleOpenQuickOnboard]);
 
   const handleSelectQuickOnboardStation = useCallback(
     (stationId, { keepNearby = false } = {}) => {
@@ -1236,6 +1279,7 @@ export default function App() {
           meters: distanceMeters,
           userCoords,
           nearbyStations: nearby,
+          slides: [{ station: st, meters: distanceMeters, options }],
           error: options.length ? "" : `Belum ada keberangkatan aktif di sekitar ${st.name} saat ini.`,
           options,
         };
@@ -1245,7 +1289,7 @@ export default function App() {
   );
 
   const handleConfirmQuickOnboard = useCallback(
-    (option, destStationId = null) => {
+    (option, destStationId = null, meta = {}) => {
       const onboardRoute = buildQuickOnboardRoute(option, destStationId);
       if (!onboardRoute) {
         showToast("Gagal menyusun rute pelacakan untuk kereta ini");
@@ -1253,8 +1297,13 @@ export default function App() {
       }
       const started = beginTrackingForRoute(
         onboardRoute,
-        `Live tracking aktif · arah ${onboardRoute.to.name} (${onboardRoute.departTime})`,
-        { isQuickOnboard: true }
+        `Live tracking aktif · arah ${onboardRoute.to.name}`,
+        {
+          isQuickOnboard: true,
+          shortTurnWarning: meta.shortTurnWarning || null,
+          shortTurnStopId: meta.shortTurnStopId || null,
+          corridorStops: meta.corridorStops || option.stops || null,
+        }
       );
       if (started) {
         setQuickOnboard((prev) => ({ ...prev, open: false, transitStationName: "" }));
@@ -1431,16 +1480,16 @@ export default function App() {
         : allOpts;
       const options = otherLineOpts.length > 0 ? otherLineOpts : allOpts;
 
-      setSelectedLineId(null);
-      setSelectedStationId(null);
-      setTab("rute");
-      setSheetOpen(true);
+      const meters = trackingProgressRef.current?.quickHubTransit?.distanceMeters ?? null;
+      setNearbyRadar((prev) => (prev.open ? { ...prev, open: false } : prev));
+      setSheetOpen(false);
       setQuickOnboard({
         open: true,
         locating: false,
         station,
-        meters: trackingProgressRef.current?.quickHubTransit?.distanceMeters ?? null,
+        meters,
         nearbyStations: [],
+        slides: [{ station, meters, options }],
         transitStationName: station.name,
         error: options.length ? "" : `Belum ada keberangkatan lanjutan aktif di ${station.name} saat ini.`,
         options,
@@ -1479,6 +1528,56 @@ export default function App() {
       if (reconciliation?.summaryText) {
         showToast(reconciliation.summaryText, 3800);
       }
+    },
+    [data, showToast, persistTrackingSnapshot]
+  );
+
+  const upcomingDestinationChoices = useMemo(() => {
+    if (!trainSwitchOpen || !activeTrackingSession || trackingProgress?.isArrived) return [];
+    const rideLegs = (activeTrackingSession.route?.legs || []).filter((l) => l.type === "ride");
+    if (rideLegs.length !== 1) return [];
+    const passedIdx = trackingProgress?.passedStopIndex ?? 0;
+    const baseStops =
+      Array.isArray(activeTrackingSession.corridorStops) &&
+      activeTrackingSession.corridorStops.length >= (activeTrackingSession.stops?.length || 0)
+        ? activeTrackingSession.corridorStops
+        : (activeTrackingSession.stops || []).map((s) => ({
+            station: s.station,
+            time: s.time,
+          }));
+    const currentDestId = activeTrackingSession.route?.to?.id || null;
+    return baseStops
+      .slice(passedIdx + 1)
+      .filter((s) => s?.station?.id)
+      .map((s) => ({
+        station: s.station,
+        time: s.time || null,
+        isCurrentDest: s.station.id === currentDestId,
+      }));
+  }, [trainSwitchOpen, activeTrackingSession, trackingProgress]);
+
+  const handleChangeTrackingDestination = useCallback(
+    (destStationId) => {
+      const currentSession = trackingSessionRef.current;
+      if (!currentSession || !destStationId) return;
+      const nextSession = updateTrackingDestination(currentSession, destStationId);
+      if (!nextSession || nextSession === currentSession) return;
+      const prevProg = trackingProgressRef.current;
+      const nextProgress = evaluateTrackingProgress(
+        nextSession,
+        lastGpsFixRef.current,
+        prevProg,
+        null,
+        { allStations: data?.stations }
+      );
+      trackingSessionRef.current = nextSession;
+      trackingProgressRef.current = nextProgress;
+      setActiveTrackingSession(nextSession);
+      setTrackingProgress(nextProgress);
+      setTrainSwitchOpen(false);
+      persistTrackingSnapshot(nextSession, nextProgress, { force: true });
+      mapApiRef.current?.highlightRoute(nextSession.route);
+      showToast(`Tujuan diubah ke ${nextSession.route.to?.name}`, 3200);
     },
     [data, showToast, persistTrackingSnapshot]
   );
@@ -1794,6 +1893,7 @@ export default function App() {
 
     if (!forOrigin && !trackingSessionRef.current) {
       // Pre-boarding: pusatkan kamera ke GPS pengguna sekaligus buka kartu bawah Stasiun Terdekat.
+      setQuickOnboard((prev) => (prev.open ? { ...prev, open: false } : prev));
       setSheetOpen(false);
       fetchNearbyRadar();
       return;
@@ -2251,11 +2351,6 @@ export default function App() {
                     trackingEligibility={trackingEligibility}
                     trackingCompletedSummary={trackingCompletedSummary}
                     onDismissTrackingSummary={() => setTrackingCompletedSummary(null)}
-                    quickOnboard={quickOnboard}
-                    onOpenQuickOnboard={handleOpenQuickOnboard}
-                    onCloseQuickOnboard={() => setQuickOnboard((prev) => ({ ...prev, open: false }))}
-                    onSelectQuickOnboardStation={handleSelectQuickOnboardStation}
-                    onConfirmQuickOnboard={handleConfirmQuickOnboard}
                     onStartTracking={handleStartTracking}
                     onStopTracking={handleStopTracking}
                     onToggleFollowMap={handleToggleFollowMap}
@@ -2807,12 +2902,12 @@ export default function App() {
                         type="button"
                         variant="outline"
                         size="xs"
-                        aria-label="Ganti atau sesuaikan kereta"
+                        aria-label="Sesuaikan tujuan atau kereta"
                         onClick={() => setTrainSwitchOpen(true)}
                         className="h-9 shrink-0 cursor-pointer touch-manipulation rounded-full px-2.5 text-[11px] font-semibold md:h-7"
                       >
                         <ArrowLeftRight className="size-3" aria-hidden="true" />
-                        <span>Ganti KA</span>
+                        <span>Ubah</span>
                       </Button>
                     )}
                     <Button
@@ -2842,6 +2937,12 @@ export default function App() {
                     {activeTrackingSession.trainAdjustment.summaryText}
                   </p>
                 ) : null}
+
+                {trackingProgress.shortTurnWarning && (
+                  <p className="mt-1 text-[11px] font-semibold leading-snug text-status-warn">
+                    {trackingProgress.shortTurnWarning}
+                  </p>
+                )}
 
                 {showHudDetails && (
                   <div className="mt-2 space-y-1.5 rounded-2xl bg-muted/50 px-3 py-2 text-[11px] text-muted-foreground">
@@ -2995,6 +3096,20 @@ export default function App() {
             );
           })()}
 
+        {/* Kartu Bawah Sudah di Kereta (terpisah dari Rute, gaya swipeable konsisten dengan Stasiun Terdekat) */}
+        {quickOnboard.open && (!isMobile || !sheetOpen) && (
+          <div className="absolute right-16 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-3 z-20 max-w-sm md:top-3 md:right-auto md:bottom-auto md:left-3">
+            <QuickOnboardCard
+              quickOnboard={quickOnboard}
+              stationById={stationById}
+              searchIndex={searchIndex}
+              onClose={() => setQuickOnboard((prev) => ({ ...prev, open: false }))}
+              onSelectStation={handleSelectQuickOnboardStation}
+              onConfirm={handleConfirmQuickOnboard}
+            />
+          </div>
+        )}
+
         {/* Kartu Bawah Stasiun Terdekat (Pre-Boarding, dipicu tombol lokasi ⊕ saat tidak sedang live tracking) */}
         {!activeTrackingSession && nearbyRadar.open && (!isMobile || !sheetOpen) && (
           <div className="absolute right-16 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-3 z-20 max-w-sm md:top-3 md:right-auto md:bottom-auto md:left-3">
@@ -3061,6 +3176,30 @@ export default function App() {
           className="absolute right-3 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] z-20 flex flex-col gap-2 [@media(max-height:520px)]:flex-row [@media(max-height:520px)]:items-end md:top-3 md:bottom-auto md:flex-col"
           aria-label="Kontrol peta"
         >
+          {/* Sudah di kereta (mode cepat di peta, terpisah dari Perencana Rute) */}
+          {!activeTrackingSession && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              title="Sudah di kereta"
+              aria-label="Sudah di kereta"
+              aria-pressed={quickOnboard.open}
+              disabled={quickOnboard.locating}
+              onClick={handleToggleQuickOnboard}
+              className={`h-11 w-11 cursor-pointer touch-manipulation rounded-2xl border shadow-md backdrop-blur-md md:size-10 md:rounded-xl ${
+                quickOnboard.open
+                  ? "border-primary bg-primary text-primary-foreground hover:bg-primary/90"
+                  : "border-border/80 bg-card/95 text-foreground hover:bg-muted dark:hover:bg-muted"
+              }`}
+            >
+              <TrainFront
+                className={`size-4 ${quickOnboard.locating ? "animate-pulse" : ""}`}
+                aria-hidden="true"
+              />
+            </Button>
+          )}
+
           {/* Lokasi saya (pre-boarding: pusatkan + buka kartu stasiun terdekat; in-transit: pusatkan ke kereta) */}
           <Button
             type="button"
@@ -3412,23 +3551,45 @@ export default function App() {
         <DialogContent className="flex max-h-[82dvh] flex-col gap-0 overflow-hidden rounded-3xl p-0 sm:max-w-md">
           <DialogHeader className="shrink-0 border-b border-border px-5 pt-5 pr-12 pb-3.5">
             <DialogTitle className="text-base font-extrabold tracking-tight">
-              Sesuaikan kereta
+              Sesuaikan perjalanan
               {trainSwitchContext?.anchorStation?.name
                 ? ` · ${trainSwitchContext.anchorStation.name}`
                 : ""}
             </DialogTitle>
             <DialogDescription className="text-xs leading-snug">
-              Rute ke{" "}
-              <span className="font-semibold text-foreground">
-                {trackingProgress?.destinationStationName ||
-                  activeTrackingSession?.route?.to?.name ||
-                  "tujuan"}
-              </span>{" "}
-              tetap aktif. Pilih kereta yang sedang dinaiki agar ETA selaras.
+              Ubah stasiun turun atau cocokkan jadwal kereta agar ETA selaras.
             </DialogDescription>
           </DialogHeader>
 
           <div className="ptj-scroll min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4">
+            {upcomingDestinationChoices.length > 0 && (
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
+                  Stasiun turun
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {upcomingDestinationChoices.map((item) => (
+                    <button
+                      key={item.station.id}
+                      type="button"
+                      aria-pressed={item.isCurrentDest}
+                      onClick={() => handleChangeTrackingDestination(item.station.id)}
+                      className={`inline-flex min-h-9 cursor-pointer touch-manipulation items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors md:min-h-8 ${
+                        item.isCurrentDest
+                          ? "border-primary bg-primary text-primary-foreground shadow-2xs"
+                          : "border-border/80 bg-card text-foreground hover:bg-muted"
+                      }`}
+                    >
+                      <span>{item.station.name}</span>
+                      {item.time && (
+                        <span className="opacity-80 tabular-nums">{item.time}</span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {trainSwitchContext ? (
               <>
                 <div className="space-y-2">
