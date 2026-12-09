@@ -96,8 +96,12 @@ import {
   resolveScheduleFilterSec,
   resolveTrackableRoute,
   resolveTransitLookupNow,
+  restoreTrackingSnapshot,
+  resyncTrackingAfterResume,
+  serializeTrackingSnapshot,
   snapPointToPolylines,
   sortLines,
+  TRACKING_SNAPSHOT_STORAGE_KEY,
 } from "@/lib/transit.js";
 
 function setHash(hash) {
@@ -120,6 +124,16 @@ function writeStorage(key, value) {
     // Abaikan bila storage diblokir (mode privat / iframe sandbox).
   }
 }
+
+function removeStorage(key) {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // Abaikan bila storage diblokir (mode privat / iframe sandbox).
+  }
+}
+
+const TRACKING_SNAPSHOT_THROTTLE_MS = 8000;
 
 function routeOptionKey(opt) {
   if (!opt) return "";
@@ -254,6 +268,11 @@ export default function App() {
   const [trackingCompletedSummary, setTrackingCompletedSummary] = useState(null);
   const [showHudDetails, setShowHudDetails] = useState(false);
   const [trainSwitchOpen, setTrainSwitchOpen] = useState(false);
+  const wakeLockSupported =
+    typeof navigator !== "undefined" &&
+    "wakeLock" in navigator &&
+    typeof navigator.wakeLock?.request === "function";
+  const [keepScreenOn, setKeepScreenOn] = useState(false);
   const [quickOnboard, setQuickOnboard] = useState({
     open: false,
     locating: false,
@@ -268,8 +287,14 @@ export default function App() {
   const trackingSessionRef = useRef(null);
   const trackingProgressRef = useRef(null);
   const lastGpsFixRef = useRef(null);
+  const lastSnapshotSaveRef = useRef(0);
+  const lastHiddenAtRef = useRef(null);
+  const didRestoreTrackingRef = useRef(false);
+  const wakeLockSentinelRef = useRef(null);
+  const keepScreenOnRef = useRef(false);
   trackingSessionRef.current = activeTrackingSession;
   trackingProgressRef.current = trackingProgress;
+  keepScreenOnRef.current = keepScreenOn;
 
   useEffect(() => {
     if (scheduleTimeFilter) return;
@@ -292,14 +317,95 @@ export default function App() {
     return () => clearInterval(id);
   }, [activeTrackingSession?.lockedTripId, data]);
 
+  const [toast, setToast] = useState("");
+  const toastTimerRef = useRef(null);
+  const showToast = useCallback((msg, ms = 3200) => {
+    clearTimeout(toastTimerRef.current);
+    setToast(msg);
+    toastTimerRef.current = setTimeout(() => setToast(""), ms);
+  }, []);
+
+  const persistTrackingSnapshot = useCallback((session, progress, { force = false } = {}) => {
+    if (!session) return;
+    const nowMs = Date.now();
+    if (!force && nowMs - lastSnapshotSaveRef.current < TRACKING_SNAPSHOT_THROTTLE_MS) return;
+    const snap = serializeTrackingSnapshot(session, progress, { savedAt: nowMs });
+    if (!snap) return;
+    writeStorage(TRACKING_SNAPSHOT_STORAGE_KEY, JSON.stringify(snap));
+    lastSnapshotSaveRef.current = nowMs;
+  }, []);
+
+  const clearTrackingSnapshot = useCallback(() => {
+    lastSnapshotSaveRef.current = 0;
+    removeStorage(TRACKING_SNAPSHOT_STORAGE_KEY);
+  }, []);
+
+  const releaseWakeLock = useCallback(async () => {
+    const sentinel = wakeLockSentinelRef.current;
+    wakeLockSentinelRef.current = null;
+    if (!sentinel) return;
+    try {
+      await sentinel.release();
+    } catch {
+      // Abaikan bila Wake Lock sudah dilepas browser.
+    }
+  }, []);
+
+  const requestWakeLock = useCallback(async () => {
+    if (!wakeLockSupported || !trackingSessionRef.current) return false;
+    if (typeof document !== "undefined" && document.visibilityState !== "visible") return false;
+    if (wakeLockSentinelRef.current) return true;
+    try {
+      const sentinel = await navigator.wakeLock.request("screen");
+      wakeLockSentinelRef.current = sentinel;
+      sentinel.addEventListener("release", () => {
+        if (wakeLockSentinelRef.current === sentinel) {
+          wakeLockSentinelRef.current = null;
+        }
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }, [wakeLockSupported]);
+
+  const handleToggleKeepScreenOn = useCallback(() => {
+    if (!wakeLockSupported) {
+      showToast("Browser ini belum mendukung fitur layar tetap nyala");
+      return;
+    }
+    setKeepScreenOn((prev) => {
+      const next = !prev;
+      if (next) {
+        requestWakeLock().then((ok) => {
+          if (!ok) {
+            setKeepScreenOn(false);
+            showToast("Gagal mengaktifkan layar tetap nyala");
+          }
+        });
+      } else {
+        releaseWakeLock();
+      }
+      return next;
+    });
+  }, [wakeLockSupported, requestWakeLock, releaseWakeLock, showToast]);
+
+  useEffect(() => {
+    if (!activeTrackingSession) {
+      setKeepScreenOn(false);
+      releaseWakeLock();
+    }
+  }, [activeTrackingSession, releaseWakeLock]);
+
   useEffect(() => {
     return () => {
       if (watchIdRef.current !== null && navigator.geolocation) {
         navigator.geolocation.clearWatch(watchIdRef.current);
         watchIdRef.current = null;
       }
+      releaseWakeLock();
     };
-  }, []);
+  }, [releaseWakeLock]);
 
   useEffect(() => {
     setSelectedRouteVia(null);
@@ -336,7 +442,6 @@ export default function App() {
   const [locatingOrigin, setLocatingOrigin] = useState(false);
   const [mapReady, setMapReady] = useState(false);
   const [mapError, setMapError] = useState("");
-  const [toast, setToast] = useState("");
   const [sheetDragY, setSheetDragY] = useState(0);
 
   const mapContainerRef = useRef(null);
@@ -344,7 +449,6 @@ export default function App() {
   const stationSearchRef = useRef(null);
   const lineSearchRef = useRef(null);
   const scrollAreaRef = useRef(null);
-  const toastTimerRef = useRef(null);
   const sheetDragStartRef = useRef(null);
 
   const handleSheetTouchStart = (e) => {
@@ -367,12 +471,6 @@ export default function App() {
     }
     setSheetDragY(0);
   };
-
-  const showToast = useCallback((msg, ms = 3200) => {
-    clearTimeout(toastTimerRef.current);
-    setToast(msg);
-    toastTimerRef.current = setTimeout(() => setToast(""), ms);
-  }, []);
 
   const lineById = useMemo(() => {
     const map = Object.create(null);
@@ -650,6 +748,162 @@ export default function App() {
     [route, scheduleTimeFilter, activeDateIso, todayIso, dayDepartures, data, transferBuffers, clockTick]
   );
 
+  const applyGpsPosition = useCallback(
+    (pos) => {
+      const currentSession = trackingSessionRef.current;
+      if (!currentSession) return;
+      const prevProg = trackingProgressRef.current;
+      const fix = {
+        lat: pos.coords.latitude,
+        lng: pos.coords.longitude,
+        accuracy: pos.coords.accuracy,
+        speed: pos.coords.speed,
+        timestamp: pos.timestamp || Date.now(),
+      };
+      lastGpsFixRef.current = fix;
+      const lowAccuracy =
+        Number.isFinite(fix.accuracy) && fix.accuracy > GPS_LOW_ACCURACY_METERS;
+      const displayPos =
+        !lowAccuracy && currentSession.polylines?.length
+          ? snapPointToPolylines(fix, currentSession.polylines)
+          : { lat: fix.lat, lng: fix.lng, snapped: false };
+      mapApiRef.current?.showUserLocation(displayPos.lat, displayPos.lng, fix.accuracy, {
+        follow: currentSession.isFollowingMap,
+        lowAccuracy,
+        snapped: displayPos.snapped,
+      });
+      let activeSession = currentSession;
+      let nextProgress = evaluateTrackingProgress(
+        activeSession,
+        fix,
+        prevProg,
+        null,
+        { allStations: data?.stations }
+      );
+      let stateChanged = false;
+
+      if (nextProgress?.transitHandoff?.shouldAutoConfirm) {
+        const handoff = nextProgress.transitHandoff;
+        const transfer = activeSession.transfers?.[handoff.transferIndex];
+        if (transfer) {
+          const candidateDeps = getTransitHandoffDepartures(transfer, {
+            stationById,
+            lineById,
+            now: nowWIB(),
+            limit: 5,
+            includeRecentMinutes: 10,
+          });
+          const nearestDep = pickNearestTransitDeparture(
+            candidateDeps,
+            handoff.actualDepartSec
+          );
+          const confirmedSession = confirmTransitHandoff(
+            activeSession,
+            transfer.transferIndex,
+            nearestDep,
+            {
+              mode: "auto",
+              nowSec: handoff.actualDepartSec,
+            }
+          );
+          activeSession = confirmedSession;
+          trackingSessionRef.current = confirmedSession;
+          setActiveTrackingSession(confirmedSession);
+          stateChanged = true;
+          nextProgress = evaluateTrackingProgress(
+            confirmedSession,
+            fix,
+            {
+              ...nextProgress,
+              delayOffsetMinutes: 0,
+              hasDelayCalibration: false,
+              delayStatusLabel: null,
+              speedSamples: [],
+              lastSpeedFix: null,
+            },
+            null,
+            { allStations: data?.stations }
+          );
+          showToast(handoff.statusText, 4200);
+        }
+      }
+
+      if (nextProgress?.shouldAutoStop) {
+        if (watchIdRef.current !== null && navigator.geolocation) {
+          navigator.geolocation.clearWatch(watchIdRef.current);
+          watchIdRef.current = null;
+        }
+        const stationName =
+          nextProgress.arrivedStationName || activeSession.route.to?.name || "tujuan";
+        lastGpsFixRef.current = null;
+        trackingSessionRef.current = null;
+        trackingProgressRef.current = null;
+        clearTrackingSnapshot();
+        setKeepScreenOn(false);
+        releaseWakeLock();
+        setActiveTrackingSession(null);
+        setTrackingProgress(null);
+        setTrackingCompletedSummary({
+          stationName,
+          departureTime: activeSession.departureTime,
+          arrivedTime: nextProgress.etaTime,
+          lockedTripId: activeSession.lockedTripId,
+        });
+        showToast(`Tiba di ${stationName} · pelacakan GPS otomatis berhenti`, 4200);
+        return;
+      }
+
+      if (
+        prevProg?.passedStopIndex !== nextProgress?.passedStopIndex ||
+        prevProg?.delayOffsetMinutes !== nextProgress?.delayOffsetMinutes
+      ) {
+        stateChanged = true;
+      }
+
+      trackingProgressRef.current = nextProgress;
+      setTrackingProgress(nextProgress);
+      persistTrackingSnapshot(activeSession, nextProgress, { force: stateChanged });
+    },
+    [data, stationById, lineById, showToast, clearTrackingSnapshot, releaseWakeLock, persistTrackingSnapshot]
+  );
+
+  const handleGpsWatchError = useCallback(
+    (err) => {
+      const currentSession = trackingSessionRef.current;
+      if (!currentSession) return;
+      // Pertahankan progres stasiun terakhir yang valid & tandai sinyal rendah tanpa mengubah jadwal
+      setTrackingProgress((prev) => {
+        const next = evaluateTrackingProgress(
+          currentSession,
+          { accuracy: Infinity, timestamp: Date.now() },
+          prev,
+          null,
+          { allStations: data?.stations }
+        );
+        trackingProgressRef.current = next;
+        return next;
+      });
+      if (err.code === 1) {
+        showToast("Izin lokasi ditolak. Aktifkan izin GPS untuk live tracking.", 4800);
+      }
+    },
+    [data, showToast]
+  );
+
+  const startGpsWatch = useCallback(() => {
+    if (!navigator.geolocation) return false;
+    if (watchIdRef.current !== null) {
+      navigator.geolocation.clearWatch(watchIdRef.current);
+      watchIdRef.current = null;
+    }
+    watchIdRef.current = navigator.geolocation.watchPosition(
+      applyGpsPosition,
+      handleGpsWatchError,
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 }
+    );
+    return true;
+  }, [applyGpsPosition, handleGpsWatchError]);
+
   const beginTrackingForRoute = useCallback(
     (resolvedRoute, toastMsg, { isQuickOnboard = false } = {}) => {
       if (!resolvedRoute || resolvedRoute.sameStation) return false;
@@ -670,6 +924,7 @@ export default function App() {
       if (!session) return false;
 
       lastGpsFixRef.current = null;
+      lastHiddenAtRef.current = null;
       trackingSessionRef.current = session;
       const initialProgress = evaluateTrackingProgress(session, null, null, null, {
         allStations: data?.stations,
@@ -680,131 +935,111 @@ export default function App() {
       setTrainSwitchOpen(false);
       setActiveTrackingSession(session);
       setTrackingProgress(initialProgress);
+      persistTrackingSnapshot(session, initialProgress, { force: true });
       mapApiRef.current?.highlightRoute(session.route);
       showToast(toastMsg || `Live tracking aktif (${session.departureTime})`, 3200);
 
-      watchIdRef.current = navigator.geolocation.watchPosition(
-        (pos) => {
-          const currentSession = trackingSessionRef.current;
-          if (!currentSession) return;
-          const fix = {
-            lat: pos.coords.latitude,
-            lng: pos.coords.longitude,
-            accuracy: pos.coords.accuracy,
-            speed: pos.coords.speed,
-            timestamp: pos.timestamp || Date.now(),
-          };
-          lastGpsFixRef.current = fix;
-          const lowAccuracy =
-            Number.isFinite(fix.accuracy) && fix.accuracy > GPS_LOW_ACCURACY_METERS;
-          const displayPos =
-            !lowAccuracy && currentSession.polylines?.length
-              ? snapPointToPolylines(fix, currentSession.polylines)
-              : { lat: fix.lat, lng: fix.lng, snapped: false };
-          mapApiRef.current?.showUserLocation(displayPos.lat, displayPos.lng, fix.accuracy, {
-            follow: currentSession.isFollowingMap,
-            lowAccuracy,
-            snapped: displayPos.snapped,
-          });
-          let nextProgress = evaluateTrackingProgress(
-            currentSession,
-            fix,
-            trackingProgressRef.current,
-            null,
-            { allStations: data?.stations }
-          );
-
-          if (nextProgress?.transitHandoff?.shouldAutoConfirm) {
-            const handoff = nextProgress.transitHandoff;
-            const transfer = currentSession.transfers?.[handoff.transferIndex];
-            if (transfer) {
-              const candidateDeps = getTransitHandoffDepartures(transfer, {
-                stationById,
-                lineById,
-                now: nowWIB(),
-                limit: 5,
-                includeRecentMinutes: 10,
-              });
-              const nearestDep = pickNearestTransitDeparture(
-                candidateDeps,
-                handoff.actualDepartSec
-              );
-              const confirmedSession = confirmTransitHandoff(
-                currentSession,
-                transfer.transferIndex,
-                nearestDep,
-                {
-                  mode: "auto",
-                  nowSec: handoff.actualDepartSec,
-                }
-              );
-              trackingSessionRef.current = confirmedSession;
-              setActiveTrackingSession(confirmedSession);
-              nextProgress = evaluateTrackingProgress(
-                confirmedSession,
-                fix,
-                {
-                  ...nextProgress,
-                  delayOffsetMinutes: 0,
-                  hasDelayCalibration: false,
-                  delayStatusLabel: null,
-                  speedSamples: [],
-                  lastSpeedFix: null,
-                },
-                null,
-                { allStations: data?.stations }
-              );
-              showToast(handoff.statusText, 4200);
-            }
-          }
-
-          if (nextProgress?.shouldAutoStop) {
-            if (watchIdRef.current !== null && navigator.geolocation) {
-              navigator.geolocation.clearWatch(watchIdRef.current);
-              watchIdRef.current = null;
-            }
-            const stationName =
-              nextProgress.arrivedStationName || currentSession.route.to?.name || "tujuan";
-            lastGpsFixRef.current = null;
-            trackingSessionRef.current = null;
-            trackingProgressRef.current = null;
-            setActiveTrackingSession(null);
-            setTrackingProgress(null);
-            setTrackingCompletedSummary({
-              stationName,
-              departureTime: currentSession.departureTime,
-              arrivedTime: nextProgress.etaTime,
-              lockedTripId: currentSession.lockedTripId,
-            });
-            showToast(`Tiba di ${stationName} · pelacakan GPS otomatis berhenti`, 4200);
-            return;
-          }
-          trackingProgressRef.current = nextProgress;
-          setTrackingProgress(nextProgress);
-        },
-        (err) => {
-          const currentSession = trackingSessionRef.current;
-          if (!currentSession) return;
-          // Pertahankan progres stasiun terakhir yang valid & tandai sinyal rendah tanpa mengubah jadwal
-          setTrackingProgress((prev) =>
-            evaluateTrackingProgress(
-              currentSession,
-              { accuracy: Infinity, timestamp: Date.now() },
-              prev,
-              null,
-              { allStations: data?.stations }
-            )
-          );
-          if (err.code === 1) {
-            showToast("Izin lokasi ditolak. Aktifkan izin GPS untuk live tracking.", 4800);
-          }
-        },
-        { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 }
-      );
+      startGpsWatch();
       return true;
     },
-    [showToast, data, stationById, lineById]
+    [showToast, data, persistTrackingSnapshot, startGpsWatch]
   );
+
+  // Pulihkan sesi tracking aktif dari localStorage saat reload/auto-reload mobile (< 4 jam) & langsung mulai watchPosition
+  useEffect(() => {
+    if (!data || didRestoreTrackingRef.current) return;
+    didRestoreTrackingRef.current = true;
+    const raw = readStorage(TRACKING_SNAPSHOT_STORAGE_KEY);
+    if (!raw) return;
+    const restored = restoreTrackingSnapshot(raw, {
+      stationById,
+      lineById,
+      nowMs: Date.now(),
+      allStations: data.stations,
+    });
+    if (!restored) {
+      clearTrackingSnapshot();
+      return;
+    }
+    lastGpsFixRef.current = null;
+    lastHiddenAtRef.current = null;
+    trackingSessionRef.current = restored.session;
+    trackingProgressRef.current = restored.progress;
+    setActiveTrackingSession(restored.session);
+    setTrackingProgress(restored.progress);
+    persistTrackingSnapshot(restored.session, restored.progress, { force: true });
+    if (navigator.geolocation) {
+      startGpsWatch();
+    }
+    showToast(`Sesi live tracking dipulihkan (${restored.session.departureTime})`, 3600);
+  }, [data, stationById, lineById, clearTrackingSnapshot, persistTrackingSnapshot, startGpsWatch, showToast]);
+
+  // Instant re-sync pasca layar terkunci / pindah aplikasi (visibilitychange & pageshow) + manajemen Wake Lock
+  useEffect(() => {
+    const handleResume = () => {
+      const session = trackingSessionRef.current;
+      if (!session) return;
+      const resynced = resyncTrackingAfterResume(session, trackingProgressRef.current, {
+        nowMs: Date.now(),
+        lastActiveAt: lastHiddenAtRef.current,
+        allStations: data?.stations,
+      });
+      lastHiddenAtRef.current = null;
+      if (resynced.didResetSpeedWindow) {
+        lastGpsFixRef.current = null;
+      }
+      if (resynced.progress) {
+        trackingProgressRef.current = resynced.progress;
+        setTrackingProgress(resynced.progress);
+        persistTrackingSnapshot(session, resynced.progress, { force: true });
+      }
+      if (navigator.geolocation) {
+        if (watchIdRef.current === null) {
+          startGpsWatch();
+        }
+        navigator.geolocation.getCurrentPosition(
+          applyGpsPosition,
+          () => {},
+          { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+        );
+      }
+      if (keepScreenOnRef.current) {
+        requestWakeLock();
+      }
+    };
+
+    const handleHide = () => {
+      const session = trackingSessionRef.current;
+      if (session) {
+        lastHiddenAtRef.current = Date.now();
+        persistTrackingSnapshot(session, trackingProgressRef.current, { force: true });
+      }
+      releaseWakeLock();
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        handleResume();
+      } else {
+        handleHide();
+      }
+    };
+
+    const onPageShow = () => {
+      if (document.visibilityState === "visible") {
+        handleResume();
+      }
+    };
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pageshow", onPageShow);
+    window.addEventListener("pagehide", handleHide);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pageshow", onPageShow);
+      window.removeEventListener("pagehide", handleHide);
+    };
+  }, [data, persistTrackingSnapshot, startGpsWatch, applyGpsPosition, requestWakeLock, releaseWakeLock]);
 
   const handleStartTracking = useCallback(
     (targetRoute) => {
@@ -1088,13 +1323,14 @@ export default function App() {
       );
       trackingProgressRef.current = nextProgress;
       setTrackingProgress(nextProgress);
+      persistTrackingSnapshot(confirmedSession, nextProgress, { force: true });
       const confirmedInfo = confirmedSession.confirmedTransfers?.[transferIndex];
       showToast(
         confirmedInfo?.statusText || `Jadwal lanjutan ${departure?.departTime || ""} terkunci`,
         3800
       );
     },
-    [data, showToast]
+    [data, showToast, persistTrackingSnapshot]
   );
 
   const handleOpenHubTransit = useCallback(
@@ -1163,11 +1399,12 @@ export default function App() {
       setActiveTrackingSession(nextSession);
       setTrackingProgress(nextProgress);
       setTrainSwitchOpen(false);
+      persistTrackingSnapshot(nextSession, nextProgress, { force: true });
       if (reconciliation?.summaryText) {
         showToast(reconciliation.summaryText, 3800);
       }
     },
-    [data, showToast]
+    [data, showToast, persistTrackingSnapshot]
   );
 
   const handleStopTracking = useCallback(() => {
@@ -1176,13 +1413,17 @@ export default function App() {
       watchIdRef.current = null;
     }
     lastGpsFixRef.current = null;
+    lastHiddenAtRef.current = null;
     trackingSessionRef.current = null;
     trackingProgressRef.current = null;
+    clearTrackingSnapshot();
+    setKeepScreenOn(false);
+    releaseWakeLock();
     setTrainSwitchOpen(false);
     setActiveTrackingSession(null);
     setTrackingProgress(null);
     showToast("Live tracking dihentikan · kembali ke filter jadwal");
-  }, [showToast]);
+  }, [showToast, clearTrackingSnapshot, releaseWakeLock]);
 
   const handleToggleFollowMap = useCallback(() => {
     setActiveTrackingSession((prev) => {
@@ -1202,9 +1443,11 @@ export default function App() {
           snapped: displayPos.snapped,
         });
       }
-      return { ...prev, isFollowingMap: nextFollow };
+      const nextSession = { ...prev, isFollowingMap: nextFollow };
+      persistTrackingSnapshot(nextSession, trackingProgressRef.current, { force: true });
+      return nextSession;
     });
-  }, []);
+  }, [persistTrackingSnapshot]);
 
   const mapCallbacksRef = useRef({});
   mapCallbacksRef.current = {
@@ -1301,7 +1544,7 @@ export default function App() {
       hadRouteRef.current = false;
       api.clearHighlights();
     }
-  }, [mapDisplayRoute, activeTrackingSession?.lockedTripId, selectedLineId, selectedStationId]);
+  }, [mapReady, mapDisplayRoute, activeTrackingSession?.lockedTripId, selectedLineId, selectedStationId]);
 
   useEffect(() => {
     const onKeyDown = (e) => {
@@ -1756,6 +1999,9 @@ export default function App() {
                     onStartTracking={handleStartTracking}
                     onStopTracking={handleStopTracking}
                     onToggleFollowMap={handleToggleFollowMap}
+                    keepScreenOn={keepScreenOn}
+                    wakeLockSupported={wakeLockSupported}
+                    onToggleKeepScreenOn={handleToggleKeepScreenOn}
                     onSetOrigin={setOriginId}
                     onSetDest={setDestId}
                     onSelectRouteIdx={(idx) => {
@@ -2327,7 +2573,7 @@ export default function App() {
                 ) : null}
 
                 {showHudDetails && (
-                  <div className="mt-2 space-y-1 rounded-2xl bg-muted/50 px-3 py-2 text-[11px] text-muted-foreground">
+                  <div className="mt-2 space-y-1.5 rounded-2xl bg-muted/50 px-3 py-2 text-[11px] text-muted-foreground">
                     <p className="flex min-w-0 items-center gap-1.5 font-medium tabular-nums text-foreground">
                       <span
                         className={`size-1.5 shrink-0 rounded-full ${
@@ -2352,6 +2598,30 @@ export default function App() {
                       {activeTrackingSession.departureTime} → {hudDestName}{" "}
                       {activeTrackingSession.arriveTime}
                     </p>
+                    <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-1.5">
+                      <span className="flex min-w-0 items-center gap-1.5 text-foreground">
+                        <Sun className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                        <span className="truncate font-medium">Layar tetap nyala</span>
+                      </span>
+                      {wakeLockSupported ? (
+                        <Button
+                          type="button"
+                          role="switch"
+                          aria-checked={keepScreenOn}
+                          aria-label="Layar tetap nyala"
+                          variant={keepScreenOn ? "default" : "outline"}
+                          size="xs"
+                          onClick={handleToggleKeepScreenOn}
+                          className="h-8 shrink-0 cursor-pointer touch-manipulation rounded-full px-2.5 text-[11px] font-semibold md:h-6"
+                        >
+                          {keepScreenOn ? "Aktif" : "Mati"}
+                        </Button>
+                      ) : (
+                        <span className="shrink-0 text-[11px] text-muted-foreground">
+                          Tidak didukung
+                        </span>
+                      )}
+                    </div>
                   </div>
                 )}
 

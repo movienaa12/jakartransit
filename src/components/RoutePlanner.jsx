@@ -19,6 +19,7 @@ import {
   RotateCcw,
   SlidersHorizontal,
   Square,
+  Sun,
   Ticket,
   TrainFront,
   X,
@@ -599,6 +600,9 @@ export default function RoutePlanner({
   onStartTracking,
   onStopTracking,
   onToggleFollowMap,
+  keepScreenOn = false,
+  wakeLockSupported = false,
+  onToggleKeepScreenOn,
   onSetOrigin,
   onSetDest,
   onSelectRouteIdx,
@@ -1025,7 +1029,7 @@ export default function RoutePlanner({
               </div>
 
               {showTrackingDetails && (
-                <div className="mt-2 space-y-1 rounded-2xl bg-card/80 px-3 py-2 text-[11px] text-muted-foreground">
+                <div className="mt-2 space-y-1.5 rounded-2xl bg-card/80 px-3 py-2 text-[11px] text-muted-foreground">
                   <p className="flex min-w-0 items-center gap-1.5 font-medium tabular-nums text-foreground">
                     <span
                       className={`size-1.5 shrink-0 rounded-full ${
@@ -1050,6 +1054,30 @@ export default function RoutePlanner({
                     {activeTrackingSession.departureTime} → {destName}{" "}
                     {activeTrackingSession.arriveTime}
                   </p>
+                  <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-1.5">
+                    <span className="flex min-w-0 items-center gap-1.5 text-foreground">
+                      <Sun className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                      <span className="truncate font-medium">Layar tetap nyala</span>
+                    </span>
+                    {wakeLockSupported ? (
+                      <Button
+                        type="button"
+                        role="switch"
+                        aria-checked={keepScreenOn}
+                        aria-label="Layar tetap nyala"
+                        variant={keepScreenOn ? "default" : "outline"}
+                        size="xs"
+                        onClick={onToggleKeepScreenOn}
+                        className="h-8 shrink-0 cursor-pointer touch-manipulation rounded-full px-2.5 text-[11px] font-semibold md:h-6"
+                      >
+                        {keepScreenOn ? "Aktif" : "Mati"}
+                      </Button>
+                    ) : (
+                      <span className="shrink-0 text-[11px] text-muted-foreground">
+                        Tidak didukung
+                      </span>
+                    )}
+                  </div>
                 </div>
               )}
             </div>

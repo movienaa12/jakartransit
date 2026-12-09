@@ -2592,7 +2592,8 @@ const HARI = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
 const BULAN = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
 const HORIZON = 45 * 60;
 
-export function nowWIB() {
+export function nowWIB(dateInput = Date.now()) {
+  const dt = dateInput instanceof Date ? dateInput : new Date(dateInput);
   const p = Object.fromEntries(
     new Intl.DateTimeFormat("en-GB", {
       timeZone: "Asia/Jakarta",
@@ -2604,7 +2605,7 @@ export function nowWIB() {
       minute: "2-digit",
       second: "2-digit",
     })
-      .formatToParts(new Date())
+      .formatToParts(dt)
       .map((x) => [x.type, x.value])
   );
   const sec = +p.hour * 3600 + +p.minute * 60 + +p.second;
@@ -6241,6 +6242,351 @@ export function evaluateTrackingProgress(
 
 export const TRACKING_MAX_FUTURE_MINUTES = 120;
 export const TRACKING_MAX_PAST_MINUTES = 45;
+export const TRACKING_SNAPSHOT_STORAGE_KEY = "ptj-tracking-session-v1";
+export const TRACKING_SNAPSHOT_VERSION = 1;
+export const TRACKING_SNAPSHOT_MAX_AGE_MS = 4 * 60 * 60 * 1000;
+
+export function serializeTrackingSnapshot(
+  session,
+  progress = null,
+  { savedAt = Date.now() } = {}
+) {
+  if (!session || !session.route || !Array.isArray(session.route.legs) || session.route.legs.length === 0) {
+    return null;
+  }
+
+  const legs = [];
+  for (const leg of session.route.legs) {
+    if (leg.type === "walk") {
+      legs.push({
+        type: "walk",
+        fromId: leg.from?.id || null,
+        toId: leg.to?.id || null,
+        minutes: leg.minutes ?? null,
+        meters: leg.meters ?? null,
+        departSec: Number.isFinite(leg.departSec) ? leg.departSec : null,
+        departTime: leg.departTime ?? null,
+        arriveSec: Number.isFinite(leg.arriveSec) ? leg.arriveSec : null,
+        arriveTime: leg.arriveTime ?? null,
+      });
+    } else if (leg.type === "ride") {
+      const stopIds = (leg.stops || []).map((s) => s?.id).filter(Boolean);
+      if (!leg.line?.id || stopIds.length < 2) return null;
+      legs.push({
+        type: "ride",
+        lineId: leg.line.id,
+        stopIds,
+        stopTimes: Array.isArray(leg.stopTimes)
+          ? leg.stopTimes.map((st) => ({
+              sec: Number.isFinite(st?.sec) ? st.sec : null,
+              time: st?.time ?? null,
+              exact: Boolean(st?.exact),
+            }))
+          : [],
+        departSec: Number.isFinite(leg.departSec) ? leg.departSec : null,
+        departTime: leg.departTime ?? null,
+        arriveSec: Number.isFinite(leg.arriveSec) ? leg.arriveSec : null,
+        arriveTime: leg.arriveTime ?? null,
+        minutes: leg.minutes ?? null,
+        trainId: leg.trainId ?? null,
+        trainDest: leg.trainDest ?? null,
+        platform: leg.platform ?? null,
+        waitMinutes: leg.waitMinutes ?? null,
+        isFullRacket: Boolean(leg.isFullRacket),
+      });
+    }
+  }
+  if (legs.length === 0) return null;
+
+  const passedStopIndex = Number.isFinite(progress?.passedStopIndex)
+    ? Math.max(0, progress.passedStopIndex)
+    : 0;
+  const activeLegIndex =
+    progress?.currentStop?.legIndex ?? session.stops?.[passedStopIndex]?.legIndex ?? 0;
+  const updatedAt = Number.isFinite(progress?.updatedAt) ? progress.updatedAt : savedAt;
+
+  return {
+    version: TRACKING_SNAPSHOT_VERSION,
+    savedAt,
+    updatedAt,
+    activeLegIndex,
+    route: {
+      fromId: session.route.from?.id || null,
+      toId: session.route.to?.id || null,
+      viaLabel: session.route.viaLabel ?? null,
+      departSec: Number.isFinite(session.route.departSec)
+        ? session.route.departSec
+        : session.departureSec,
+      departTime: session.route.departTime ?? session.departureTime,
+      arriveSec: Number.isFinite(session.route.arriveSec)
+        ? session.route.arriveSec
+        : session.arriveSec,
+      arriveTime: session.route.arriveTime ?? session.arriveTime,
+      transfers: session.route.transfers ?? 0,
+      totalMinutes: session.route.totalMinutes ?? null,
+      isLoopAlt: Boolean(session.route.isLoopAlt),
+      isFullRacket: Boolean(session.route.isFullRacket),
+      legs,
+    },
+    session: {
+      lockedTripId: session.lockedTripId,
+      startedAt: session.startedAt,
+      isFollowingMap: Boolean(session.isFollowingMap),
+      isQuickOnboard: Boolean(session.isQuickOnboard),
+      trainId: session.trainId ?? null,
+      initialTrainId: session.initialTrainId ?? null,
+      confirmedTransfers: session.confirmedTransfers || {},
+      originalLegBaselines: session.originalLegBaselines || null,
+      trainAdjustment: session.trainAdjustment || null,
+    },
+    progress: {
+      passedStopIndex,
+      activeLegIndex,
+      pendingStopAdvanceIdx: progress?.pendingStopAdvanceIdx ?? null,
+      firstEvalRelSec: Number.isFinite(progress?.firstEvalRelSec)
+        ? progress.firstEvalRelSec
+        : null,
+      delayOffsetMinutes: Number.isFinite(progress?.delayOffsetMinutes)
+        ? progress.delayOffsetMinutes
+        : 0,
+      hasDelayCalibration: Boolean(progress?.hasDelayCalibration),
+      delayStatusLabel: progress?.delayStatusLabel ?? null,
+      speedKmh: Number.isFinite(progress?.speedKmh) ? progress.speedKmh : null,
+      speedLabel: progress?.speedLabel ?? null,
+      isStopped: Boolean(progress?.isStopped),
+      speedSamples: Array.isArray(progress?.speedSamples)
+        ? progress.speedSamples
+            .filter((v) => Number.isFinite(v) && v >= 0 && v <= GPS_SPEED_MAX_KMH)
+            .slice(-GPS_SPEED_WINDOW_SIZE)
+        : [],
+      lastSpeedFix:
+        progress?.lastSpeedFix &&
+        Number.isFinite(progress.lastSpeedFix.lat) &&
+        Number.isFinite(progress.lastSpeedFix.lng) &&
+        Number.isFinite(progress.lastSpeedFix.timestamp)
+          ? {
+              lat: progress.lastSpeedFix.lat,
+              lng: progress.lastSpeedFix.lng,
+              timestamp: progress.lastSpeedFix.timestamp,
+            }
+          : null,
+      coords:
+        progress?.coords &&
+        Number.isFinite(progress.coords.lat) &&
+        Number.isFinite(progress.coords.lng)
+          ? { lat: progress.coords.lat, lng: progress.coords.lng }
+          : null,
+      accuracy: Number.isFinite(progress?.accuracy) ? progress.accuracy : null,
+      updatedAt,
+    },
+  };
+}
+
+// Re-sync instan setelah layar terkunci / tab kembali visible / reload:
+// hitung ulang proyeksi ETA terhadap jam sekarang dan reset window sampel kecepatan bila jeda > 120 detik.
+export function resyncTrackingAfterResume(
+  session,
+  progress = null,
+  {
+    nowMs = Date.now(),
+    nowSec = null,
+    lastActiveAt = null,
+    allStations = null,
+  } = {}
+) {
+  if (!session) {
+    return { progress: null, didResetSpeedWindow: false, inactivitySec: 0 };
+  }
+
+  const speedRefTs = Number.isFinite(progress?.lastSpeedFix?.timestamp)
+    ? progress.lastSpeedFix.timestamp
+    : Number.isFinite(progress?.updatedAt)
+      ? progress.updatedAt
+      : lastActiveAt;
+  const activeGapSec = Number.isFinite(lastActiveAt)
+    ? Math.max(0, (nowMs - lastActiveAt) / 1000)
+    : 0;
+  const speedGapSec = Number.isFinite(speedRefTs)
+    ? Math.max(0, (nowMs - speedRefTs) / 1000)
+    : 0;
+  const inactivitySec = Math.max(activeGapSec, speedGapSec);
+  const didResetSpeedWindow = inactivitySec > GPS_SPEED_MAX_DT_SEC;
+
+  const baseProgress = progress
+    ? didResetSpeedWindow
+      ? {
+          ...progress,
+          speedKmh: null,
+          speedLabel: null,
+          isStopped: false,
+          speedSamples: [],
+          lastSpeedFix: null,
+        }
+      : progress
+    : null;
+
+  const effectiveNowSec = Number.isFinite(nowSec) ? nowSec : nowWIB(nowMs).sec;
+  const evaluated = evaluateTrackingProgress(session, null, baseProgress, effectiveNowSec, {
+    allStations,
+  });
+
+  return {
+    progress: evaluated
+      ? {
+          ...evaluated,
+          updatedAt: Number.isFinite(progress?.updatedAt) ? progress.updatedAt : nowMs,
+        }
+      : null,
+    didResetSpeedWindow,
+    inactivitySec,
+  };
+}
+
+export function restoreTrackingSnapshot(
+  rawSnapshot,
+  {
+    stationById = {},
+    lineById = {},
+    nowMs = Date.now(),
+    nowSec = null,
+    allStations = null,
+    maxAgeMs = TRACKING_SNAPSHOT_MAX_AGE_MS,
+  } = {}
+) {
+  if (!rawSnapshot) return null;
+  let snap = rawSnapshot;
+  if (typeof rawSnapshot === "string") {
+    try {
+      snap = JSON.parse(rawSnapshot);
+    } catch {
+      return null;
+    }
+  }
+  if (
+    !snap ||
+    typeof snap !== "object" ||
+    snap.version !== TRACKING_SNAPSHOT_VERSION ||
+    !snap.route ||
+    !snap.session ||
+    !Array.isArray(snap.route.legs) ||
+    snap.route.legs.length === 0
+  ) {
+    return null;
+  }
+
+  const refTs = Number.isFinite(snap.updatedAt) ? snap.updatedAt : snap.savedAt;
+  if (!Number.isFinite(refTs) || nowMs - refTs >= maxAgeMs) {
+    return null;
+  }
+
+  const from = snap.route.fromId ? stationById[snap.route.fromId] : null;
+  const to = snap.route.toId ? stationById[snap.route.toId] : null;
+  if (!from || !to) return null;
+
+  const rehydratedLegs = [];
+  for (const leg of snap.route.legs) {
+    if (leg.type === "walk") {
+      const legFrom = leg.fromId ? stationById[leg.fromId] : null;
+      const legTo = leg.toId ? stationById[leg.toId] : null;
+      if (!legFrom || !legTo) return null;
+      rehydratedLegs.push({
+        type: "walk",
+        from: legFrom,
+        to: legTo,
+        minutes: leg.minutes ?? 2,
+        meters: leg.meters ?? 0,
+        departSec: Number.isFinite(leg.departSec) ? leg.departSec : undefined,
+        departTime: leg.departTime ?? undefined,
+        arriveSec: Number.isFinite(leg.arriveSec) ? leg.arriveSec : undefined,
+        arriveTime: leg.arriveTime ?? undefined,
+      });
+    } else if (leg.type === "ride") {
+      const line = leg.lineId ? lineById[leg.lineId] : null;
+      const stops = Array.isArray(leg.stopIds)
+        ? leg.stopIds.map((id) => stationById[id]).filter(Boolean)
+        : [];
+      if (!line || stops.length < 2 || stops.length !== leg.stopIds.length) return null;
+      rehydratedLegs.push({
+        type: "ride",
+        line,
+        stops,
+        stopTimes: Array.isArray(leg.stopTimes) ? leg.stopTimes : [],
+        departSec: Number.isFinite(leg.departSec) ? leg.departSec : undefined,
+        departTime: leg.departTime ?? undefined,
+        arriveSec: Number.isFinite(leg.arriveSec) ? leg.arriveSec : undefined,
+        arriveTime: leg.arriveTime ?? undefined,
+        minutes: leg.minutes ?? undefined,
+        trainId: leg.trainId ?? null,
+        trainDest: leg.trainDest ?? null,
+        platform: leg.platform ?? null,
+        waitMinutes: leg.waitMinutes ?? 0,
+        isFullRacket: Boolean(leg.isFullRacket),
+      });
+    }
+  }
+  if (rehydratedLegs.length === 0) return null;
+
+  const rehydratedRoute = {
+    sameStation: false,
+    from,
+    to,
+    viaLabel: snap.route.viaLabel ?? null,
+    departSec: Number.isFinite(snap.route.departSec) ? snap.route.departSec : undefined,
+    departTime: snap.route.departTime ?? undefined,
+    arriveSec: Number.isFinite(snap.route.arriveSec) ? snap.route.arriveSec : undefined,
+    arriveTime: snap.route.arriveTime ?? undefined,
+    transfers: snap.route.transfers ?? 0,
+    totalMinutes: snap.route.totalMinutes ?? undefined,
+    isLoopAlt: Boolean(snap.route.isLoopAlt),
+    isFullRacket: Boolean(snap.route.isFullRacket),
+    legs: rehydratedLegs,
+  };
+
+  const session = createTrackingSession(rehydratedRoute, {
+    startedAt: Number.isFinite(snap.session.startedAt) ? snap.session.startedAt : refTs,
+    isFollowingMap: snap.session.isFollowingMap ?? true,
+    isQuickOnboard: Boolean(snap.session.isQuickOnboard),
+    confirmedTransfers: snap.session.confirmedTransfers || {},
+    lockedTripIdOverride: snap.session.lockedTripId || null,
+    initialTrainId: snap.session.initialTrainId ?? null,
+    originalLegBaselines: snap.session.originalLegBaselines || null,
+    activeTrainIdOverride: snap.session.trainId ?? null,
+    trainAdjustment: snap.session.trainAdjustment || null,
+  });
+  if (!session) return null;
+
+  const sp = snap.progress || {};
+  const seedProgress = {
+    passedStopIndex: Number.isFinite(sp.passedStopIndex) ? sp.passedStopIndex : 0,
+    pendingStopAdvanceIdx: sp.pendingStopAdvanceIdx ?? null,
+    firstEvalRelSec: Number.isFinite(sp.firstEvalRelSec) ? sp.firstEvalRelSec : undefined,
+    delayOffsetMinutes: Number.isFinite(sp.delayOffsetMinutes) ? sp.delayOffsetMinutes : 0,
+    hasDelayCalibration: Boolean(sp.hasDelayCalibration),
+    delayStatusLabel: sp.delayStatusLabel ?? null,
+    speedKmh: Number.isFinite(sp.speedKmh) ? sp.speedKmh : null,
+    speedLabel: sp.speedLabel ?? null,
+    isStopped: Boolean(sp.isStopped),
+    speedSamples: Array.isArray(sp.speedSamples) ? sp.speedSamples : [],
+    lastSpeedFix: sp.lastSpeedFix || null,
+    coords: sp.coords || null,
+    accuracy: Number.isFinite(sp.accuracy) ? sp.accuracy : null,
+    updatedAt: Number.isFinite(sp.updatedAt) ? sp.updatedAt : refTs,
+  };
+
+  const { progress, didResetSpeedWindow } = resyncTrackingAfterResume(session, seedProgress, {
+    nowMs,
+    nowSec,
+    allStations,
+  });
+
+  return {
+    session,
+    progress,
+    activeLegIndex: progress?.currentStop?.legIndex ?? snap.activeLegIndex ?? 0,
+    didResetSpeedWindow,
+    restoredFromAt: refTs,
+  };
+}
 
 export function getTrackingTripId(route) {
   if (!route || route.sameStation || !Array.isArray(route.legs) || route.legs.length === 0) {

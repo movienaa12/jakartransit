@@ -59,8 +59,12 @@ import {
   resolveScheduleFilterSec,
   resolveTrackableRoute,
   resolveTransitLookupNow,
+  restoreTrackingSnapshot,
+  resyncTrackingAfterResume,
   runSearch,
+  serializeTrackingSnapshot,
   snapPointToPolylines,
+  TRACKING_SNAPSHOT_MAX_AGE_MS,
 } from "./transit.js";
 
 const rawData = JSON.parse(
@@ -3747,4 +3751,275 @@ test("getHubTransitGroups groups multi-mode hub options per line with max 2 item
   } finally {
     globalThis.window = prevWindow;
   }
+});
+
+test("serializeTrackingSnapshot and restoreTrackingSnapshot round-trip active session and reject expired (>= 4h) snapshots", () => {
+  const stById = Object.fromEntries(data.stations.map((s) => [s.id, s]));
+  const lebakBulus = byName("Lebak Bulus");
+  const bundaranHi = byName("Bundaran HI");
+  const route = findRoute(data, lebakBulus.id, bundaranHi.id);
+  assert.ok(route);
+
+  const departSec = 8 * 3600;
+  const stops = route.legs[0].stops;
+  const scheduledRoute = {
+    ...route,
+    departSec,
+    departTime: "08:00",
+    arriveSec: departSec + (stops.length - 1) * 180,
+    arriveTime: "08:36",
+    legs: [
+      {
+        ...route.legs[0],
+        trainId: "MRT-101",
+        departSec,
+        departTime: "08:00",
+        arriveSec: departSec + (stops.length - 1) * 180,
+        arriveTime: "08:36",
+        stopTimes: stops.map((_, i) => ({
+          sec: departSec + i * 180,
+          exact: true,
+        })),
+      },
+    ],
+  };
+
+  const baseMs = Date.UTC(2026, 11, 9, 1, 0, 0); // 08:00 WIB
+  const session = createTrackingSession(scheduledRoute, { startedAt: baseMs });
+  assert.ok(session);
+
+  // Simulasikan progres di stasiun ke-2 (index 2) dengan telat +4 mnt dan kecepatan ~42 km/j
+  const st2 = stops[2];
+  const evalSec = departSec + 2 * 180 + 4 * 60; // 08:10 WIB (+4 mnt)
+  const evalMs = baseMs + 10 * 60 * 1000;
+  let prog = evaluateTrackingProgress(
+    session,
+    { lat: stops[1].lat, lng: stops[1].lng, accuracy: 15, speed: 11.5, timestamp: evalMs - 30_000 },
+    null,
+    evalSec - 30,
+    { allStations: data.stations }
+  );
+  prog = evaluateTrackingProgress(
+    session,
+    { lat: st2.lat, lng: st2.lng, accuracy: 15, speed: 11.8, timestamp: evalMs },
+    prog,
+    evalSec,
+    { allStations: data.stations }
+  );
+  assert.equal(prog.passedStopIndex, 2);
+  assert.equal(prog.delayOffsetMinutes, 4);
+  assert.ok(Number.isFinite(prog.speedKmh) && prog.speedKmh > 35);
+
+  const snapshot = serializeTrackingSnapshot(session, prog, { savedAt: evalMs });
+  assert.ok(snapshot);
+  assert.equal(snapshot.route.legs[0].paths, undefined, "snapshot must not bloat localStorage with line paths");
+  const jsonStr = JSON.stringify(snapshot);
+
+  // Pemulihan dalam < 120 detik: semua state (rute, leg aktif, initialTrainId, delayOffsetMinutes, speedKmh) pulih
+  const restoredFresh = restoreTrackingSnapshot(jsonStr, {
+    stationById: stById,
+    lineById,
+    nowMs: evalMs + 45_000,
+    nowSec: evalSec + 45,
+    allStations: data.stations,
+  });
+  assert.ok(restoredFresh);
+  assert.equal(restoredFresh.session.lockedTripId, session.lockedTripId);
+  assert.equal(restoredFresh.session.initialTrainId, "MRT-101");
+  assert.equal(restoredFresh.activeLegIndex, 0);
+  assert.equal(restoredFresh.progress.passedStopIndex, 2);
+  assert.equal(restoredFresh.progress.delayOffsetMinutes, 4);
+  assert.equal(restoredFresh.didResetSpeedWindow, false);
+  assert.equal(restoredFresh.progress.speedKmh, prog.speedKmh);
+  assert.ok(restoredFresh.progress.speedSamples.length >= 1);
+
+  // Pemulihan setelah jeda 20 menit (< 4 jam, > 120 detik): sesi tetap pulih, speedSamples di-reset
+  const restoredWarm = restoreTrackingSnapshot(jsonStr, {
+    stationById: stById,
+    lineById,
+    nowMs: evalMs + 20 * 60 * 1000,
+    nowSec: evalSec + 20 * 60,
+    allStations: data.stations,
+  });
+  assert.ok(restoredWarm);
+  assert.equal(restoredWarm.progress.passedStopIndex, 2);
+  assert.equal(restoredWarm.progress.delayOffsetMinutes, 4);
+  assert.equal(restoredWarm.didResetSpeedWindow, true);
+  assert.deepEqual(restoredWarm.progress.speedSamples, []);
+  assert.equal(restoredWarm.progress.lastSpeedFix, null);
+
+  // Snapshot kedaluwarsa (>= 4 jam) dan JSON rusak harus ditolak (null)
+  const expired = restoreTrackingSnapshot(jsonStr, {
+    stationById: stById,
+    lineById,
+    nowMs: evalMs + TRACKING_SNAPSHOT_MAX_AGE_MS,
+    nowSec: evalSec + 4 * 3600,
+    allStations: data.stations,
+  });
+  assert.equal(expired, null);
+  assert.equal(restoreTrackingSnapshot("{not-valid-json", { stationById: stById, lineById }), null);
+});
+
+test("serializeTrackingSnapshot and restoreTrackingSnapshot preserve post-Ganti KA re-anchor and initialTrainId", () => {
+  const stById = Object.fromEntries(data.stations.map((s) => [s.id, s]));
+  const lebakBulus = byName("Lebak Bulus");
+  const bundaranHi = byName("Bundaran HI");
+  const route = findRoute(data, lebakBulus.id, bundaranHi.id);
+  const stops = route.legs[0].stops;
+  const departSec = 7 * 3600;
+  const scheduledRoute = {
+    ...route,
+    departSec,
+    departTime: "07:00",
+    arriveSec: departSec + (stops.length - 1) * 180,
+    arriveTime: "07:36",
+    legs: [
+      {
+        ...route.legs[0],
+        trainId: "5519",
+        departSec,
+        departTime: "07:00",
+        arriveSec: departSec + (stops.length - 1) * 180,
+        arriveTime: "07:36",
+        stopTimes: stops.map((_, i) => ({ sec: departSec + i * 180, exact: true })),
+      },
+    ],
+  };
+
+  const baseMs = Date.UTC(2026, 11, 9, 0, 0, 0); // 07:00 WIB
+  const initialSession = createTrackingSession(scheduledRoute, { startedAt: baseMs });
+  const atStop3Sec = departSec + 3 * 180 + 300; // telat 5 mnt di stop index 3
+  const atStop3Ms = baseMs + (3 * 180 + 300) * 1000;
+  const beforeSwitchProg = {
+    passedStopIndex: 3,
+    delayOffsetMinutes: 5,
+    hasDelayCalibration: true,
+    coords: { lat: stops[3].lat, lng: stops[3].lng },
+    accuracy: 12,
+    updatedAt: atStop3Ms,
+  };
+
+  // User melakukan Ganti KA ke KA 5521 di stop index 3
+  const candStops = stops.slice(3).map((_, idx) => ({
+    sec: atStop3Sec + 60 + idx * 180,
+    exact: true,
+  }));
+  const switched = reconcileTrackingTrainSwitch(
+    initialSession,
+    beforeSwitchProg,
+    {
+      mode: "candidate",
+      candidate: {
+        trainId: "5521",
+        departSec: atStop3Sec + 60,
+        platform: "2",
+        stopTimes: candStops,
+      },
+    },
+    { nowSec: atStop3Sec, adjustedAt: atStop3Ms, allStations: data.stations }
+  );
+
+  assert.equal(switched.session.initialTrainId, "5519");
+  assert.equal(switched.session.trainId, "5521");
+  assert.ok(switched.session.trainAdjustment);
+
+  const jsonStr = JSON.stringify(
+    serializeTrackingSnapshot(switched.session, switched.progress, { savedAt: atStop3Ms })
+  );
+  const restored = restoreTrackingSnapshot(jsonStr, {
+    stationById: stById,
+    lineById,
+    nowMs: atStop3Ms + 30_000,
+    nowSec: atStop3Sec + 30,
+    allStations: data.stations,
+  });
+
+  assert.ok(restored);
+  assert.equal(restored.session.initialTrainId, "5519");
+  assert.equal(restored.session.trainId, "5521");
+  assert.equal(restored.session.trainAdjustment?.toTrainId, "5521");
+  assert.equal(restored.session.trainAdjustment?.originalTrainId, "5519");
+  assert.equal(restored.session.trainAdjustment?.anchorStopIndex, 3);
+  assert.equal(restored.session.originalLegBaselines?.[0]?.trainId, "5519");
+  assert.equal(restored.progress.passedStopIndex, 3);
+  assert.equal(restored.progress.delayOffsetMinutes, 0);
+});
+
+test("resyncTrackingAfterResume recalculates ETA against current time and resets speedSamples after > 120s inactivity", () => {
+  const lebakBulus = byName("Lebak Bulus");
+  const bundaranHi = byName("Bundaran HI");
+  const route = findRoute(data, lebakBulus.id, bundaranHi.id);
+  const stops = route.legs[0].stops;
+  const departSec = 9 * 3600;
+  const scheduledRoute = {
+    ...route,
+    departSec,
+    departTime: "09:00",
+    arriveSec: departSec + (stops.length - 1) * 180,
+    arriveTime: "09:36",
+    legs: [
+      {
+        ...route.legs[0],
+        trainId: "MRT-202",
+        departSec,
+        departTime: "09:00",
+        arriveSec: departSec + (stops.length - 1) * 180,
+        arriveTime: "09:36",
+        stopTimes: stops.map((_, i) => ({ sec: departSec + i * 180, exact: true })),
+      },
+    ],
+  };
+
+  const baseMs = Date.UTC(2026, 11, 9, 2, 0, 0); // 09:00 WIB
+  const session = createTrackingSession(scheduledRoute, { startedAt: baseMs });
+
+  // Bangun sampel kecepatan normal (~45 km/j) sebelum layar dikunci
+  const fix1Ms = baseMs + 60_000;
+  let prog = evaluateTrackingProgress(
+    session,
+    { lat: stops[0].lat, lng: stops[0].lng, accuracy: 12, speed: 12.5, timestamp: fix1Ms },
+    null,
+    departSec + 60,
+    { allStations: data.stations }
+  );
+  assert.ok(prog.speedSamples.length === 1);
+  assert.ok(prog.speedKmh >= 40);
+
+  // 1) Jeda singkat 60 detik (<= 120s): speedSamples tetap dipertahankan, ETA disesuaikan terhadap jam sekarang
+  const shortResumeMs = fix1Ms + 60_000;
+  const shortResync = resyncTrackingAfterResume(session, prog, {
+    nowMs: shortResumeMs,
+    nowSec: departSec + 120,
+    lastActiveAt: fix1Ms,
+    allStations: data.stations,
+  });
+  assert.equal(shortResync.didResetSpeedWindow, false);
+  assert.equal(shortResync.progress.speedSamples.length, 1);
+  assert.equal(shortResync.progress.speedKmh, prog.speedKmh);
+  assert.equal(shortResync.progress.nextStopRemainingMinutes, 1);
+
+  // 2) Layar terkunci 3 menit (180 detik > 120 detik): speedSamples & lastSpeedFix wajib di-reset
+  const longResumeMs = fix1Ms + 180_000;
+  const longResync = resyncTrackingAfterResume(session, prog, {
+    nowMs: longResumeMs,
+    nowSec: departSec + 240,
+    lastActiveAt: fix1Ms,
+    allStations: data.stations,
+  });
+  assert.equal(longResync.didResetSpeedWindow, true);
+  assert.deepEqual(longResync.progress.speedSamples, []);
+  assert.equal(longResync.progress.lastSpeedFix, null);
+  assert.equal(longResync.progress.speedKmh, null);
+  assert.ok(longResync.progress.etaSec >= departSec + 240);
+
+  // Fix GPS pertama pasca bangun tanpa coords.speed (hanya posisi baru 2 km jauhnya) tidak boleh memicu lonjakan kecepatan palsu
+  const wakeFix = evaluateTrackingProgress(
+    session,
+    { lat: stops[2].lat, lng: stops[2].lng, accuracy: 15, speed: null, timestamp: longResumeMs + 2000 },
+    longResync.progress,
+    departSec + 242,
+    { allStations: data.stations }
+  );
+  assert.equal(wakeFix.speedKmh, null, "first wake-up fix without coords.speed must not compute fake Haversine speed spike");
+  assert.deepEqual(wakeFix.speedSamples, []);
 });
