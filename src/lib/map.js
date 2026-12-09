@@ -18,6 +18,46 @@ const OFFLINE_EMPTY_TILE =
 const OSM_ATTRIBUTION =
   '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors';
 
+const OPENFREEMAP_ATTRIBUTION =
+  '&copy; <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors';
+
+const MAPLIBRE_CSS_URL = "https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css";
+const MAPLIBRE_JS_URL = "https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js";
+const MAPLIBRE_LEAFLET_JS_URL =
+  "https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.20/leaflet-maplibre-gl.js";
+
+let maplibreLoaderPromise = null;
+function loadMapLibreLeaflet() {
+  if (typeof window === "undefined") return Promise.reject(new Error("no window"));
+  if (window.L && typeof window.L.maplibreGL === "function") return Promise.resolve();
+  if (maplibreLoaderPromise) return maplibreLoaderPromise;
+
+  const loadScript = (src) =>
+    new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = src;
+      s.async = true;
+      s.onload = resolve;
+      s.onerror = () => reject(new Error(`Gagal memuat ${src}`));
+      document.head.appendChild(s);
+    });
+
+  if (!document.querySelector(`link[href="${MAPLIBRE_CSS_URL}"]`)) {
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = MAPLIBRE_CSS_URL;
+    document.head.appendChild(link);
+  }
+
+  maplibreLoaderPromise = loadScript(MAPLIBRE_JS_URL)
+    .then(() => loadScript(MAPLIBRE_LEAFLET_JS_URL))
+    .catch((err) => {
+      maplibreLoaderPromise = null;
+      throw err;
+    });
+  return maplibreLoaderPromise;
+}
+
 const BASEMAPS = {
   light: {
     url: OSM_TILE_URL,
@@ -36,6 +76,16 @@ const BASEMAPS = {
     maxNativeZoom: 19,
     className: "basemap-tiles basemap-tiles--osm",
     attribution: OSM_ATTRIBUTION,
+  },
+  positron: {
+    vector: true,
+    style: "https://tiles.openfreemap.org/styles/positron",
+    attribution: OPENFREEMAP_ATTRIBUTION,
+  },
+  liberty: {
+    vector: true,
+    style: "https://tiles.openfreemap.org/styles/liberty",
+    attribution: OPENFREEMAP_ATTRIBUTION,
   },
 };
 
@@ -89,6 +139,7 @@ export function createTransitMap(container, data, callbacks = {}) {
   const routeGroup = L.layerGroup().addTo(map);
 
   let tileLayer = null;
+  let basemapReqId = 0;
   let locateMarker = null;
   let locateAccuracy = null;
   let focusHaloMarker = null;
@@ -103,8 +154,31 @@ export function createTransitMap(container, data, callbacks = {}) {
   const { stationMeta } = getMapTopologyMeta(data);
 
   function setBasemap(kind) {
-    if (tileLayer) map.removeLayer(tileLayer);
+    const reqId = ++basemapReqId;
+    if (tileLayer) {
+      map.removeLayer(tileLayer);
+      tileLayer = null;
+    }
     const cfg = BASEMAPS[kind] || BASEMAPS.light;
+
+    if (cfg.vector) {
+      loadMapLibreLeaflet()
+        .then(() => {
+          if (reqId !== basemapReqId) return;
+          if (tileLayer) map.removeLayer(tileLayer);
+          tileLayer = L.maplibreGL({
+            style: cfg.style,
+            attribution: cfg.attribution,
+            pane: "tilePane",
+          }).addTo(map);
+        })
+        .catch(() => {
+          if (reqId !== basemapReqId) return;
+          setBasemap("light");
+        });
+      return;
+    }
+
     tileLayer = L.tileLayer(cfg.url, {
       ...(cfg.subdomains ? { subdomains: cfg.subdomains } : {}),
       maxZoom: 19,

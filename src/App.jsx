@@ -11,6 +11,7 @@ import {
   ExternalLink,
   Info,
   Layers,
+  Lightbulb,
   Map as MapIcon,
   MapPinned,
   Maximize2,
@@ -247,7 +248,15 @@ export default function App() {
   });
   const [basemap, setBasemap] = useState(() => {
     const saved = readStorage("ptj-basemap");
-    if (saved === "light" || saved === "dark" || saved === "osm") return saved;
+    if (
+      saved === "light" ||
+      saved === "dark" ||
+      saved === "osm" ||
+      saved === "positron" ||
+      saved === "liberty"
+    ) {
+      return saved;
+    }
     return theme === "dark" ? "dark" : "light";
   });
 
@@ -684,7 +693,7 @@ export default function App() {
     root.classList.toggle("dark", theme === "dark");
     root.setAttribute("data-theme", theme);
     writeStorage("ptj-theme", theme);
-    if (basemap !== "osm") {
+    if (basemap === "light" || basemap === "dark") {
       setBasemap(theme === "dark" ? "dark" : "light");
     }
     requestAnimationFrame(() => mapApiRef.current?.refreshColors());
@@ -3243,7 +3252,7 @@ export default function App() {
                 : "border-border/80 bg-card/95 text-foreground hover:bg-muted dark:hover:bg-muted"
             }`}
           >
-            <Sun className="size-4" aria-hidden="true" />
+            <Lightbulb className="size-4" aria-hidden="true" />
             {keepScreenOn && (
               <span
                 aria-hidden="true"
@@ -3327,6 +3336,8 @@ export default function App() {
                       <SelectContent position="popper" className="z-50">
                         <SelectItem value="light">Terang</SelectItem>
                         <SelectItem value="dark">Gelap</SelectItem>
+                        <SelectItem value="positron">Kalem (Minimal)</SelectItem>
+                        <SelectItem value="liberty">Modern (Liberty)</SelectItem>
                         <SelectItem value="osm">OpenStreetMap</SelectItem>
                       </SelectContent>
                     </Select>
