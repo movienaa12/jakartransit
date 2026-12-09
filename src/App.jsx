@@ -17,10 +17,12 @@ import {
   Minus,
   Moon,
   Plus,
+  Radar,
   RotateCcw,
   Search,
   Sun,
   Waypoints,
+  WifiOff,
   X,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -56,10 +58,12 @@ import {
   StationRingCluster,
 } from "@/components/DetailPanels.jsx";
 import RoutePlanner, { HubTransitSwipeCard } from "@/components/RoutePlanner.jsx";
+import NearbyRadarCard from "@/components/NearbyRadarCard.jsx";
 import { createTransitMap } from "@/lib/map.js";
 import {
   applyScheduleDepartureClick,
   BSD_LINE_META,
+  buildNearbyDepartureRoute,
   buildQuickOnboardRoute,
   buildSearchIndex,
   clockOf,
@@ -76,6 +80,7 @@ import {
   getLineFareInfo,
   getLineRouteLabel,
   getLineVisual,
+  getNearestStationRadar,
   getQuickOnboardOptions,
   getRouteDayDepartures,
   getStationCodes,
@@ -283,6 +288,22 @@ export default function App() {
     error: "",
     options: [],
   });
+  const [nearbyRadar, setNearbyRadar] = useState({
+    open: false,
+    locating: false,
+    userCoords: null,
+    primary: null,
+    secondary: null,
+    stations: [],
+    active: null,
+    departures: [],
+    isOperationalEnded: false,
+    dateLabel: "",
+    error: "",
+  });
+  const [isOffline, setIsOffline] = useState(() =>
+    typeof navigator !== "undefined" ? navigator.onLine === false : false
+  );
   const watchIdRef = useRef(null);
   const trackingSessionRef = useRef(null);
   const trackingProgressRef = useRef(null);
@@ -394,8 +415,22 @@ export default function App() {
     if (!activeTrackingSession) {
       setKeepScreenOn(false);
       releaseWakeLock();
+    } else {
+      setNearbyRadar((prev) => (prev.open ? { ...prev, open: false } : prev));
     }
   }, [activeTrackingSession, releaseWakeLock]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    const onOnline = () => setIsOffline(false);
+    const onOffline = () => setIsOffline(true);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -1640,6 +1675,138 @@ export default function App() {
     );
   };
 
+  const fetchNearbyRadar = useCallback(
+    ({ preferredStationId = null } = {}) => {
+      if (!data) return;
+      if (!navigator.geolocation) {
+        setNearbyRadar((prev) => ({
+          ...prev,
+          open: true,
+          locating: false,
+          error: "Perangkat ini belum mendukung GPS untuk mendeteksi stasiun terdekat.",
+        }));
+        return;
+      }
+      setNearbyRadar((prev) => ({
+        ...prev,
+        open: true,
+        locating: true,
+        error: "",
+      }));
+
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const { latitude: lat, longitude: lng, accuracy } = pos.coords;
+          mapApiRef.current?.showUserLocation(lat, lng, accuracy);
+          const result = getNearestStationRadar(data, lat, lng, {
+            lineById,
+            now: nowWIB(),
+            limit: 4,
+            stationId: preferredStationId,
+          });
+          if (!result.ok) {
+            setNearbyRadar((prev) => ({
+              ...prev,
+              open: true,
+              locating: false,
+              userCoords: { lat, lng },
+              error: result.reason || "Stasiun operasional terdekat tidak ditemukan.",
+            }));
+            return;
+          }
+          setNearbyRadar({
+            open: true,
+            locating: false,
+            userCoords: { lat, lng },
+            primary: result.primary,
+            secondary: result.secondary,
+            stations: result.stations,
+            active: result.active,
+            departures: result.departures,
+            isOperationalEnded: result.isOperationalEnded,
+            dateLabel: result.dateLabel,
+            error: "",
+          });
+          if (result.active?.station?.id) {
+            mapApiRef.current?.focusStation(result.active.station.id, { openPopup: false });
+          }
+        },
+        (err) => {
+          const msg =
+            err.code === 1
+              ? "Izin lokasi ditolak. Aktifkan izin GPS browser untuk melihat stasiun terdekat."
+              : err.code === 2
+                ? "Lokasi belum terkunci. Pastikan GPS aktif lalu coba lagi."
+                : "Waktu pencarian lokasi habis. Coba lagi saat sinyal GPS stabil.";
+          setNearbyRadar((prev) => ({
+            ...prev,
+            open: true,
+            locating: false,
+            error: msg,
+          }));
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
+      );
+    },
+    [data, lineById]
+  );
+
+  const handleToggleNearbyRadar = useCallback(() => {
+    if (nearbyRadar.open && !nearbyRadar.locating) {
+      setNearbyRadar((prev) => ({ ...prev, open: false }));
+      return;
+    }
+    fetchNearbyRadar();
+  }, [nearbyRadar.open, nearbyRadar.locating, fetchNearbyRadar]);
+
+  const handleSelectNearbyRadarStation = useCallback(
+    (stationId) => {
+      if (!data || !nearbyRadar.userCoords) return;
+      const { lat, lng } = nearbyRadar.userCoords;
+      const result = getNearestStationRadar(data, lat, lng, {
+        lineById,
+        now: nowWIB(),
+        limit: 4,
+        stationId,
+      });
+      if (!result.ok) return;
+      setNearbyRadar((prev) => ({
+        ...prev,
+        primary: result.primary,
+        secondary: result.secondary,
+        stations: result.stations,
+        active: result.active,
+        departures: result.departures,
+        isOperationalEnded: result.isOperationalEnded,
+        dateLabel: result.dateLabel,
+        error: "",
+      }));
+      if (result.active?.station?.id) {
+        mapApiRef.current?.focusStation(result.active.station.id, { openPopup: false });
+      }
+    },
+    [data, lineById, nearbyRadar.userCoords]
+  );
+
+  const handleStartNearbyDepartureTracking = useCallback(
+    (station, dep) => {
+      const targetRoute = buildNearbyDepartureRoute(station, dep, { stationById, lineById });
+      if (!targetRoute) {
+        showToast("Jadwal ini belum mendukung live tracking langsung");
+        return;
+      }
+      const started = beginTrackingForRoute(
+        targetRoute,
+        `Live tracking aktif · ${dep.dest || dep.lineName} (${dep.time})`,
+        { isQuickOnboard: true }
+      );
+      if (started) {
+        setNearbyRadar((prev) => ({ ...prev, open: false }));
+      }
+    },
+    [stationById, lineById, beginTrackingForRoute, showToast]
+  );
+
   const handleFitAll = () => {
     setMode("all");
     mapApiRef.current?.setMode("all");
@@ -1826,9 +1993,21 @@ export default function App() {
                     Jadwal
                   </Badge>
                 </div>
-                <p className="truncate text-xs font-medium text-muted-foreground">
-                  MRT · Commuter · LRT · Kalayang
-                </p>
+                {isOffline ? (
+                  <p
+                    role="status"
+                    aria-live="polite"
+                    aria-atomic="true"
+                    className="mt-0.5 flex items-center gap-1.5 truncate text-xs font-semibold text-muted-foreground"
+                  >
+                    <WifiOff className="size-3.5 shrink-0 text-foreground" aria-hidden="true" />
+                    <span>Offline · Jadwal tetap tersedia</span>
+                  </p>
+                ) : (
+                  <p className="truncate text-xs font-medium text-muted-foreground">
+                    MRT · Commuter · LRT · Kalayang
+                  </p>
+                )}
               </div>
             </div>
 
@@ -2189,39 +2368,80 @@ export default function App() {
 
                 {/* ── TAB STASIUN & HALTE ── */}
                 <TabsContent value="stasiun" className="mt-0 space-y-4">
-                  <div className="relative flex items-center">
-                    <Search
-                      aria-hidden="true"
-                      className="pointer-events-none absolute left-3.5 size-4 text-muted-foreground"
-                    />
-                    <Input
-                      ref={stationSearchRef}
-                      type="text"
-                      value={stationQuery}
-                      onChange={(e) => setStationQuery(e.target.value)}
-                      placeholder="Cari stasiun atau kode (mis. C26)…"
-                      aria-label="Cari stasiun atau kode stasiun"
-                      className="h-11 rounded-2xl border-border/80 bg-card pr-12 pl-10 text-base font-medium shadow-2xs focus-visible:border-primary/50 md:h-10 md:text-sm"
-                    />
-                    <div className="absolute right-1 flex items-center">
-                      {stationQuery ? (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label="Hapus pencarian stasiun"
-                          onClick={() => setStationQuery("")}
-                          className="size-10 cursor-pointer rounded-full md:size-8"
-                        >
-                          <X className="size-4 md:size-3.5" aria-hidden="true" />
-                        </Button>
-                      ) : (
-                        <kbd className="pointer-events-none mr-1.5 hidden rounded-md border border-border bg-muted px-1.5 py-0.5 text-xs font-semibold text-muted-foreground md:inline-block">
-                          /
-                        </kbd>
-                      )}
+                  <div className="flex items-center gap-2">
+                    <div className="relative flex min-w-0 flex-1 items-center">
+                      <Search
+                        aria-hidden="true"
+                        className="pointer-events-none absolute left-3.5 size-4 text-muted-foreground"
+                      />
+                      <Input
+                        ref={stationSearchRef}
+                        type="text"
+                        value={stationQuery}
+                        onChange={(e) => setStationQuery(e.target.value)}
+                        placeholder="Cari stasiun atau kode (mis. C26)…"
+                        aria-label="Cari stasiun atau kode stasiun"
+                        className="h-11 rounded-2xl border-border/80 bg-card pr-12 pl-10 text-base font-medium shadow-2xs focus-visible:border-primary/50 md:h-10 md:text-sm"
+                      />
+                      <div className="absolute right-1 flex items-center">
+                        {stationQuery ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label="Hapus pencarian stasiun"
+                            onClick={() => setStationQuery("")}
+                            className="size-10 cursor-pointer rounded-full md:size-8"
+                          >
+                            <X className="size-4 md:size-3.5" aria-hidden="true" />
+                          </Button>
+                        ) : (
+                          <kbd className="pointer-events-none mr-1.5 hidden rounded-md border border-border bg-muted px-1.5 py-0.5 text-xs font-semibold text-muted-foreground md:inline-block">
+                            /
+                          </kbd>
+                        )}
+                      </div>
                     </div>
+
+                    {!activeTrackingSession && (
+                      <Button
+                        type="button"
+                        variant={nearbyRadar.open ? "default" : "outline"}
+                        aria-pressed={nearbyRadar.open}
+                        aria-label="Radar stasiun terdekat"
+                        onClick={handleToggleNearbyRadar}
+                        className="h-11 shrink-0 cursor-pointer gap-1.5 rounded-2xl px-3.5 text-xs font-bold shadow-2xs md:h-10"
+                      >
+                        <Radar
+                          className={`size-4 shrink-0 ${nearbyRadar.locating ? "animate-pulse" : ""}`}
+                          aria-hidden="true"
+                        />
+                        <span>Terdekat</span>
+                      </Button>
+                    )}
                   </div>
+
+                  {!activeTrackingSession && nearbyRadar.open && (
+                    <NearbyRadarCard
+                      radar={nearbyRadar}
+                      onClose={() => setNearbyRadar((prev) => ({ ...prev, open: false }))}
+                      onRefresh={() =>
+                        fetchNearbyRadar({
+                          preferredStationId: nearbyRadar.active?.station?.id || null,
+                        })
+                      }
+                      onSelectStationOption={handleSelectNearbyRadarStation}
+                      onStartDepartureTracking={handleStartNearbyDepartureTracking}
+                      onSetOrigin={(id) => {
+                        setNearbyRadar((prev) => ({ ...prev, open: false }));
+                        handleSetOrigin(id);
+                      }}
+                      onOpenStationDetail={(id) => {
+                        setNearbyRadar((prev) => ({ ...prev, open: false }));
+                        handleSelectStation(id);
+                      }}
+                    />
+                  )}
 
                   <ModeFilterPills mode={mode} onChange={handleModeChange} />
 
@@ -2438,6 +2658,24 @@ export default function App() {
               <Search className="mr-1 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
             </button>
 
+            {!activeTrackingSession && (
+              <Button
+                type="button"
+                variant={nearbyRadar.open ? "default" : "secondary"}
+                tabIndex={sheetOpen ? -1 : 0}
+                aria-pressed={nearbyRadar.open}
+                aria-label="Radar stasiun terdekat"
+                onClick={handleToggleNearbyRadar}
+                className="h-11 shrink-0 cursor-pointer gap-1.5 rounded-xl px-3 text-xs font-bold"
+              >
+                <Radar
+                  className={`size-4 shrink-0 ${nearbyRadar.locating ? "animate-pulse" : ""}`}
+                  aria-hidden="true"
+                />
+                <span>Terdekat</span>
+              </Button>
+            )}
+
             <Button
               type="button"
               variant="secondary"
@@ -2454,6 +2692,43 @@ export default function App() {
               )}
             </Button>
           </div>
+
+          {!activeTrackingSession && nearbyRadar.open && !sheetOpen && (
+            <div className="pointer-events-auto">
+              <NearbyRadarCard
+                radar={nearbyRadar}
+                floating
+                onClose={() => setNearbyRadar((prev) => ({ ...prev, open: false }))}
+                onRefresh={() =>
+                  fetchNearbyRadar({
+                    preferredStationId: nearbyRadar.active?.station?.id || null,
+                  })
+                }
+                onSelectStationOption={handleSelectNearbyRadarStation}
+                onStartDepartureTracking={handleStartNearbyDepartureTracking}
+                onSetOrigin={(id) => {
+                  setNearbyRadar((prev) => ({ ...prev, open: false }));
+                  handleSetOrigin(id);
+                }}
+                onOpenStationDetail={(id) => {
+                  setNearbyRadar((prev) => ({ ...prev, open: false }));
+                  handleSelectStation(id);
+                }}
+              />
+            </div>
+          )}
+
+          {isOffline && (
+            <div
+              role="status"
+              aria-live="polite"
+              aria-atomic="true"
+              className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-card/95 px-3 py-1 text-xs font-semibold text-muted-foreground shadow-sm backdrop-blur-md"
+            >
+              <WifiOff className="size-3.5 shrink-0 text-foreground" aria-hidden="true" />
+              <span>Offline · Jadwal tetap tersedia</span>
+            </div>
+          )}
 
           {!activeTrackingSession && (
             <div className={sheetOpen ? "pointer-events-none" : "pointer-events-auto"}>

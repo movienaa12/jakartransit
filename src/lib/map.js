@@ -13,6 +13,8 @@ import {
 } from "./transit.js";
 
 const OSM_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+const OFFLINE_EMPTY_TILE =
+  "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 const OSM_ATTRIBUTION =
   '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors';
 
@@ -109,6 +111,7 @@ export function createTransitMap(container, data, callbacks = {}) {
       maxNativeZoom: cfg.maxNativeZoom ?? 19,
       attribution: cfg.attribution,
       className: cfg.className || "basemap-tiles",
+      errorTileUrl: OFFLINE_EMPTY_TILE,
     }).addTo(map);
     tileLayer.bringToBack();
   }

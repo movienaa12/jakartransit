@@ -1,0 +1,1 @@
+{"name":"Transit Jakarta","short_name":"JakarTransit","description":"Peta & jadwal MRT, Commuter Line, LRT, dan Kalayang Jakarta (offline-ready).","start_url":"/jakartransit/","display":"standalone","background_color":"#0f172a","theme_color":"#0f172a","lang":"id","scope":"/jakartransit/","icons":[{"src":"icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}]}

@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   applyScheduleDepartureClick,
   blendNextStopEtaWithSpeed,
+  buildNearbyDepartureRoute,
   buildQuickOnboardRoute,
   buildSearchIndex,
   confirmTransitHandoff,
@@ -15,6 +16,7 @@ import {
   extractRoutePolylines,
   FARE_INFO,
   filterTransitData,
+  findNearbyRadarStations,
   findNearestStation,
   findQuickOnboardStation,
   findRoute,
@@ -29,6 +31,8 @@ import {
   getLineFareInfo,
   getLineVisual,
   getMapTopologyMeta,
+  getNearbyStationDepartures,
+  getNearestStationRadar,
   getOfficialCrossModePartners,
   getQuickOnboardOptions,
   getRouteDayDepartures,
@@ -4022,4 +4026,112 @@ test("resyncTrackingAfterResume recalculates ETA against current time and resets
   );
   assert.equal(wakeFix.speedKmh, null, "first wake-up fix without coords.speed must not compute fake Haversine speed spike");
   assert.deepEqual(wakeFix.speedSamples, []);
+});
+
+test("findNearbyRadarStations detects nearest operational station, distance, and < 600m secondary cluster", () => {
+  const sudirman = byName("Sudirman");
+  assert.ok(sudirman);
+
+  // Tepat di sekitar Sudirman / Dukuh Atas / BNI City -> stasiun kedua < 600 m ikut muncul
+  const cluster = findNearbyRadarStations(data.stations, sudirman.lat, sudirman.lng);
+  assert.ok(cluster);
+  assert.equal(cluster.primary.station.id, sudirman.id);
+  assert.equal(cluster.primary.meters, 0);
+  assert.ok(cluster.secondary, "expected nearby secondary station within 600m at Sudirman/Dukuh Atas");
+  assert.ok(cluster.secondary.meters < 600);
+  assert.notEqual(cluster.secondary.station.id, sudirman.id);
+
+  // Stasiun terpisah jauh (> 600 m dari stasiun lain, mis. Bekasi) -> secondary null
+  const bekasi = data.stations.find((s) => s.name === "Bekasi");
+  assert.ok(bekasi);
+  const isolated = findNearbyRadarStations(data.stations, bekasi.lat, bekasi.lng);
+  assert.ok(isolated);
+  assert.equal(isolated.primary.station.id, bekasi.id);
+  assert.equal(isolated.secondary, null);
+
+  // Stasiun belum beroperasi (operational: false) dilewati
+  const inactiveFirst = [
+    { id: "off-1", name: "Belum Aktif", lat: -6.2, lng: 106.8, operational: false },
+    { id: "on-1", name: "Aktif", lat: -6.2005, lng: 106.8, operational: true },
+  ];
+  const filtered = findNearbyRadarStations(inactiveFirst, -6.2, 106.8);
+  assert.equal(filtered.primary.station.id, "on-1");
+
+  // Koordinat tidak valid -> null
+  assert.equal(findNearbyRadarStations(data.stations, NaN, 106.8), null);
+});
+
+test("getNearestStationRadar returns next 3-4 departures during peak hour and handles ended operational hours", () => {
+  const loadWin = (rel, marker) => {
+    const txt = fs.readFileSync(new URL(rel, import.meta.url), "utf8");
+    const i = txt.lastIndexOf(marker);
+    const b = txt.indexOf("{", i);
+    return JSON.parse(txt.slice(b, txt.lastIndexOf("}") + 1));
+  };
+
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    TRANSIT_DATA: data,
+    TRANSIT_GAPEKA: loadWin("../../js/gapeka.js", "window.TRANSIT_GAPEKA"),
+    TRANSIT_RELASI: loadWin("../../js/relasi.js", "window.TRANSIT_RELASI"),
+    TRANSIT_TIMETABLES: loadWin("../../js/timetables.js", "window.TRANSIT_TIMETABLES"),
+    TRANSIT_PLATFORMS: loadWin("../../js/platforms.js", "window.TRANSIT_PLATFORMS"),
+  };
+
+  try {
+    const sudirman = byName("Sudirman");
+    const stById = Object.fromEntries(data.stations.map((s) => [s.id, s]));
+
+    // Jam padat pagi hari kerja (07:30 WIB) -> 4 keberangkatan berikutnya urut kronologis dengan nomor KA & sisa menit
+    const peak = getNearestStationRadar(data, sudirman.lat, sudirman.lng, {
+      lineById,
+      now: { sec: 7 * 3600 + 30 * 60, dow: 2, d: 1, m: 12, y: 2026 },
+      limit: 4,
+    });
+    assert.equal(peak.ok, true);
+    assert.equal(peak.active.station.id, sudirman.id);
+    assert.ok(peak.secondary, "expected secondary station near Sudirman");
+    assert.equal(peak.departures.length, 4);
+    assert.equal(peak.isOperationalEnded, false);
+    for (let i = 0; i < peak.departures.length; i++) {
+      const dep = peak.departures[i];
+      assert.ok(dep.lineId && dep.dest && dep.time);
+      assert.ok(dep.trainId, "expected KA number for KRL Sudirman departure");
+      assert.ok(dep.minutesLeft >= 0);
+      if (i > 0) {
+        assert.ok(dep.depOpSec >= peak.departures[i - 1].depOpSec);
+      }
+    }
+
+    // Bisa langsung membentuk rute live tracking dari baris keberangkatan radar
+    const trackingRoute = buildNearbyDepartureRoute(peak.active.station, peak.departures[0], {
+      stationById: stById,
+      lineById,
+    });
+    assert.ok(trackingRoute && trackingRoute.legs.length === 1);
+    assert.equal(trackingRoute.from.id, sudirman.id);
+
+    // Berpindah ke stasiun terdekat kedua di klaster yang sama
+    const switched = getNearestStationRadar(data, sudirman.lat, sudirman.lng, {
+      lineById,
+      now: { sec: 7 * 3600 + 30 * 60, dow: 2, d: 1, m: 12, y: 2026 },
+      limit: 4,
+      stationId: peak.secondary.station.id,
+    });
+    assert.equal(switched.active.station.id, peak.secondary.station.id);
+    assert.ok(switched.departures.length >= 3);
+
+    // Jam operasional habis (01:30 WIB dini hari setelah kereta terakhir) -> departures kosong, isOperationalEnded true
+    const velodrome = data.stations.find((s) => s.mode === "lrt-jakarta" && s.name === "Velodrome");
+    assert.ok(velodrome);
+    const ended = getNearbyStationDepartures(velodrome, {
+      lineById,
+      now: { sec: 23 * 3600 + 45 * 60, dow: 2, d: 1, m: 12, y: 2026 },
+      limit: 4,
+    });
+    assert.equal(ended.departures.length, 0);
+    assert.equal(ended.isOperationalEnded, true);
+  } finally {
+    globalThis.window = prevWindow;
+  }
 });

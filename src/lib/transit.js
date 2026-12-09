@@ -7142,3 +7142,195 @@ export function buildQuickOnboardRoute(option, destStationId = null) {
     ],
   };
 }
+
+/* ───────────────── Radar Stasiun Terdekat (Papan Keberangkatan Instan) ───────────────── */
+
+export const NEARBY_RADAR_SECONDARY_MAX_METERS = 600;
+export const NEARBY_RADAR_DEFAULT_LIMIT = 4;
+
+export function findNearbyRadarStations(
+  stations,
+  lat,
+  lng,
+  {
+    operationalOnly = true,
+    secondaryMaxMeters = NEARBY_RADAR_SECONDARY_MAX_METERS,
+    maxStations = 2,
+  } = {}
+) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  const ranked = [];
+  for (const s of stations || []) {
+    if (operationalOnly && !isStationOperational(s)) continue;
+    if (!Number.isFinite(s?.lat) || !Number.isFinite(s?.lng)) continue;
+    ranked.push({
+      station: s,
+      meters: Math.round(haversineMeters({ lat, lng }, s)),
+    });
+  }
+  if (!ranked.length) return null;
+  ranked.sort((a, b) => a.meters - b.meters || a.station.name.localeCompare(b.station.name, "id"));
+
+  const primary = ranked[0];
+  const picked = [primary];
+  if (maxStations > 1 && ranked.length > 1) {
+    for (let i = 1; i < ranked.length && picked.length < maxStations; i++) {
+      const cand = ranked[i];
+      const gapFromUser = cand.meters - primary.meters;
+      const distBetween = haversineMeters(primary.station, cand.station);
+      if (
+        cand.meters < secondaryMaxMeters ||
+        (gapFromUser < secondaryMaxMeters && distBetween < secondaryMaxMeters)
+      ) {
+        picked.push(cand);
+      }
+    }
+  }
+
+  return {
+    primary,
+    secondary: picked[1] || null,
+    stations: picked,
+  };
+}
+
+export function getNearbyStationDepartures(
+  station,
+  { lineById = {}, now = nowWIB(), limit = NEARBY_RADAR_DEFAULT_LIMIT } = {}
+) {
+  if (!station || !isStationOperational(station)) {
+    return { departures: [], hasData: false, isOperationalEnded: false, dateLabel: "" };
+  }
+  const resolvedNow =
+    now && Number.isFinite(now.sec)
+      ? now
+      : { ...nowWIB(), ...(now || {}) };
+  const board = getStationBoard(station, lineById, resolvedNow);
+  const groups = board?.allItems?.length ? board.allItems : board?.items || [];
+  const nowOpSec = resolvedNow.sec < 4 * 3600 ? resolvedNow.sec + 86400 : resolvedNow.sec;
+
+  const upcoming = [];
+  const seen = new Set();
+  for (const g of groups) {
+    const rows = g.allRows?.length ? g.allRows : g.rows || [];
+    for (const r of rows) {
+      if (!r || !Number.isFinite(r.depSec)) continue;
+      const depOpSec = r.depSec < 4 * 3600 ? r.depSec + 86400 : r.depSec;
+      if (depOpSec < nowOpSec - 30) continue;
+      const minutesLeft = Math.max(0, Math.round((depOpSec - nowOpSec) / 60));
+      const dest = r.dest || g.dest || "";
+      const trainId = r.tid ? String(r.tid) : "";
+      const via = r.via || g.viaKey || "";
+      const key = `${g.lineId}|${depOpSec}|${trainId}|${dest}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+
+      upcoming.push({
+        id: key,
+        lineId: g.lineId,
+        lineName: g.lineName || getLineDisplayName(lineById[g.lineId]) || g.lineId,
+        mode: g.mode || station.mode,
+        trainId,
+        dest,
+        via,
+        platform: g.platform || "",
+        time: r.time || clockOf(depOpSec),
+        depSec: r.depSec,
+        depOpSec,
+        minutesLeft,
+        isNow: minutesLeft === 0,
+        row: r,
+        group: g,
+      });
+    }
+  }
+
+  upcoming.sort(
+    (a, b) =>
+      a.depOpSec - b.depOpSec ||
+      a.lineId.localeCompare(b.lineId) ||
+      a.dest.localeCompare(b.dest, "id")
+  );
+
+  const maxCount = Math.max(1, limit);
+  const departures = upcoming.slice(0, maxCount);
+  const hasData = Boolean(board?.hasData || groups.length > 0);
+
+  return {
+    departures,
+    totalUpcoming: upcoming.length,
+    hasData,
+    isOperationalEnded: hasData && departures.length === 0,
+    dateLabel: board?.dateLabel || "",
+  };
+}
+
+export function getNearestStationRadar(
+  data,
+  lat,
+  lng,
+  {
+    lineById = null,
+    now = nowWIB(),
+    limit = NEARBY_RADAR_DEFAULT_LIMIT,
+    secondaryMaxMeters = NEARBY_RADAR_SECONDARY_MAX_METERS,
+    stationId = null,
+  } = {}
+) {
+  const nearby = findNearbyRadarStations(data?.stations, lat, lng, { secondaryMaxMeters });
+  if (!nearby) {
+    return {
+      ok: false,
+      reason: "Stasiun operasional terdekat tidak ditemukan.",
+      primary: null,
+      secondary: null,
+      stations: [],
+      active: null,
+      departures: [],
+      hasData: false,
+      isOperationalEnded: false,
+      dateLabel: "",
+    };
+  }
+  const resolvedLineById =
+    lineById || Object.fromEntries((data?.lines || []).map((l) => [l.id, l]));
+  const active =
+    (stationId && nearby.stations.find((item) => item.station.id === stationId)) || nearby.primary;
+  const boardInfo = getNearbyStationDepartures(active.station, {
+    lineById: resolvedLineById,
+    now,
+    limit,
+  });
+
+  return {
+    ok: true,
+    reason: "",
+    primary: nearby.primary,
+    secondary: nearby.secondary,
+    stations: nearby.stations,
+    active,
+    ...boardInfo,
+  };
+}
+
+export function buildNearbyDepartureRoute(
+  station,
+  departure,
+  { stationById = {}, lineById = {} } = {}
+) {
+  if (!station || !departure?.row || !departure?.group) return null;
+  const trip = getDepartureTripStops(station, departure.row, departure.group, {
+    stationById,
+    lineById,
+  });
+  const stops = trip?.stops?.length >= 2 ? trip.stops : [];
+  const line = trip?.line || lineById[departure.lineId] || null;
+  if (!stops.length || !line) return null;
+  return buildQuickOnboardRoute({
+    line,
+    trainId: departure.trainId || "",
+    dest: departure.dest || stops[stops.length - 1].station?.name || "",
+    viaLabel: departure.via || "Langsung",
+    stops,
+  });
+}
