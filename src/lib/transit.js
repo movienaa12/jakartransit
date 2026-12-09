@@ -4078,6 +4078,7 @@ export const GPS_CORRIDOR_MAX_METERS = 3000;
 export const GPS_TRANSIT_RADIUS_METERS = 350;
 export const GPS_TRANSIT_APPROACH_METERS = 1500;
 export const GPS_HUB_TRANSIT_RADIUS_METERS = 300;
+export const GPS_HUB_DEPART_HYSTERESIS_METERS = 200;
 export const GPS_SNAP_TOLERANCE_METERS = 250;
 export const GPS_STATION_PASS_RADIUS_METERS = 200;
 export const QUICK_ONBOARD_GRACE_WINDOW_SEC = 120;
@@ -4392,6 +4393,234 @@ function formatTransitNextLegLabel(leg) {
   return lineName;
 }
 
+export function resolveRouteBoardingAnchor(
+  route,
+  gpsFix,
+  {
+    maxRadiusMeters = QUICK_ONBOARD_MAX_STATION_METERS,
+    now = null,
+    stationById = {},
+    lineById = {},
+  } = {}
+) {
+  if (
+    !route ||
+    route.sameStation ||
+    !Array.isArray(route.legs) ||
+    route.legs.length === 0 ||
+    !gpsFix ||
+    !Number.isFinite(gpsFix.lat) ||
+    !Number.isFinite(gpsFix.lng)
+  ) {
+    return {
+      anchored: false,
+      anchoredMidRoute: false,
+      boardingStop: null,
+      distanceMeters: null,
+      route,
+    };
+  }
+
+  const rideLegIndices = [];
+  route.legs.forEach((leg, idx) => {
+    if (leg.type === "ride" && Array.isArray(leg.stops) && leg.stops.length >= 2) {
+      rideLegIndices.push(idx);
+    }
+  });
+  if (rideLegIndices.length === 0) {
+    return {
+      anchored: false,
+      anchoredMidRoute: false,
+      boardingStop: null,
+      distanceMeters: null,
+      route,
+    };
+  }
+  const lastRideLegIdx = rideLegIndices[rideLegIndices.length - 1];
+
+  let best = null;
+  for (const legIndex of rideLegIndices) {
+    const leg = route.legs[legIndex];
+    const maxStopIdx =
+      legIndex === lastRideLegIdx ? leg.stops.length - 2 : leg.stops.length - 1;
+    for (let stopIndex = 0; stopIndex <= maxStopIdx; stopIndex++) {
+      const st = leg.stops[stopIndex];
+      if (!st || !Number.isFinite(st.lat) || !Number.isFinite(st.lng)) continue;
+      const dist = haversineMeters(gpsFix, st);
+      if (!best || dist < best.dist) {
+        best = { legIndex, stopIndex, station: st, dist };
+      }
+    }
+  }
+
+  if (!best || best.dist > maxRadiusMeters) {
+    return {
+      anchored: false,
+      anchoredMidRoute: false,
+      boardingStop: null,
+      distanceMeters: best ? Math.round(best.dist) : null,
+      route,
+    };
+  }
+
+  const distanceMeters = Math.round(best.dist);
+  const anchoredMidRoute = best.legIndex > 0 || best.stopIndex > 0;
+  const boardingStop = {
+    station: best.station,
+    stationId: best.station.id,
+    stationName: best.station.name,
+    distanceMeters,
+    originalOriginId: route.from?.id || null,
+    originalOriginName: route.from?.name || null,
+    anchoredMidRoute,
+  };
+
+  if (!anchoredMidRoute) {
+    return {
+      anchored: true,
+      anchoredMidRoute: false,
+      boardingStop,
+      distanceMeters,
+      route: { ...route, boardingStop },
+    };
+  }
+
+  const firstLeg = route.legs[best.legIndex];
+  let slicedStops = firstLeg.stops.slice(best.stopIndex);
+  let slicedStopTimes = Array.isArray(firstLeg.stopTimes)
+    ? firstLeg.stopTimes.slice(best.stopIndex)
+    : [];
+  let legTrainId = firstLeg.trainId || null;
+  let legTrainDest = firstLeg.trainDest || null;
+
+  const legDestStation = slicedStops[slicedStops.length - 1];
+  const baseFirstSec = Number.isFinite(slicedStopTimes[0]?.sec)
+    ? slicedStopTimes[0].sec
+    : parseClockToSec(slicedStopTimes[0]?.time);
+
+  // Jika jadwal baseline di stasiun tengah jauh dari jam aktual (> 15 menit),
+  // cocokkan ke keberangkatan aktif terdekat di stasiun tengah pada jalur & arah yang sama.
+  if (
+    now &&
+    Number.isFinite(now.sec) &&
+    firstLeg.line?.id &&
+    legDestStation &&
+    lineById &&
+    Object.keys(lineById).length > 0
+  ) {
+    const nowOpSec = now.sec < 4 * 3600 ? now.sec + 86400 : now.sec;
+    const baseOpSec =
+      Number.isFinite(baseFirstSec)
+        ? baseFirstSec < 4 * 3600
+          ? baseFirstSec + 86400
+          : baseFirstSec
+        : null;
+    const isBaselineStale = baseOpSec === null || Math.abs(baseOpSec - nowOpSec) > 15 * 60;
+    if (isBaselineStale) {
+      const boardOpts = getQuickOnboardOptions(best.station, {
+        stationById,
+        lineById,
+        now,
+        userCoords: gpsFix,
+        distanceMeters,
+      });
+      const matchedOpt = boardOpts.find(
+        (opt) =>
+          opt.lineId === firstLeg.line.id &&
+          Array.isArray(opt.stops) &&
+          opt.stops.some((s, idx) => idx > 0 && s.station?.id === legDestStation.id)
+      );
+      if (matchedOpt) {
+        const destIdx = matchedOpt.stops.findIndex(
+          (s, idx) => idx > 0 && s.station?.id === legDestStation.id
+        );
+        if (destIdx > 0) {
+          const optSlice = matchedOpt.stops.slice(0, destIdx + 1);
+          slicedStops = optSlice.map((s) => s.station);
+          slicedStopTimes = optSlice.map((s) => ({
+            sec: s.sec,
+            time: s.time || safeClockOf(s.sec),
+            exact: Boolean(s.exact),
+          }));
+          legTrainId = matchedOpt.trainId || legTrainId;
+          legTrainDest = matchedOpt.dest || legTrainDest;
+        }
+      }
+    }
+  }
+
+  const rawDepSec = Number.isFinite(slicedStopTimes[0]?.sec)
+    ? slicedStopTimes[0].sec
+    : parseClockToSec(slicedStopTimes[0]?.time) ??
+      (Number.isFinite(now?.sec) ? now.sec : firstLeg.departSec ?? route.departSec);
+  const newDepSec = Number.isFinite(rawDepSec)
+    ? ((Math.round(rawDepSec) % 86400) + 86400) % 86400
+    : route.departSec;
+  const newDepTime = slicedStopTimes[0]?.time || safeClockOf(newDepSec);
+
+  const lastSlicedTime = slicedStopTimes[slicedStopTimes.length - 1];
+  const rawFirstLegArr = Number.isFinite(lastSlicedTime?.sec)
+    ? resolveRelativeTripSec(lastSlicedTime.sec, newDepSec)
+    : parseClockToSec(lastSlicedTime?.time) !== null
+      ? resolveRelativeTripSec(parseClockToSec(lastSlicedTime.time), newDepSec)
+      : Number.isFinite(firstLeg.arriveSec)
+        ? resolveRelativeTripSec(firstLeg.arriveSec, newDepSec)
+        : newDepSec + Math.max(60, (slicedStops.length - 1) * 180);
+  const firstLegArrSec = Math.max(newDepSec + 60, rawFirstLegArr);
+  const firstLegArrTime = lastSlicedTime?.time || safeClockOf(firstLegArrSec);
+  const firstLegMinutes = Math.max(1, Math.round((firstLegArrSec - newDepSec) / 60));
+
+  const nextFirstLeg = {
+    ...firstLeg,
+    trainId: legTrainId,
+    trainDest: legTrainDest,
+    departSec: newDepSec,
+    departTime: newDepTime,
+    arriveSec: firstLegArrSec,
+    arriveTime: firstLegArrTime,
+    minutes: firstLegMinutes,
+    stops: slicedStops,
+    stopTimes: slicedStopTimes,
+  };
+
+  const nextLegs = [nextFirstLeg, ...route.legs.slice(best.legIndex + 1)];
+  const lastLeg = nextLegs[nextLegs.length - 1];
+  const rawRouteArr = Number.isFinite(lastLeg?.arriveSec)
+    ? resolveRelativeTripSec(lastLeg.arriveSec, newDepSec)
+    : parseClockToSec(lastLeg?.arriveTime) !== null
+      ? resolveRelativeTripSec(parseClockToSec(lastLeg.arriveTime), newDepSec)
+      : firstLegArrSec;
+  const routeArrSec = Math.max(firstLegArrSec, rawRouteArr);
+  const routeArrTime = lastLeg?.arriveTime || safeClockOf(routeArrSec);
+  const nextRideLegs = nextLegs.filter((l) => l.type === "ride");
+  const totalStops = nextRideLegs.reduce(
+    (sum, l) => sum + Math.max(0, (l.stops?.length || 1) - 1),
+    0
+  );
+
+  const anchoredRoute = {
+    ...route,
+    from: best.station,
+    departSec: newDepSec,
+    departTime: newDepTime,
+    arriveSec: routeArrSec,
+    arriveTime: routeArrTime,
+    totalMinutes: Math.max(1, Math.round((routeArrSec - newDepSec) / 60)),
+    totalStops,
+    transfers: Math.max(0, nextRideLegs.length - 1),
+    legs: nextLegs,
+    boardingStop,
+  };
+
+  return {
+    anchored: true,
+    anchoredMidRoute: true,
+    boardingStop,
+    distanceMeters,
+    route: anchoredRoute,
+  };
+}
+
 export function createTrackingSession(
   route,
   {
@@ -4404,11 +4633,31 @@ export function createTrackingSession(
     originalLegBaselines = null,
     activeTrainIdOverride = null,
     trainAdjustment = null,
+    boardingStop = null,
+    gpsFix = null,
+    now = null,
+    stationById = {},
+    lineById = {},
   } = {}
 ) {
   if (!route || route.sameStation || !Array.isArray(route.legs) || route.legs.length === 0) {
     return null;
   }
+
+  let effectiveRoute = route;
+  let resolvedBoardingStop = boardingStop || route.boardingStop || null;
+  if (!resolvedBoardingStop && gpsFix && Number.isFinite(gpsFix.lat) && Number.isFinite(gpsFix.lng)) {
+    const anchor = resolveRouteBoardingAnchor(route, gpsFix, {
+      now,
+      stationById,
+      lineById,
+    });
+    if (anchor.anchored && anchor.route) {
+      effectiveRoute = anchor.route;
+      resolvedBoardingStop = anchor.boardingStop;
+    }
+  }
+  route = effectiveRoute;
 
   const rawDepSec = Number.isFinite(route.departSec)
     ? route.departSec
@@ -4610,6 +4859,20 @@ export function createTrackingSession(
         .filter(Boolean)
     );
 
+  const defaultBoardingStop =
+    resolvedBoardingStop ||
+    (stops[0]?.station
+      ? {
+          station: stops[0].station,
+          stationId: stops[0].stationId,
+          stationName: stops[0].stationName,
+          distanceMeters: null,
+          originalOriginId: route.from?.id || null,
+          originalOriginName: route.from?.name || null,
+          anchoredMidRoute: false,
+        }
+      : null);
+
   return {
     lockedTripId,
     departureTime,
@@ -4620,6 +4883,7 @@ export function createTrackingSession(
     initialTrainId: resolvedInitialTrainId,
     originalLegBaselines: resolvedOriginalLegBaselines,
     trainAdjustment: trainAdjustment || null,
+    boardingStop: defaultBoardingStop,
     legTimings,
     stops,
     transfers,
@@ -4753,6 +5017,7 @@ export function getTransitHandoffDepartures(
 }
 
 export const HUB_TRANSIT_MAX_FUTURE_MINUTES = 30;
+export const HUB_TRANSIT_PREVIEW_MAX_STOPS = 2;
 export const OFFICIAL_HUB_CROSS_MODE_MAX_METERS = 550;
 export const GPS_HUB_CRUISE_SPEED_KMH = 15;
 
@@ -4796,6 +5061,37 @@ const HUB_LINE_SHORT_LABELS = {
   "lrt-S": "LRT Jakarta",
   "kalayang-CGK": "Kalayang",
 };
+
+export function buildHubTransitPreview(option, fallbackStation = null) {
+  if (!option || !Array.isArray(option.stops) || option.stops.length < 2) return null;
+  const stops = option.stops
+    .filter((s) => s?.station)
+    .map((s) => ({
+      station: s.station,
+      stationId: s.station.id,
+      stationName: s.station.name,
+      sec: Number.isFinite(s.sec) ? s.sec : null,
+      time: s.time || (Number.isFinite(s.sec) ? safeClockOf(s.sec) : null),
+      exact: Boolean(s.exact),
+    }));
+  if (stops.length < 2) return null;
+  const originStation = option.sourceStation || stops[0].station || fallbackStation;
+  const destStation = stops[stops.length - 1].station;
+  return {
+    option,
+    lineId: option.lineId || option.line?.id || null,
+    line: option.line || null,
+    lineName: option.lineName || getLineDisplayName(option.line) || "",
+    trainId: option.trainId || "",
+    originStation,
+    originName: originStation?.name || stops[0].stationName,
+    dest: option.terminusName || option.dest || destStation?.name || "",
+    departureTime: option.departureTime || stops[0].time || "",
+    arriveTime: stops[stops.length - 1].time || "",
+    totalStops: stops.length - 1,
+    stops,
+  };
+}
 
 export function getHubTransitGroups(
   station,
@@ -5946,8 +6242,11 @@ export function evaluateTrackingProgress(
       const routeHubCandidates = [];
       if (currRouteSt && isStationOperational(currRouteSt) && Number.isFinite(currRouteSt.lat) && Number.isFinite(currRouteSt.lng)) {
         const dCurr = haversineMeters(coords, currRouteSt);
-        // Jika kereta sudah aktif melaju meninggalkan stasiun sebelumnya (> 150m), jangan tampilkan hub stasiun yang baru ditinggalkan.
-        const maxCurrDist = isActivelyCruising ? 150 : GPS_HUB_TRANSIT_RADIUS_METERS;
+        // Hysteresis keberangkatan hub: pertahankan selama berada di area stasiun hingga kereta
+        // benar-benar melaju meninggalkan stasiun (> 200 m dan bergerak).
+        const maxCurrDist = isActivelyCruising
+          ? GPS_HUB_DEPART_HYSTERESIS_METERS
+          : GPS_HUB_TRANSIT_RADIUS_METERS;
         if (dCurr <= maxCurrDist) {
           routeHubCandidates.push({ station: currRouteSt, dist: dCurr });
         }
@@ -6156,15 +6455,9 @@ export function evaluateTrackingProgress(
     } else if (session.isQuickOnboard && (session.transfers?.length || 0) === 0 && !quickHubTransit) {
       const currentLineId = session.route?.legs?.find((l) => l.type === "ride")?.line?.id || null;
       const allStationsPool = Array.isArray(options.allStations) ? options.allStations : [];
-      const isCruisingMidSegment =
-        !isLowSignal &&
-        Number.isFinite(speedKmh) &&
-        speedKmh >= GPS_HUB_CRUISE_SPEED_KMH &&
-        !isStopped &&
-        (distanceToNearestMeters === null || distanceToNearestMeters > GPS_HUB_TRANSIT_RADIUS_METERS);
-      const maxScanIdx = isCruisingMidSegment
-        ? Math.min(stops.length - 1, passedStopIndex + 1)
-        : stops.length - 1;
+      // Hysteresis jarak stasiun: tampilkan pratinjau hub secara stabil ketika sudah <= 2 stasiun menjelang hub
+      // (tidak bergantung pada fluktuasi kecepatan sesaat agar kartu bawah tidak berkedip).
+      const maxScanIdx = Math.min(stops.length - 1, passedStopIndex + HUB_TRANSIT_PREVIEW_MAX_STOPS);
 
       for (let i = passedStopIndex + 1; i <= maxScanIdx; i++) {
         const candidateStop = stops[i];
@@ -7146,6 +7439,7 @@ export function buildQuickOnboardRoute(option, destStationId = null) {
 /* ───────────────── Radar Stasiun Terdekat (Papan Keberangkatan Instan) ───────────────── */
 
 export const NEARBY_RADAR_SECONDARY_MAX_METERS = 600;
+export const NEARBY_RADAR_MULTIMODE_MAX_METERS = 2000;
 export const NEARBY_RADAR_DEFAULT_LIMIT = 4;
 
 export function findNearbyRadarStations(
@@ -7155,14 +7449,21 @@ export function findNearbyRadarStations(
   {
     operationalOnly = true,
     secondaryMaxMeters = NEARBY_RADAR_SECONDARY_MAX_METERS,
-    maxStations = 2,
+    crossModeMaxMeters = NEARBY_RADAR_MULTIMODE_MAX_METERS,
+    maxStations = 3,
+    mode = "all",
   } = {}
 ) {
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  const activeMode = mode && mode !== "all" ? mode : null;
   const ranked = [];
   for (const s of stations || []) {
     if (operationalOnly && !isStationOperational(s)) continue;
     if (!Number.isFinite(s?.lat) || !Number.isFinite(s?.lng)) continue;
+    if (activeMode) {
+      const sModes = [s.mode, ...(s.modes || [])];
+      if (!sModes.includes(activeMode)) continue;
+    }
     ranked.push({
       station: s,
       meters: Math.round(haversineMeters({ lat, lng }, s)),
@@ -7173,9 +7474,26 @@ export function findNearbyRadarStations(
 
   const primary = ranked[0];
   const picked = [primary];
+  const pickedIds = new Set([primary.station.id]);
+  const seenModes = new Set([primary.station.mode]);
+
   if (maxStations > 1 && ranked.length > 1) {
+    // 1) Prioritaskan stasiun terdekat dari moda berbeda dalam radius jalan kaki/akses wajar (<= 2 km)
     for (let i = 1; i < ranked.length && picked.length < maxStations; i++) {
       const cand = ranked[i];
+      if (pickedIds.has(cand.station.id) || seenModes.has(cand.station.mode)) continue;
+      const gapFromUser = cand.meters - primary.meters;
+      if (cand.meters <= crossModeMaxMeters || gapFromUser <= secondaryMaxMeters) {
+        picked.push(cand);
+        pickedIds.add(cand.station.id);
+        seenModes.add(cand.station.mode);
+      }
+    }
+
+    // 2) Bila slot masih tersisa, tambahkan stasiun terdekat lain di klaster sangat dekat (< 600 m)
+    for (let i = 1; i < ranked.length && picked.length < maxStations; i++) {
+      const cand = ranked[i];
+      if (pickedIds.has(cand.station.id)) continue;
       const gapFromUser = cand.meters - primary.meters;
       const distBetween = haversineMeters(primary.station, cand.station);
       if (
@@ -7183,12 +7501,15 @@ export function findNearbyRadarStations(
         (gapFromUser < secondaryMaxMeters && distBetween < secondaryMaxMeters)
       ) {
         picked.push(cand);
+        pickedIds.add(cand.station.id);
       }
     }
   }
 
+  picked.sort((a, b) => a.meters - b.meters || a.station.name.localeCompare(b.station.name, "id"));
+
   return {
-    primary,
+    primary: picked[0],
     secondary: picked[1] || null,
     stations: picked,
   };
@@ -7274,10 +7595,18 @@ export function getNearestStationRadar(
     now = nowWIB(),
     limit = NEARBY_RADAR_DEFAULT_LIMIT,
     secondaryMaxMeters = NEARBY_RADAR_SECONDARY_MAX_METERS,
+    crossModeMaxMeters = NEARBY_RADAR_MULTIMODE_MAX_METERS,
+    maxStations = 3,
+    mode = "all",
     stationId = null,
   } = {}
 ) {
-  const nearby = findNearbyRadarStations(data?.stations, lat, lng, { secondaryMaxMeters });
+  const nearby = findNearbyRadarStations(data?.stations, lat, lng, {
+    secondaryMaxMeters,
+    crossModeMaxMeters,
+    maxStations,
+    mode,
+  });
   if (!nearby) {
     return {
       ok: false,
@@ -7294,22 +7623,33 @@ export function getNearestStationRadar(
   }
   const resolvedLineById =
     lineById || Object.fromEntries((data?.lines || []).map((l) => [l.id, l]));
-  const active =
-    (stationId && nearby.stations.find((item) => item.station.id === stationId)) || nearby.primary;
-  const boardInfo = getNearbyStationDepartures(active.station, {
-    lineById: resolvedLineById,
-    now,
-    limit,
+  const enrichedStations = nearby.stations.map((item) => {
+    const info = getNearbyStationDepartures(item.station, {
+      lineById: resolvedLineById,
+      now,
+      limit,
+    });
+    return {
+      ...item,
+      ...info,
+    };
   });
+  const active =
+    (stationId && enrichedStations.find((item) => item.station.id === stationId)) ||
+    enrichedStations[0];
 
   return {
     ok: true,
     reason: "",
-    primary: nearby.primary,
-    secondary: nearby.secondary,
-    stations: nearby.stations,
+    primary: enrichedStations[0],
+    secondary: enrichedStations[1] || null,
+    stations: enrichedStations,
     active,
-    ...boardInfo,
+    departures: active.departures,
+    totalUpcoming: active.totalUpcoming,
+    hasData: active.hasData,
+    isOperationalEnded: active.isOperationalEnded,
+    dateLabel: active.dateLabel,
   };
 }
 

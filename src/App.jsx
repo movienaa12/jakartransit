@@ -17,7 +17,6 @@ import {
   Minus,
   Moon,
   Plus,
-  Radar,
   RotateCcw,
   Search,
   Sun,
@@ -63,6 +62,7 @@ import { createTransitMap } from "@/lib/map.js";
 import {
   applyScheduleDepartureClick,
   BSD_LINE_META,
+  buildHubTransitPreview,
   buildNearbyDepartureRoute,
   buildQuickOnboardRoute,
   buildSearchIndex,
@@ -98,6 +98,7 @@ import {
   nowWIB,
   pickNearestTransitDeparture,
   reconcileTrackingTrainSwitch,
+  resolveRouteBoardingAnchor,
   resolveScheduleFilterSec,
   resolveTrackableRoute,
   resolveTransitLookupNow,
@@ -273,6 +274,7 @@ export default function App() {
   const [trackingCompletedSummary, setTrackingCompletedSummary] = useState(null);
   const [showHudDetails, setShowHudDetails] = useState(false);
   const [trainSwitchOpen, setTrainSwitchOpen] = useState(false);
+  const [hubTransitPreview, setHubTransitPreview] = useState(null);
   const wakeLockSupported =
     typeof navigator !== "undefined" &&
     "wakeLock" in navigator &&
@@ -373,7 +375,7 @@ export default function App() {
   }, []);
 
   const requestWakeLock = useCallback(async () => {
-    if (!wakeLockSupported || !trackingSessionRef.current) return false;
+    if (!wakeLockSupported) return false;
     if (typeof document !== "undefined" && document.visibilityState !== "visible") return false;
     if (wakeLockSentinelRef.current) return true;
     try {
@@ -412,13 +414,12 @@ export default function App() {
   }, [wakeLockSupported, requestWakeLock, releaseWakeLock, showToast]);
 
   useEffect(() => {
-    if (!activeTrackingSession) {
-      setKeepScreenOn(false);
-      releaseWakeLock();
-    } else {
+    if (activeTrackingSession) {
       setNearbyRadar((prev) => (prev.open ? { ...prev, open: false } : prev));
+    } else {
+      setHubTransitPreview(null);
     }
-  }, [activeTrackingSession, releaseWakeLock]);
+  }, [activeTrackingSession]);
 
   useEffect(() => {
     if (typeof window === "undefined") return undefined;
@@ -874,8 +875,7 @@ export default function App() {
         trackingSessionRef.current = null;
         trackingProgressRef.current = null;
         clearTrackingSnapshot();
-        setKeepScreenOn(false);
-        releaseWakeLock();
+        setHubTransitPreview(null);
         setActiveTrackingSession(null);
         setTrackingProgress(null);
         setTrackingCompletedSummary({
@@ -940,7 +940,7 @@ export default function App() {
   }, [applyGpsPosition, handleGpsWatchError]);
 
   const beginTrackingForRoute = useCallback(
-    (resolvedRoute, toastMsg, { isQuickOnboard = false } = {}) => {
+    (resolvedRoute, toastMsg, { isQuickOnboard = false, boardingStop = null } = {}) => {
       if (!resolvedRoute || resolvedRoute.sameStation) return false;
       if (!navigator.geolocation) {
         showToast("Perangkat ini tidak mendukung GPS");
@@ -955,6 +955,7 @@ export default function App() {
         startedAt: Date.now(),
         isFollowingMap: true,
         isQuickOnboard,
+        boardingStop,
       });
       if (!session) return false;
 
@@ -968,6 +969,7 @@ export default function App() {
       setTrackingCompletedSummary(null);
       setShowHudDetails(false);
       setTrainSwitchOpen(false);
+      setHubTransitPreview(null);
       setActiveTrackingSession(session);
       setTrackingProgress(initialProgress);
       persistTrackingSnapshot(session, initialProgress, { force: true });
@@ -1012,6 +1014,9 @@ export default function App() {
   // Instant re-sync pasca layar terkunci / pindah aplikasi (visibilitychange & pageshow) + manajemen Wake Lock
   useEffect(() => {
     const handleResume = () => {
+      if (keepScreenOnRef.current) {
+        requestWakeLock();
+      }
       const session = trackingSessionRef.current;
       if (!session) return;
       const resynced = resyncTrackingAfterResume(session, trackingProgressRef.current, {
@@ -1037,9 +1042,6 @@ export default function App() {
           () => {},
           { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
         );
-      }
-      if (keepScreenOnRef.current) {
-        requestWakeLock();
       }
     };
 
@@ -1131,6 +1133,35 @@ export default function App() {
         const { latitude: lat, longitude: lng, accuracy } = pos.coords;
         mapApiRef.current?.showUserLocation(lat, lng, accuracy, { follow: true });
         const userCoords = { lat, lng };
+
+        // Context-Aware Boarding Anchor: bila pengguna sudah merencanakan rute aktif dan GPS
+        // berada di salah satu stasiun rute (termasuk stasiun tengah), jadikan stasiun itu sebagai titik berangkat aktual.
+        if (route && !route.sameStation && route.legs?.length > 0) {
+          const anchor = resolveRouteBoardingAnchor(route, userCoords, {
+            now: nowWIB(),
+            stationById,
+            lineById,
+          });
+          if (anchor.anchored && anchor.route) {
+            const started = beginTrackingForRoute(
+              anchor.route,
+              anchor.anchoredMidRoute
+                ? `Live tracking dari ${anchor.boardingStop.stationName} (${anchor.route.departTime})`
+                : `Live tracking aktif (${anchor.route.departTime})`,
+              { isQuickOnboard: false, boardingStop: anchor.boardingStop }
+            );
+            if (started) {
+              setQuickOnboard((prev) => ({
+                ...prev,
+                open: false,
+                locating: false,
+                error: "",
+              }));
+              return;
+            }
+          }
+        }
+
         const detected = findQuickOnboardStation(data.stations, lat, lng);
         if (!detected.ok) {
           setQuickOnboard({
@@ -1180,7 +1211,7 @@ export default function App() {
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
     );
-  }, [data, stationById, lineById]);
+  }, [data, route, stationById, lineById, beginTrackingForRoute]);
 
   const handleSelectQuickOnboardStation = useCallback(
     (stationId, { keepNearby = false } = {}) => {
@@ -1227,6 +1258,7 @@ export default function App() {
       );
       if (started) {
         setQuickOnboard((prev) => ({ ...prev, open: false, transitStationName: "" }));
+        setHubTransitPreview(null);
       }
     },
     [beginTrackingForRoute, showToast]
@@ -1304,6 +1336,15 @@ export default function App() {
   ]);
 
   const hubTransitStation = hubTransitMeta?.station || null;
+
+  const handlePreviewHubTransitOption = useCallback(
+    (option) => {
+      const preview = buildHubTransitPreview(option, hubTransitStation);
+      if (!preview) return;
+      setHubTransitPreview(preview);
+    },
+    [hubTransitStation]
+  );
 
   const hubTransitGroups = useMemo(() => {
     if (!activeTrackingSession || !hubTransitMeta?.station) return [];
@@ -1452,9 +1493,8 @@ export default function App() {
     trackingSessionRef.current = null;
     trackingProgressRef.current = null;
     clearTrackingSnapshot();
-    setKeepScreenOn(false);
-    releaseWakeLock();
     setTrainSwitchOpen(false);
+    setHubTransitPreview(null);
     setActiveTrackingSession(null);
     setTrackingProgress(null);
     showToast("Live tracking dihentikan · kembali ke filter jadwal");
@@ -1617,6 +1657,28 @@ export default function App() {
   const handleModeChange = (nextMode) => {
     setMode(nextMode);
     mapApiRef.current?.setMode(nextMode, { fit: nextMode !== "all" });
+    if (nearbyRadar.open && nearbyRadar.userCoords && data) {
+      const { lat, lng } = nearbyRadar.userCoords;
+      const result = getNearestStationRadar(data, lat, lng, {
+        lineById,
+        now: nowWIB(),
+        limit: 16,
+        mode: nextMode,
+      });
+      if (result.ok) {
+        setNearbyRadar((prev) => ({
+          ...prev,
+          primary: result.primary,
+          secondary: result.secondary,
+          stations: result.stations,
+          active: result.active,
+          departures: result.departures,
+          isOperationalEnded: result.isOperationalEnded,
+          dateLabel: result.dateLabel,
+          error: "",
+        }));
+      }
+    }
     if (selectedLineId && nextMode !== "all" && lineById[selectedLineId]?.mode !== nextMode) {
       setSelectedLineId(null);
       mapApiRef.current?.clearHighlights();
@@ -1634,7 +1696,109 @@ export default function App() {
     }
   };
 
+  const fetchNearbyRadar = useCallback(
+    ({ preferredStationId = null, modeFilter = mode } = {}) => {
+      if (!data || trackingSessionRef.current) return;
+      if (!navigator.geolocation) {
+        setNearbyRadar((prev) => ({
+          ...prev,
+          open: true,
+          locating: false,
+          error: "Perangkat ini belum mendukung GPS untuk mendeteksi stasiun terdekat.",
+        }));
+        return;
+      }
+      setNearbyRadar((prev) => ({
+        ...prev,
+        open: true,
+        locating: true,
+        error: "",
+      }));
+
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const { latitude: lat, longitude: lng, accuracy } = pos.coords;
+          mapApiRef.current?.showUserLocation(lat, lng, accuracy, { follow: true });
+          if (trackingSessionRef.current) return;
+          const result = getNearestStationRadar(data, lat, lng, {
+            lineById,
+            now: nowWIB(),
+            limit: 16,
+            mode: modeFilter,
+            stationId: preferredStationId,
+          });
+          if (!result.ok) {
+            setNearbyRadar((prev) => ({
+              ...prev,
+              open: true,
+              locating: false,
+              userCoords: { lat, lng },
+              error: result.reason || "Stasiun operasional terdekat tidak ditemukan.",
+            }));
+            return;
+          }
+          setNearbyRadar({
+            open: true,
+            locating: false,
+            userCoords: { lat, lng },
+            primary: result.primary,
+            secondary: result.secondary,
+            stations: result.stations,
+            active: result.active,
+            departures: result.departures,
+            isOperationalEnded: result.isOperationalEnded,
+            dateLabel: result.dateLabel,
+            error: "",
+          });
+        },
+        (err) => {
+          const msg =
+            err.code === 1
+              ? "Izin lokasi ditolak. Aktifkan izin GPS browser untuk melihat stasiun terdekat."
+              : err.code === 2
+                ? "Lokasi belum terkunci. Pastikan GPS aktif lalu coba lagi."
+                : "Waktu pencarian lokasi habis. Coba lagi saat sinyal GPS stabil.";
+          setNearbyRadar((prev) => ({
+            ...prev,
+            open: true,
+            locating: false,
+            error: msg,
+          }));
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
+      );
+    },
+    [data, lineById, mode]
+  );
+
   const handleLocate = (forOrigin = false) => {
+    if (!forOrigin && trackingSessionRef.current) {
+      // Saat live tracking aktif: murni pusatkan peta ke posisi kereta tanpa membuka kartu stasiun terdekat.
+      setActiveTrackingSession((prev) => {
+        if (!prev || prev.isFollowingMap) return prev;
+        const next = { ...prev, isFollowingMap: true };
+        trackingSessionRef.current = next;
+        return next;
+      });
+      const trainCoords = trackingProgressRef.current?.coords || lastGpsFixRef.current;
+      if (trainCoords && Number.isFinite(trainCoords.lat) && Number.isFinite(trainCoords.lng)) {
+        mapApiRef.current?.showUserLocation(
+          trainCoords.lat,
+          trainCoords.lng,
+          trackingProgressRef.current?.accuracy ?? lastGpsFixRef.current?.accuracy ?? 30,
+          { follow: true, snapped: Boolean(trackingProgressRef.current?.coords) }
+        );
+        return;
+      }
+    }
+
+    if (!forOrigin && !trackingSessionRef.current) {
+      // Pre-boarding: pusatkan kamera ke GPS pengguna sekaligus buka kartu bawah Stasiun Terdekat.
+      setSheetOpen(false);
+      fetchNearbyRadar();
+      return;
+    }
+
     if (!navigator.geolocation) {
       showToast("Perangkat ini tidak mendukung GPS");
       return;
@@ -1648,7 +1812,7 @@ export default function App() {
         setLocating(false);
         setLocatingOrigin(false);
         const { latitude: lat, longitude: lng, accuracy } = pos.coords;
-        mapApiRef.current?.showUserLocation(lat, lng, accuracy);
+        mapApiRef.current?.showUserLocation(lat, lng, accuracy, { follow: true });
 
         if (forOrigin && data) {
           const nearest = findNearestStation(data.stations, lat, lng);
@@ -1675,90 +1839,6 @@ export default function App() {
     );
   };
 
-  const fetchNearbyRadar = useCallback(
-    ({ preferredStationId = null } = {}) => {
-      if (!data) return;
-      if (!navigator.geolocation) {
-        setNearbyRadar((prev) => ({
-          ...prev,
-          open: true,
-          locating: false,
-          error: "Perangkat ini belum mendukung GPS untuk mendeteksi stasiun terdekat.",
-        }));
-        return;
-      }
-      setNearbyRadar((prev) => ({
-        ...prev,
-        open: true,
-        locating: true,
-        error: "",
-      }));
-
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          const { latitude: lat, longitude: lng, accuracy } = pos.coords;
-          mapApiRef.current?.showUserLocation(lat, lng, accuracy);
-          const result = getNearestStationRadar(data, lat, lng, {
-            lineById,
-            now: nowWIB(),
-            limit: 4,
-            stationId: preferredStationId,
-          });
-          if (!result.ok) {
-            setNearbyRadar((prev) => ({
-              ...prev,
-              open: true,
-              locating: false,
-              userCoords: { lat, lng },
-              error: result.reason || "Stasiun operasional terdekat tidak ditemukan.",
-            }));
-            return;
-          }
-          setNearbyRadar({
-            open: true,
-            locating: false,
-            userCoords: { lat, lng },
-            primary: result.primary,
-            secondary: result.secondary,
-            stations: result.stations,
-            active: result.active,
-            departures: result.departures,
-            isOperationalEnded: result.isOperationalEnded,
-            dateLabel: result.dateLabel,
-            error: "",
-          });
-          if (result.active?.station?.id) {
-            mapApiRef.current?.focusStation(result.active.station.id, { openPopup: false });
-          }
-        },
-        (err) => {
-          const msg =
-            err.code === 1
-              ? "Izin lokasi ditolak. Aktifkan izin GPS browser untuk melihat stasiun terdekat."
-              : err.code === 2
-                ? "Lokasi belum terkunci. Pastikan GPS aktif lalu coba lagi."
-                : "Waktu pencarian lokasi habis. Coba lagi saat sinyal GPS stabil.";
-          setNearbyRadar((prev) => ({
-            ...prev,
-            open: true,
-            locating: false,
-            error: msg,
-          }));
-        },
-        { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
-      );
-    },
-    [data, lineById]
-  );
-
-  const handleToggleNearbyRadar = useCallback(() => {
-    if (nearbyRadar.open && !nearbyRadar.locating) {
-      setNearbyRadar((prev) => ({ ...prev, open: false }));
-      return;
-    }
-    fetchNearbyRadar();
-  }, [nearbyRadar.open, nearbyRadar.locating, fetchNearbyRadar]);
-
   const handleSelectNearbyRadarStation = useCallback(
     (stationId) => {
       if (!data || !nearbyRadar.userCoords) return;
@@ -1766,7 +1846,8 @@ export default function App() {
       const result = getNearestStationRadar(data, lat, lng, {
         lineById,
         now: nowWIB(),
-        limit: 4,
+        limit: 16,
+        mode,
         stationId,
       });
       if (!result.ok) return;
@@ -1785,7 +1866,7 @@ export default function App() {
         mapApiRef.current?.focusStation(result.active.station.id, { openPopup: false });
       }
     },
-    [data, lineById, nearbyRadar.userCoords]
+    [data, lineById, mode, nearbyRadar.userCoords]
   );
 
   const handleStartNearbyDepartureTracking = useCallback(
@@ -2164,7 +2245,7 @@ export default function App() {
                     hubTransitStation={hubTransitStation}
                     hubTransitGroups={hubTransitGroups}
                     onConfirmTransitHandoff={handleConfirmTransitHandoff}
-                    onSelectHubTransitOption={handleConfirmQuickOnboard}
+                    onSelectHubTransitOption={handlePreviewHubTransitOption}
                     onOpenHubTransit={handleOpenHubTransit}
                     onOpenTrainSwitch={() => setTrainSwitchOpen(true)}
                     trackingEligibility={trackingEligibility}
@@ -2178,9 +2259,6 @@ export default function App() {
                     onStartTracking={handleStartTracking}
                     onStopTracking={handleStopTracking}
                     onToggleFollowMap={handleToggleFollowMap}
-                    keepScreenOn={keepScreenOn}
-                    wakeLockSupported={wakeLockSupported}
-                    onToggleKeepScreenOn={handleToggleKeepScreenOn}
                     onSetOrigin={setOriginId}
                     onSetDest={setDestId}
                     onSelectRouteIdx={(idx) => {
@@ -2402,46 +2480,7 @@ export default function App() {
                         )}
                       </div>
                     </div>
-
-                    {!activeTrackingSession && (
-                      <Button
-                        type="button"
-                        variant={nearbyRadar.open ? "default" : "outline"}
-                        aria-pressed={nearbyRadar.open}
-                        aria-label="Radar stasiun terdekat"
-                        onClick={handleToggleNearbyRadar}
-                        className="h-11 shrink-0 cursor-pointer gap-1.5 rounded-2xl px-3.5 text-xs font-bold shadow-2xs md:h-10"
-                      >
-                        <Radar
-                          className={`size-4 shrink-0 ${nearbyRadar.locating ? "animate-pulse" : ""}`}
-                          aria-hidden="true"
-                        />
-                        <span>Terdekat</span>
-                      </Button>
-                    )}
                   </div>
-
-                  {!activeTrackingSession && nearbyRadar.open && (
-                    <NearbyRadarCard
-                      radar={nearbyRadar}
-                      onClose={() => setNearbyRadar((prev) => ({ ...prev, open: false }))}
-                      onRefresh={() =>
-                        fetchNearbyRadar({
-                          preferredStationId: nearbyRadar.active?.station?.id || null,
-                        })
-                      }
-                      onSelectStationOption={handleSelectNearbyRadarStation}
-                      onStartDepartureTracking={handleStartNearbyDepartureTracking}
-                      onSetOrigin={(id) => {
-                        setNearbyRadar((prev) => ({ ...prev, open: false }));
-                        handleSetOrigin(id);
-                      }}
-                      onOpenStationDetail={(id) => {
-                        setNearbyRadar((prev) => ({ ...prev, open: false }));
-                        handleSelectStation(id);
-                      }}
-                    />
-                  )}
 
                   <ModeFilterPills mode={mode} onChange={handleModeChange} />
 
@@ -2658,24 +2697,6 @@ export default function App() {
               <Search className="mr-1 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
             </button>
 
-            {!activeTrackingSession && (
-              <Button
-                type="button"
-                variant={nearbyRadar.open ? "default" : "secondary"}
-                tabIndex={sheetOpen ? -1 : 0}
-                aria-pressed={nearbyRadar.open}
-                aria-label="Radar stasiun terdekat"
-                onClick={handleToggleNearbyRadar}
-                className="h-11 shrink-0 cursor-pointer gap-1.5 rounded-xl px-3 text-xs font-bold"
-              >
-                <Radar
-                  className={`size-4 shrink-0 ${nearbyRadar.locating ? "animate-pulse" : ""}`}
-                  aria-hidden="true"
-                />
-                <span>Terdekat</span>
-              </Button>
-            )}
-
             <Button
               type="button"
               variant="secondary"
@@ -2692,31 +2713,6 @@ export default function App() {
               )}
             </Button>
           </div>
-
-          {!activeTrackingSession && nearbyRadar.open && !sheetOpen && (
-            <div className="pointer-events-auto">
-              <NearbyRadarCard
-                radar={nearbyRadar}
-                floating
-                onClose={() => setNearbyRadar((prev) => ({ ...prev, open: false }))}
-                onRefresh={() =>
-                  fetchNearbyRadar({
-                    preferredStationId: nearbyRadar.active?.station?.id || null,
-                  })
-                }
-                onSelectStationOption={handleSelectNearbyRadarStation}
-                onStartDepartureTracking={handleStartNearbyDepartureTracking}
-                onSetOrigin={(id) => {
-                  setNearbyRadar((prev) => ({ ...prev, open: false }));
-                  handleSetOrigin(id);
-                }}
-                onOpenStationDetail={(id) => {
-                  setNearbyRadar((prev) => ({ ...prev, open: false }));
-                  handleSelectStation(id);
-                }}
-              />
-            </div>
-          )}
 
           {isOffline && (
             <div
@@ -2873,30 +2869,6 @@ export default function App() {
                       {activeTrackingSession.departureTime} → {hudDestName}{" "}
                       {activeTrackingSession.arriveTime}
                     </p>
-                    <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-1.5">
-                      <span className="flex min-w-0 items-center gap-1.5 text-foreground">
-                        <Sun className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                        <span className="truncate font-medium">Layar tetap nyala</span>
-                      </span>
-                      {wakeLockSupported ? (
-                        <Button
-                          type="button"
-                          role="switch"
-                          aria-checked={keepScreenOn}
-                          aria-label="Layar tetap nyala"
-                          variant={keepScreenOn ? "default" : "outline"}
-                          size="xs"
-                          onClick={handleToggleKeepScreenOn}
-                          className="h-8 shrink-0 cursor-pointer touch-manipulation rounded-full px-2.5 text-[11px] font-semibold md:h-6"
-                        >
-                          {keepScreenOn ? "Aktif" : "Mati"}
-                        </Button>
-                      ) : (
-                        <span className="shrink-0 text-[11px] text-muted-foreground">
-                          Tidak didukung
-                        </span>
-                      )}
-                    </div>
                   </div>
                 )}
 
@@ -3014,7 +2986,7 @@ export default function App() {
                     station={hubTransitStation}
                     arrivalTime={!trackingProgress.quickHubTransit ? hudPreview?.arrivalTime || null : null}
                     groups={hubTransitGroups}
-                    onSelectOption={handleConfirmQuickOnboard}
+                    onSelectOption={handlePreviewHubTransitOption}
                     onOpenMore={handleOpenHubTransit}
                     compact
                   />
@@ -3022,6 +2994,32 @@ export default function App() {
               </div>
             );
           })()}
+
+        {/* Kartu Bawah Stasiun Terdekat (Pre-Boarding, dipicu tombol lokasi ⊕ saat tidak sedang live tracking) */}
+        {!activeTrackingSession && nearbyRadar.open && (!isMobile || !sheetOpen) && (
+          <div className="absolute right-16 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-3 z-20 max-w-sm md:top-3 md:right-auto md:bottom-auto md:left-3">
+            <NearbyRadarCard
+              radar={nearbyRadar}
+              floating
+              onClose={() => setNearbyRadar((prev) => ({ ...prev, open: false }))}
+              onRefresh={() =>
+                fetchNearbyRadar({
+                  preferredStationId: nearbyRadar.active?.station?.id || null,
+                })
+              }
+              onSelectStationOption={handleSelectNearbyRadarStation}
+              onStartDepartureTracking={handleStartNearbyDepartureTracking}
+              onSetOrigin={(id) => {
+                setNearbyRadar((prev) => ({ ...prev, open: false }));
+                handleSetOrigin(id);
+              }}
+              onOpenStationDetail={(id) => {
+                setNearbyRadar((prev) => ({ ...prev, open: false }));
+                handleSelectStation(id);
+              }}
+            />
+          </div>
+        )}
 
         {/* Banner Ringkasan Auto-Stop saat Tiba di Tujuan pada Peta */}
         {!activeTrackingSession &&
@@ -3063,18 +3061,56 @@ export default function App() {
           className="absolute right-3 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] z-20 flex flex-col gap-2 [@media(max-height:520px)]:flex-row [@media(max-height:520px)]:items-end md:top-3 md:bottom-auto md:flex-col"
           aria-label="Kontrol peta"
         >
-          {/* Lokasi saya */}
+          {/* Lokasi saya (pre-boarding: pusatkan + buka kartu stasiun terdekat; in-transit: pusatkan ke kereta) */}
           <Button
             type="button"
             variant="ghost"
             size="icon"
-            title="Lokasi saya"
-            aria-label="Titikkan ke lokasi saya"
-            disabled={locating}
+            title={activeTrackingSession ? "Pusatkan ke posisi kereta" : "Lokasi saya & stasiun terdekat"}
+            aria-label={activeTrackingSession ? "Pusatkan peta ke posisi kereta" : "Lokasi saya dan stasiun terdekat"}
+            aria-pressed={!activeTrackingSession && nearbyRadar.open}
+            disabled={locating || (!activeTrackingSession && nearbyRadar.locating)}
             onClick={() => handleLocate(false)}
-            className="size-11 cursor-pointer rounded-2xl border border-border/80 bg-card/95 text-foreground shadow-md backdrop-blur-md hover:bg-muted dark:hover:bg-muted md:size-10 md:rounded-xl"
+            className={`h-11 w-11 cursor-pointer touch-manipulation rounded-2xl border shadow-md backdrop-blur-md md:size-10 md:rounded-xl ${
+              !activeTrackingSession && nearbyRadar.open
+                ? "border-primary bg-primary text-primary-foreground hover:bg-primary/90"
+                : "border-border/80 bg-card/95 text-foreground hover:bg-muted dark:hover:bg-muted"
+            }`}
           >
-            <Crosshair className={`size-4 ${locating ? "animate-spin" : ""}`} aria-hidden="true" />
+            <Crosshair
+              className={`size-4 ${locating || (!activeTrackingSession && nearbyRadar.locating) ? "animate-spin" : ""}`}
+              aria-hidden="true"
+            />
+          </Button>
+
+          {/* Toggle Layar Tetap Nyala (Screen Wake Lock) — kontrol perangkat terpisah di bar kanan */}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-pressed={keepScreenOn}
+            aria-label={keepScreenOn ? "Matikan layar tetap nyala" : "Aktifkan layar tetap nyala"}
+            title={
+              !wakeLockSupported
+                ? "Layar tetap nyala tidak didukung browser ini"
+                : keepScreenOn
+                  ? "Layar tetap nyala: Aktif"
+                  : "Layar tetap nyala: Mati"
+            }
+            onClick={handleToggleKeepScreenOn}
+            className={`relative h-11 w-11 cursor-pointer touch-manipulation rounded-2xl border shadow-md backdrop-blur-md md:size-10 md:rounded-xl ${
+              keepScreenOn
+                ? "border-primary bg-primary text-primary-foreground hover:bg-primary/90"
+                : "border-border/80 bg-card/95 text-foreground hover:bg-muted dark:hover:bg-muted"
+            }`}
+          >
+            <Sun className="size-4" aria-hidden="true" />
+            {keepScreenOn && (
+              <span
+                aria-hidden="true"
+                className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-primary-foreground"
+              />
+            )}
           </Button>
 
           {/* Zoom + / - terpadu (desktop saja; mobile pakai pinch-to-zoom) */}
@@ -3381,14 +3417,14 @@ export default function App() {
                 ? ` · ${trainSwitchContext.anchorStation.name}`
                 : ""}
             </DialogTitle>
-            <DialogDescription className="text-xs">
+            <DialogDescription className="text-xs leading-snug">
               Rute ke{" "}
               <span className="font-semibold text-foreground">
                 {trackingProgress?.destinationStationName ||
                   activeTrackingSession?.route?.to?.name ||
                   "tujuan"}
               </span>{" "}
-              tetap aktif. Pilih kereta yang sedang dinaiki agar ETA langsung selaras.
+              tetap aktif. Pilih kereta yang sedang dinaiki agar ETA selaras.
             </DialogDescription>
           </DialogHeader>
 
@@ -3409,13 +3445,12 @@ export default function App() {
                           <RotateCcw className="size-4" aria-hidden="true" />
                         </span>
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-xs font-bold text-foreground">
-                            Kembali ke ritme KA {trainSwitchContext.originalTrainId}
+                          <span className="block text-xs font-bold leading-snug text-foreground">
+                            Kembali ke KA {trainSwitchContext.originalTrainId}
                           </span>
-                          <span className="mt-0.5 block truncate text-[11px] text-muted-foreground tabular-nums">
-                            Hapus sisa selisih · acuan{" "}
-                            {trainSwitchContext.originalAnchorTime || activeTrackingSession?.departureTime}{" "}
-                            dari {trainSwitchContext.anchorStation.name}
+                          <span className="mt-0.5 block text-[11px] leading-snug text-muted-foreground tabular-nums">
+                            Reset selisih · jadwal{" "}
+                            {trainSwitchContext.originalAnchorTime || activeTrackingSession?.departureTime}
                           </span>
                         </span>
                       </button>
@@ -3430,11 +3465,11 @@ export default function App() {
                       <Clock className="size-4" aria-hidden="true" />
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-xs font-bold text-foreground">
+                      <span className="block text-xs font-bold leading-snug text-foreground">
                         Berangkat sekarang dari {trainSwitchContext.anchorStation.name}
                       </span>
-                      <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
-                        Hitung ulang ETA dari jam sekarang tanpa sisa selisih
+                      <span className="mt-0.5 block text-[11px] leading-snug text-muted-foreground">
+                        Hitung ulang ETA mulai sekarang
                       </span>
                     </span>
                   </button>
@@ -3446,83 +3481,74 @@ export default function App() {
                       Kereta searah di {trainSwitchContext.anchorStation.name}
                     </p>
                     <div className="divide-y divide-border/60 overflow-hidden rounded-2xl border border-border/80 bg-card">
-                      {trainSwitchContext.candidates.map((cand) => {
-                        const statusText =
-                          cand.deltaMinutes < -1
-                            ? `Telat ~${Math.abs(cand.deltaMinutes)} mnt`
-                            : cand.deltaMinutes <= 1
-                              ? "Sekarang"
-                              : `+${cand.deltaMinutes} mnt`;
-                        return (
-                          <button
-                            key={cand.id}
-                            type="button"
-                            onClick={() =>
-                              handleSwitchTrackingTrain({ mode: "candidate", candidate: cand })
-                            }
-                            className="flex min-h-12 w-full cursor-pointer touch-manipulation items-center justify-between gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-muted/60"
-                          >
-                            <span className="flex min-w-0 items-center gap-2.5">
-                              {cand.line && (
-                                <ModeRingBadge
-                                  mode={cand.line.mode || "krl"}
-                                  line={cand.line}
-                                  size="xs"
-                                />
-                              )}
-                              <span className="min-w-0">
-                                <span className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-foreground">
-                                  <span className="truncate">
-                                    {cand.trainId ? `KA ${cand.trainId}` : cand.dest || "Kereta"}
-                                  </span>
-                                  {cand.isCurrentTrain && (
-                                    <Badge
-                                      variant="secondary"
-                                      className="h-4.5 px-1.5 text-[10px] font-bold"
-                                    >
-                                      Aktif
-                                    </Badge>
-                                  )}
-                                  {!cand.isCurrentTrain && cand.isOriginalTrain && (
+                      {trainSwitchContext.candidates.map((cand) => (
+                        <button
+                          key={cand.id}
+                          type="button"
+                          onClick={() =>
+                            handleSwitchTrackingTrain({ mode: "candidate", candidate: cand })
+                          }
+                          className="flex min-h-12 w-full cursor-pointer touch-manipulation items-center justify-between gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-muted/60"
+                        >
+                          <span className="flex min-w-0 items-center gap-2.5">
+                            {cand.line && (
+                              <ModeRingBadge
+                                mode={cand.line.mode || "krl"}
+                                line={cand.line}
+                                size="xs"
+                              />
+                            )}
+                            <span className="min-w-0">
+                              <span className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-foreground">
+                                <span className="truncate">
+                                  {cand.trainId ? `KA ${cand.trainId}` : cand.dest || "Kereta"}
+                                </span>
+                                {cand.isCurrentTrain && (
+                                  <Badge
+                                    variant="secondary"
+                                    className="h-4.5 px-1.5 text-[10px] font-bold"
+                                  >
+                                    Aktif
+                                  </Badge>
+                                )}
+                                {!cand.isCurrentTrain && cand.isOriginalTrain && (
+                                  <Badge
+                                    variant="outline"
+                                    className="h-4.5 border-primary/40 px-1.5 text-[10px] font-bold text-primary"
+                                  >
+                                    KA awal
+                                  </Badge>
+                                )}
+                                {!cand.isOriginalTrain &&
+                                  cand.alignsWithOriginal &&
+                                  trainSwitchContext.originalTrainId && (
                                     <Badge
                                       variant="outline"
                                       className="h-4.5 border-primary/40 px-1.5 text-[10px] font-bold text-primary"
                                     >
-                                      KA awal
+                                      Selaras KA {trainSwitchContext.originalTrainId}
                                     </Badge>
                                   )}
-                                  {!cand.isOriginalTrain &&
-                                    cand.alignsWithOriginal &&
-                                    trainSwitchContext.originalTrainId && (
-                                      <Badge
-                                        variant="outline"
-                                        className="h-4.5 border-primary/40 px-1.5 text-[10px] font-bold text-primary"
-                                      >
-                                        Selaras KA {trainSwitchContext.originalTrainId}
-                                      </Badge>
-                                    )}
-                                </span>
-                                <span className="mt-0.5 block truncate text-[11px] text-muted-foreground tabular-nums">
-                                  {cand.dest ? `Arah ${cand.dest}` : ""}
-                                  {cand.dest ? " · " : ""}
-                                  {statusText}
-                                  {cand.platform ? ` · P${cand.platform}` : ""}
-                                </span>
                               </span>
-                            </span>
-                            <span className="shrink-0 text-right tabular-nums">
-                              <span className="block text-xs font-extrabold text-primary">
-                                {cand.departTime}
-                              </span>
-                              {cand.willReanchor && (
-                                <span className="block text-[10px] font-semibold text-muted-foreground">
-                                  → {cand.effectiveDepartTime}
+                              {cand.dest && (
+                                <span className="mt-0.5 block text-[11px] leading-snug text-muted-foreground">
+                                  Arah {cand.dest}
                                 </span>
                               )}
                             </span>
-                          </button>
-                        );
-                      })}
+                          </span>
+                          <span className="shrink-0 text-right tabular-nums">
+                            <span className="block text-xs font-extrabold text-primary">
+                              {cand.departTime}
+                            </span>
+                            {cand.willReanchor && (
+                              <span className="block text-[10px] font-semibold text-muted-foreground">
+                                → {cand.effectiveDepartTime}
+                              </span>
+                            )}
+                          </span>
+                        </button>
+                      ))}
                     </div>
                   </div>
                 )}
@@ -3542,6 +3568,108 @@ export default function App() {
               className="h-11 w-full cursor-pointer touch-manipulation rounded-xl text-xs font-semibold sm:w-auto md:h-9"
             >
               Tutup
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog Pratinjau Kereta Lanjutan (Safe Exploration: cek daftar stasiun sebelum pindah sesi) */}
+      <Dialog
+        open={Boolean(hubTransitPreview)}
+        onOpenChange={(open) => {
+          if (!open) setHubTransitPreview(null);
+        }}
+      >
+        <DialogContent className="flex max-h-[82dvh] flex-col gap-0 overflow-hidden rounded-3xl p-0 sm:max-w-md">
+          <DialogHeader className="shrink-0 border-b border-border px-5 pt-5 pr-12 pb-3.5">
+            <div className="flex items-center gap-2">
+              {hubTransitPreview?.line && (
+                <ModeRingBadge
+                  mode={hubTransitPreview.line.mode || "krl"}
+                  line={hubTransitPreview.line}
+                  size="sm"
+                />
+              )}
+              <DialogTitle className="min-w-0 truncate text-base font-extrabold tracking-tight">
+                Arah {hubTransitPreview?.dest || "Lanjutan"}
+                {hubTransitPreview?.trainId ? ` · KA ${hubTransitPreview.trainId}` : ""}
+              </DialogTitle>
+            </div>
+            <DialogDescription className="text-xs leading-snug tabular-nums">
+              Dari{" "}
+              <span className="font-semibold text-foreground">
+                {hubTransitPreview?.originName}
+              </span>{" "}
+              pukul {hubTransitPreview?.departureTime} · {hubTransitPreview?.totalStops} stasiun
+              {hubTransitPreview?.arriveTime ? ` · tiba ~${hubTransitPreview.arriveTime}` : ""}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="ptj-scroll min-h-0 flex-1 overflow-y-auto px-5 py-3.5">
+            <p className="mb-2 text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
+              Daftar perhentian
+            </p>
+            <ol className="divide-y divide-border/50 overflow-hidden rounded-2xl border border-border/80 bg-card">
+              {(hubTransitPreview?.stops || []).map((st, idx, arr) => {
+                const isFirst = idx === 0;
+                const isLast = idx === arr.length - 1;
+                return (
+                  <li
+                    key={`${st.stationId}-${idx}`}
+                    className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
+                  >
+                    <span className="flex min-w-0 items-center gap-2.5">
+                      <span
+                        aria-hidden="true"
+                        className={`size-2 shrink-0 rounded-full ${
+                          isFirst || isLast ? "bg-primary" : "bg-muted-foreground/45"
+                        }`}
+                      />
+                      <span
+                        className={`truncate ${
+                          isFirst || isLast
+                            ? "font-bold text-foreground"
+                            : "font-medium text-foreground/90"
+                        }`}
+                      >
+                        {st.stationName}
+                      </span>
+                    </span>
+                    <span
+                      className={`shrink-0 tabular-nums ${
+                        isFirst || isLast
+                          ? "font-extrabold text-primary"
+                          : "font-semibold text-muted-foreground"
+                      }`}
+                    >
+                      {st.time ? (st.exact || isFirst ? st.time : `~${st.time}`) : "—"}
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
+          </div>
+
+          <DialogFooter className="mx-0 mb-0 flex shrink-0 flex-row items-center gap-2 rounded-none border-t border-border/60 px-5 py-3">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setHubTransitPreview(null)}
+              className="h-11 flex-1 cursor-pointer touch-manipulation rounded-xl text-xs font-semibold md:h-9"
+            >
+              Tutup
+            </Button>
+            <Button
+              type="button"
+              variant="default"
+              onClick={() => {
+                if (hubTransitPreview?.option) {
+                  handleConfirmQuickOnboard(hubTransitPreview.option);
+                }
+              }}
+              className="h-11 flex-1 cursor-pointer touch-manipulation rounded-xl text-xs font-bold md:h-9"
+            >
+              Pindah ke kereta ini
             </Button>
           </DialogFooter>
         </DialogContent>

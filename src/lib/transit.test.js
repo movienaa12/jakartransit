@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   applyScheduleDepartureClick,
   blendNextStopEtaWithSpeed,
+  buildHubTransitPreview,
   buildNearbyDepartureRoute,
   buildQuickOnboardRoute,
   buildSearchIndex,
@@ -43,6 +44,7 @@ import {
   getTrackingTripId,
   getTransitHandoffDepartures,
   getUpcomingHubTransitOptions,
+  GPS_HUB_DEPART_HYSTERESIS_METERS,
   GPS_HUB_TRANSIT_RADIUS_METERS,
   GPS_LOW_ACCURACY_METERS,
   GPS_SNAP_TOLERANCE_METERS,
@@ -52,6 +54,7 @@ import {
   GPS_TRANSIT_RADIUS_METERS,
   haversineMeters,
   HUB_TRANSIT_MAX_FUTURE_MINUTES,
+  HUB_TRANSIT_PREVIEW_MAX_STOPS,
   isSchedulePeriod,
   isStationOperational,
   matchesSchedulePeriod,
@@ -60,6 +63,7 @@ import {
   pickNearestTransitDeparture,
   reconcileTrackingTrainSwitch,
   resolveRelativeTripSec,
+  resolveRouteBoardingAnchor,
   resolveScheduleFilterSec,
   resolveTrackableRoute,
   resolveTransitLookupNow,
@@ -3613,8 +3617,9 @@ test("evaluateTrackingProgress suppresses irrelevant cross-mode hub recommendati
 
     const poolWithFake = [...data.stations, offRouteFakeLrt];
 
-    // 1. Kereta aktif melaju ~45 km/j (12.5 m/s) di tengah petak Jatinegara -> Matraman (nextStop Matraman bukan hub):
-    // Tidak boleh memunculkan quickHubTransit dari koordinat mentah maupun preview hub jauh di depan
+    // 1. Kereta aktif melaju ~45 km/j (12.5 m/s) di tengah petak Jatinegara -> Matraman:
+    // Tidak boleh memunculkan quickHubTransit dari koordinat mentah (off-route fake LRT),
+    // namun pratinjau Manggarai (stopsUntilTransit === 2 <= HUB_TRANSIT_PREVIEW_MAX_STOPS) tampil stabil tanpa berkedip.
     const pCruisingMid = evaluateTrackingProgress(
       session,
       { ...midJngMtr, accuracy: 15, speed: 12.5, timestamp: 1700000120000 },
@@ -3623,7 +3628,9 @@ test("evaluateTrackingProgress suppresses irrelevant cross-mode hub recommendati
       { allStations: poolWithFake }
     );
     assert.equal(pCruisingMid.quickHubTransit, null);
-    assert.equal(pCruisingMid.upcomingTransitPreview, null);
+    assert.equal(pCruisingMid.upcomingTransitPreview?.kind, "hub_option");
+    assert.equal(pCruisingMid.upcomingTransitPreview?.transitStationName, "Manggarai");
+    assert.equal(pCruisingMid.upcomingTransitPreview?.stopsUntilTransit, 2);
 
     // 2. Kereta melaju di petak Matraman -> Manggarai (nextStop adalah hub Manggarai -> stopsUntilTransit === 1):
     // Pratinjau Manggarai muncul dengan partner lintas moda resmi (LRT Jakarta Manggarai), belum quickHubTransit
@@ -3664,18 +3671,35 @@ test("evaluateTrackingProgress suppresses irrelevant cross-mode hub recommendati
     assert.equal(pAtMri.quickHubTransit.stationId, mri.id);
     assert.ok(pAtMri.quickHubTransit.partnerStations.some((p) => p.mode === "lrt-jakarta"));
 
-    // 4. Kereta sudah melaju meninggalkan Manggarai (> 150m, ~40 km/j) ke arah Sudirman:
-    // quickHubTransit Manggarai tidak boleh menempel terus saat kereta sudah melaju
+    // 4a. Kereta mulai bergerak meninggalkan Manggarai pada 180m (<= 200m hysteresis):
+    // quickHubTransit tetap dipertahankan agar kartu tidak berkedip di ujung peron.
     const segMriSud = haversineMeters(mri, sud);
-    const frac220 = 220 / segMriSud;
+    const frac180 = 180 / segMriSud;
+    const edgeMri = {
+      lat: mri.lat + (sud.lat - mri.lat) * frac180,
+      lng: mri.lng + (sud.lng - mri.lng) * frac180,
+    };
+    const pEdgeMri = evaluateTrackingProgress(
+      session,
+      { ...edgeMri, accuracy: 15, speed: 11.5, timestamp: 1700000700000 },
+      pAtMri,
+      7 * 3600 + 11 * 60 + 40,
+      { allStations: data.stations }
+    );
+    assert.ok(pEdgeMri.quickHubTransit);
+    assert.equal(pEdgeMri.quickHubTransit.stationId, mri.id);
+
+    // 4b. Kereta sudah melaju meninggalkan Manggarai (> 200m pasca snap-to-track, ~40 km/j) ke arah Sudirman:
+    // quickHubTransit Manggarai tidak boleh menempel terus saat kereta sudah melaju
+    const frac280 = 280 / segMriSud;
     const leavingMri = {
-      lat: mri.lat + (sud.lat - mri.lat) * frac220,
-      lng: mri.lng + (sud.lng - mri.lng) * frac220,
+      lat: mri.lat + (sud.lat - mri.lat) * frac280,
+      lng: mri.lng + (sud.lng - mri.lng) * frac280,
     };
     const pLeavingMri = evaluateTrackingProgress(
       session,
       { ...leavingMri, accuracy: 15, speed: 11.5, timestamp: 1700000720000 },
-      pAtMri,
+      pEdgeMri,
       7 * 3600 + 12 * 60,
       { allStations: data.stations }
     );
@@ -4059,6 +4083,19 @@ test("findNearbyRadarStations detects nearest operational station, distance, and
 
   // Koordinat tidak valid -> null
   assert.equal(findNearbyRadarStations(data.stations, NaN, 106.8), null);
+
+  // Multimoda di area TOD Sudirman/Dukuh Atas -> memprioritaskan 3 moda berbeda (KRL, MRT, LRT)
+  const modes = new Set(cluster.stations.map((item) => item.station.mode));
+  assert.equal(cluster.stations.length, 3);
+  assert.ok(modes.has("krl") && modes.has("mrt") && modes.has("lrt-jabodebek"));
+
+  // Filter moda aktif (mis. hanya "mrt") -> mengembalikan stasiun MRT terdekat saja
+  const mrtOnly = findNearbyRadarStations(data.stations, sudirman.lat, sudirman.lng, {
+    mode: "mrt",
+  });
+  assert.ok(mrtOnly);
+  assert.equal(mrtOnly.primary.station.mode, "mrt");
+  assert.ok(mrtOnly.stations.every((item) => item.station.mode === "mrt"));
 });
 
 test("getNearestStationRadar returns next 3-4 departures during peak hour and handles ended operational hours", () => {
@@ -4134,4 +4171,244 @@ test("getNearestStationRadar returns next 3-4 departures during peak hour and ha
   } finally {
     globalThis.window = prevWindow;
   }
+});
+
+test("resolveRouteBoardingAnchor and createTrackingSession anchor mid-route boardingStop (Tanah Abang -> Serpong pressed at Sudimara)", () => {
+  const thb = byName("Tanah Abang");
+  const plm = byName("Palmerah");
+  const kby = byName("Kebayoran");
+  const pdr = byName("Pondok Ranji");
+  const jmg = byName("Jurangmangu");
+  const sdm = byName("Sudimara");
+  const rwb = byName("Rawa Buntu");
+  const srp = byName("Serpong");
+  assert.ok(thb && plm && kby && pdr && jmg && sdm && rwb && srp);
+
+  const plannedStops = [thb, plm, kby, pdr, jmg, sdm, rwb, srp];
+  const plannedStopTimes = [
+    { sec: 8 * 3600 + 0 * 60, time: "08:00", exact: true },
+    { sec: 8 * 3600 + 5 * 60, time: "08:05", exact: true },
+    { sec: 8 * 3600 + 10 * 60, time: "08:10", exact: true },
+    { sec: 8 * 3600 + 16 * 60, time: "08:16", exact: true },
+    { sec: 8 * 3600 + 20 * 60, time: "08:20", exact: true },
+    { sec: 8 * 3600 + 25 * 60, time: "08:25", exact: true },
+    { sec: 8 * 3600 + 30 * 60, time: "08:30", exact: true },
+    { sec: 8 * 3600 + 35 * 60, time: "08:35", exact: true },
+  ];
+  const plannedRoute = {
+    from: thb,
+    to: srp,
+    sameStation: false,
+    viaLabel: "Langsung",
+    departSec: plannedStopTimes[0].sec,
+    departTime: plannedStopTimes[0].time,
+    arriveSec: plannedStopTimes[7].sec,
+    arriveTime: plannedStopTimes[7].time,
+    totalMinutes: 35,
+    totalStops: 7,
+    transfers: 0,
+    legs: [
+      {
+        type: "ride",
+        line: lineById["krl-R"],
+        trainId: "1622",
+        trainDest: "Rangkasbitung",
+        departSec: plannedStopTimes[0].sec,
+        departTime: plannedStopTimes[0].time,
+        arriveSec: plannedStopTimes[7].sec,
+        arriveTime: plannedStopTimes[7].time,
+        minutes: 35,
+        stops: plannedStops,
+        stopTimes: plannedStopTimes,
+      },
+    ],
+  };
+
+  // Pengguna menekan "Sudah di kereta" saat posisi GPS sudah berada di Sudimara
+  const anchor = resolveRouteBoardingAnchor(plannedRoute, { lat: sdm.lat, lng: sdm.lng });
+  assert.equal(anchor.anchored, true);
+  assert.equal(anchor.anchoredMidRoute, true);
+  assert.equal(anchor.boardingStop.stationId, sdm.id);
+  assert.equal(anchor.boardingStop.stationName, "Sudimara");
+  assert.equal(anchor.boardingStop.originalOriginName, "Tanah Abang");
+  assert.equal(anchor.route.from.id, sdm.id);
+  assert.equal(anchor.route.to.id, srp.id);
+  assert.equal(anchor.route.departTime, "08:25");
+  assert.equal(anchor.route.arriveTime, "08:35");
+  assert.equal(anchor.route.totalStops, 2);
+  assert.deepEqual(
+    anchor.route.legs[0].stops.map((s) => s.name),
+    ["Sudimara", "Rawa Buntu", "Serpong"]
+  );
+
+  // createTrackingSession dengan gpsFix otomatis menjangkarkan boardingStop & baseline jadwal ke Sudimara
+  const session = createTrackingSession(plannedRoute, {
+    gpsFix: { lat: sdm.lat, lng: sdm.lng },
+    startedAt: 1700000000000,
+  });
+  assert.ok(session);
+  assert.equal(session.boardingStop.stationId, sdm.id);
+  assert.equal(session.boardingStop.anchoredMidRoute, true);
+  assert.equal(session.departureTime, "08:25");
+  assert.equal(session.stops[0].stationId, sdm.id);
+  assert.equal(session.stops.at(-1).stationId, srp.id);
+
+  // GPS jauh di luar koridor rute (> 1.5 km) tidak boleh memaksa anchoring palsu
+  const farAway = resolveRouteBoardingAnchor(plannedRoute, { lat: -6.12, lng: 106.95 });
+  assert.equal(farAway.anchored, false);
+  assert.equal(farAway.boardingStop, null);
+  assert.equal(farAway.route.from.id, thb.id);
+});
+
+test("buildHubTransitPreview inspects Lanjutan train schedule without disrupting active tracking session", () => {
+  const loadWin = (rel, marker) => {
+    const txt = fs.readFileSync(new URL(rel, import.meta.url), "utf8");
+    const i = txt.lastIndexOf(marker);
+    const b = txt.indexOf("{", i);
+    return JSON.parse(txt.slice(b, txt.lastIndexOf("}") + 1));
+  };
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    TRANSIT_DATA: data,
+    TRANSIT_GAPEKA: loadWin("../../js/gapeka.js", "window.TRANSIT_GAPEKA"),
+    TRANSIT_RELASI: loadWin("../../js/relasi.js", "window.TRANSIT_RELASI"),
+    TRANSIT_TIMETABLES: loadWin("../../js/timetables.js", "window.TRANSIT_TIMETABLES"),
+    TRANSIT_PLATFORMS: loadWin("../../js/platforms.js", "window.TRANSIT_PLATFORMS"),
+  };
+
+  try {
+    const mri = byName("Manggarai");
+    const sud = byName("Sudirman");
+    const thb = byName("Tanah Abang");
+    const stById = Object.fromEntries(data.stations.map((s) => [s.id, s]));
+
+    // Sesi aktif sedang berjalan di Lin Cikarang
+    const activeRoute = {
+      from: mri,
+      to: thb,
+      departSec: 8 * 3600,
+      departTime: "08:00",
+      arriveSec: 8 * 3600 + 12 * 60,
+      arriveTime: "08:12",
+      legs: [
+        {
+          type: "ride",
+          line: lineById["krl-C"],
+          trainId: "5519",
+          departSec: 8 * 3600,
+          departTime: "08:00",
+          arriveSec: 8 * 3600 + 12 * 60,
+          arriveTime: "08:12",
+          minutes: 12,
+          stops: [mri, sud, thb],
+          stopTimes: [
+            { sec: 8 * 3600, time: "08:00" },
+            { sec: 8 * 3600 + 6 * 60, time: "08:06" },
+            { sec: 8 * 3600 + 12 * 60, time: "08:12" },
+          ],
+        },
+      ],
+    };
+    const activeSession = createTrackingSession(activeRoute, { isQuickOnboard: true });
+    const beforeTripId = activeSession.lockedTripId;
+
+    // Ambil grup Lanjutan di Manggarai (mis. Lin Bogor) dan buka pratinjau
+    const groups = getHubTransitGroups(mri, {
+      currentLineId: "krl-C",
+      stationById: stById,
+      lineById,
+      now: { sec: 8 * 3600, dow: 2, d: 1, m: 12, y: 2026 },
+    });
+    const bogorGroup = groups.find((g) => g.lineId === "krl-B");
+    assert.ok(bogorGroup && bogorGroup.items.length > 0);
+
+    const opt = bogorGroup.items[0];
+    const preview = buildHubTransitPreview(opt, mri);
+    assert.ok(preview);
+    assert.equal(preview.originName, "Manggarai");
+    assert.ok(preview.stops.length >= 2);
+    assert.equal(preview.stops[0].stationId, mri.id);
+    assert.ok(preview.stops.every((s) => s.stationName && s.time));
+
+    // Sesi aktif tidak terputus atau berubah saat pengguna hanya mengetuk pratinjau
+    assert.equal(activeSession.lockedTripId, beforeTripId);
+    assert.equal(activeSession.trainId, "5519");
+  } finally {
+    globalThis.window = prevWindow;
+  }
+});
+
+test("hub Lanjutan hysteresis suppresses > 2 stops ahead, stabilizes <= 2 stops, and holds until > 200m moving", () => {
+  assert.equal(HUB_TRANSIT_PREVIEW_MAX_STOPS, 2);
+  assert.equal(GPS_HUB_DEPART_HYSTERESIS_METERS, 200);
+
+  const buaran = data.stations.find((s) => s.name === "Buaran");
+  const kld = data.stations.find((s) => s.name === "Klender");
+  const mtr = data.stations.find((s) => s.mode === "krl" && s.name === "Matraman");
+  const mri = data.stations.find((s) => s.mode === "krl" && s.name === "Manggarai");
+  const sud = data.stations.find((s) => s.mode === "krl" && s.name === "Sudirman");
+  assert.ok(buaran && kld && mtr && mri && sud);
+
+  // Rute dengan 3 stasiun non-hub sebelum hub Manggarai:
+  // Buaran (0) -> Klender (1) -> Matraman (2) -> Manggarai (3, hub) -> Sudirman (4)
+  const route = {
+    from: buaran,
+    to: sud,
+    departSec: 9 * 3600,
+    departTime: "09:00",
+    arriveSec: 9 * 3600 + 20 * 60,
+    arriveTime: "09:20",
+    legs: [
+      {
+        type: "ride",
+        line: lineById["krl-C"],
+        trainId: "5521",
+        departSec: 9 * 3600,
+        departTime: "09:00",
+        arriveSec: 9 * 3600 + 20 * 60,
+        arriveTime: "09:20",
+        minutes: 20,
+        stops: [buaran, kld, mtr, mri, sud],
+        stopTimes: [
+          { sec: 9 * 3600, time: "09:00" },
+          { sec: 9 * 3600 + 4 * 60, time: "09:04" },
+          { sec: 9 * 3600 + 10 * 60, time: "09:10" },
+          { sec: 9 * 3600 + 15 * 60, time: "09:15" },
+          { sec: 9 * 3600 + 20 * 60, time: "09:20" },
+        ],
+      },
+    ],
+  };
+  const session = createTrackingSession(route, { isQuickOnboard: true, startedAt: 1700000000000 });
+
+  // 3 stasiun sebelum Manggarai (di Buaran, index 0): preview belum muncul (> 2 stasiun)
+  const p3Stops = evaluateTrackingProgress(
+    session,
+    { lat: buaran.lat, lng: buaran.lng, accuracy: 15, speed: 0, timestamp: 1700000000000 },
+    null,
+    9 * 3600,
+    { allStations: data.stations }
+  );
+  assert.equal(p3Stops.upcomingTransitPreview, null);
+
+  // 2 stasiun sebelum Manggarai (di Klender, index 1): preview stabil baik saat berhenti maupun melaju
+  const p2StopsSlow = evaluateTrackingProgress(
+    session,
+    { lat: kld.lat, lng: kld.lng, accuracy: 15, speed: 0, timestamp: 1700000240000 },
+    p3Stops,
+    9 * 3600 + 4 * 60,
+    { allStations: data.stations }
+  );
+  assert.equal(p2StopsSlow.upcomingTransitPreview?.transitStationName, "Manggarai");
+  assert.equal(p2StopsSlow.upcomingTransitPreview?.stopsUntilTransit, 2);
+
+  const p2StopsFast = evaluateTrackingProgress(
+    session,
+    { lat: kld.lat, lng: kld.lng, accuracy: 15, speed: 14, timestamp: 1700000260000 },
+    p2StopsSlow,
+    9 * 3600 + 4 * 60 + 20,
+    { allStations: data.stations }
+  );
+  assert.equal(p2StopsFast.upcomingTransitPreview?.transitStationName, "Manggarai");
+  assert.equal(p2StopsFast.upcomingTransitPreview?.stopsUntilTransit, 2);
 });

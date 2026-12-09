@@ -1,3 +1,4 @@
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   Compass,
@@ -30,72 +31,310 @@ function formatMinutesBadge(minutesLeft, isNow) {
   return m ? `${h}j ${m}m` : `${h} jam`;
 }
 
+function groupDeparturesByDirection(departures) {
+  const map = new Map();
+  for (const dep of departures || []) {
+    const label = dep.dest || dep.lineName || "Keberangkatan";
+    const key = `${dep.lineId || dep.mode || ""}|${label}`;
+    let grp = map.get(key);
+    if (!grp) {
+      grp = { key, label, lineId: dep.lineId, mode: dep.mode, items: [] };
+      map.set(key, grp);
+    }
+    if (grp.items.length < 2) grp.items.push(dep);
+  }
+  return Array.from(map.values());
+}
+
+function NearbyStationSlide({
+  item,
+  slideRef,
+  onStartDepartureTracking,
+  onSetOrigin,
+  onOpenStationDetail,
+}) {
+  const station = item.station;
+  const directionGroups = useMemo(
+    () => groupDeparturesByDirection(item.departures),
+    [item.departures]
+  );
+  const [selectedDirKey, setSelectedDirKey] = useState(() => directionGroups[0]?.key || "");
+
+  useEffect(() => {
+    if (
+      directionGroups.length > 0 &&
+      !directionGroups.some((g) => g.key === selectedDirKey)
+    ) {
+      setSelectedDirKey(directionGroups[0].key);
+    }
+  }, [directionGroups, selectedDirKey]);
+
+  const activeDir =
+    directionGroups.find((g) => g.key === selectedDirKey) || directionGroups[0] || null;
+  const visibleDepartures = activeDir ? activeDir.items.slice(0, 2) : [];
+
+  return (
+    <div ref={slideRef} className="w-full shrink-0 snap-start snap-always space-y-2.5 px-3.5 py-3">
+      {directionGroups.length > 1 && (
+        <div
+          role="tablist"
+          aria-label={`Pilih arah di ${station.name}`}
+          className="ptj-no-scrollbar flex items-center gap-1 overflow-x-auto overscroll-x-contain rounded-xl bg-muted/60 p-1"
+        >
+          {directionGroups.map((grp) => {
+            const selected = grp.key === activeDir?.key;
+            return (
+              <button
+                key={grp.key}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => setSelectedDirKey(grp.key)}
+                className={`inline-flex min-h-8 flex-1 shrink-0 cursor-pointer touch-manipulation items-center justify-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                  selected
+                    ? "bg-card text-foreground shadow-2xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <ModeRingBadge mode={grp.mode} lineId={grp.lineId} size="2xs" />
+                <span className="whitespace-nowrap">{grp.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {visibleDepartures.length > 0 ? (
+        <ul className="space-y-1.5" aria-label={`2 jadwal terdekat di ${station.name}`}>
+          {visibleDepartures.map((dep) => {
+            const vis = getLineVisual(dep.lineId, dep.mode);
+            return (
+              <li
+                key={dep.id}
+                className="flex items-center gap-2.5 rounded-xl border border-border/70 bg-background/70 px-2.5 py-2"
+              >
+                <ModeRingBadge mode={dep.mode} lineId={dep.lineId} size="xs" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate text-xs font-bold text-foreground">
+                      {dep.dest || dep.lineName}
+                    </span>
+                    {dep.trainId && (
+                      <Badge
+                        variant="secondary"
+                        className="h-4 shrink-0 px-1.5 text-[10px] font-bold tabular-nums text-muted-foreground"
+                      >
+                        KA {dep.trainId}
+                      </Badge>
+                    )}
+                  </div>
+                  <p className="truncate text-[11px] text-muted-foreground">
+                    {[
+                      vis?.code || null,
+                      dep.platform || null,
+                      dep.via || (!dep.platform ? dep.lineName : null),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                </div>
+                <div className="shrink-0 text-right">
+                  <p className="text-xs font-extrabold tabular-nums text-foreground">
+                    {dep.time}
+                  </p>
+                  <p
+                    className={`text-[11px] font-bold tabular-nums ${
+                      dep.isNow ? "text-primary" : "text-muted-foreground"
+                    }`}
+                  >
+                    {formatMinutesBadge(dep.minutesLeft, dep.isNow)}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="icon-sm"
+                  title={`Mulai tracking ${dep.dest || dep.lineName} (${dep.time})`}
+                  aria-label={`Mulai tracking ke ${dep.dest || dep.lineName} pukul ${dep.time}`}
+                  onClick={() => onStartDepartureTracking(station, dep)}
+                  className="size-11 shrink-0 cursor-pointer touch-manipulation rounded-xl text-primary hover:bg-primary hover:text-primary-foreground md:size-8"
+                >
+                  <Navigation className="size-4 md:size-3.5" aria-hidden="true" />
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <div className="rounded-xl border border-border/70 bg-muted/40 px-3 py-3 text-center text-xs text-muted-foreground">
+          {item.isOperationalEnded
+            ? "Jam operasional hari ini telah berakhir. Jadwal berikutnya mulai besok pagi."
+            : "Belum ada jadwal keberangkatan tersedia untuk stasiun ini."}
+        </div>
+      )}
+
+      <div className="flex items-center gap-2 pt-0.5">
+        <Button
+          type="button"
+          size="sm"
+          variant="default"
+          onClick={() => onSetOrigin(station.id)}
+          className="h-11 flex-1 cursor-pointer touch-manipulation gap-1.5 rounded-xl text-xs font-bold md:h-9"
+        >
+          <Compass className="size-3.5" aria-hidden="true" />
+          Jadikan asal
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => onOpenStationDetail(station.id)}
+          className="h-11 flex-1 cursor-pointer touch-manipulation rounded-xl text-xs font-bold md:h-9"
+        >
+          Jadwal lengkap
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export default function NearbyRadarCard({
   radar,
   onClose,
   onRefresh,
-  onSelectStationOption,
   onStartDepartureTracking,
   onSetOrigin,
   onOpenStationDetail,
   floating = false,
 }) {
+  const slides = useMemo(() => {
+    if (!radar?.stations?.length) {
+      return radar?.active
+        ? [
+            {
+              ...radar.active,
+              departures: radar.departures || [],
+              isOperationalEnded: Boolean(radar.isOperationalEnded),
+            },
+          ]
+        : [];
+    }
+    return radar.stations.map((item) => ({
+      ...item,
+      departures: item.departures ?? (item.station.id === radar.active?.station?.id ? radar.departures : []),
+      isOperationalEnded:
+        item.isOperationalEnded ??
+        (item.station.id === radar.active?.station?.id ? Boolean(radar.isOperationalEnded) : false),
+    }));
+  }, [radar]);
+
+  const [slideIdx, setSlideIdx] = useState(0);
+  const [activeSlideHeight, setActiveSlideHeight] = useState(null);
+  const trackRef = useRef(null);
+  const slideRefs = useRef([]);
+  const firstSlideId = slides[0]?.station?.id || "";
+
+  useEffect(() => {
+    setSlideIdx(0);
+    if (trackRef.current) trackRef.current.scrollLeft = 0;
+  }, [firstSlideId, slides.length]);
+
+  const safeIdx = Math.min(slideIdx, Math.max(0, slides.length - 1));
+
+  useEffect(() => {
+    const el = slideRefs.current[safeIdx];
+    if (!el) {
+      setActiveSlideHeight(null);
+      return undefined;
+    }
+    const measure = () => setActiveSlideHeight(el.offsetHeight);
+    measure();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [safeIdx, slides.length, radar?.open, radar?.locating, radar?.error]);
+
   if (!radar?.open) return null;
 
-  const active = radar.active;
-  const activeStation = active?.station || null;
+  const currentSlide = slides[safeIdx] || null;
+  const activeStation = currentSlide?.station || null;
   const stationCodes = activeStation ? getStationCodes(activeStation) : [];
-  const hasSecondary = Boolean(radar.secondary && radar.stations?.length > 1);
+
+  const handleTrackScroll = () => {
+    const el = trackRef.current;
+    if (!el || el.clientWidth <= 0) return;
+    const nextIdx = Math.max(
+      0,
+      Math.min(slides.length - 1, Math.round(el.scrollLeft / el.clientWidth))
+    );
+    if (nextIdx !== slideIdx) setSlideIdx(nextIdx);
+  };
+
+  const scrollToSlide = (idx) => {
+    setSlideIdx(idx);
+    const el = trackRef.current;
+    if (!el) return;
+    const reduceMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    el.scrollTo({
+      left: idx * el.clientWidth,
+      behavior: reduceMotion ? "auto" : "smooth",
+    });
+  };
 
   return (
     <Card
       size="sm"
       role="region"
-      aria-label="Radar keberangkatan stasiun terdekat"
-      className={`gap-0 overflow-hidden rounded-2xl border border-border/80 bg-card py-0 ring-0 ${
-        floating ? "bg-card/95 shadow-xl backdrop-blur-md" : "shadow-xs"
+      aria-label="Stasiun terdekat"
+      className={`gap-0 overflow-hidden border border-border/80 bg-card py-0 ring-0 ${
+        floating
+          ? "rounded-3xl bg-card/95 shadow-lg backdrop-blur-md"
+          : "rounded-2xl shadow-xs"
       }`}
     >
       <CardHeader className="flex flex-row items-center justify-between gap-2 bg-muted/40 px-3.5 py-2.5">
-        <div className="flex min-w-0 items-center gap-2">
-          <span
-            aria-hidden="true"
-            className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/12 text-primary"
-          >
-            <Radar className={`size-4 ${radar.locating ? "animate-pulse" : ""}`} />
-          </span>
+        <div className="flex min-w-0 items-center gap-2.5">
+          {activeStation && !radar.locating ? (
+            stationCodes.length > 0 ? (
+              <StationRingCluster station={activeStation} codes={stationCodes} size="sm" />
+            ) : (
+              <ModeRingBadge mode={activeStation.mode} size="sm" />
+            )
+          ) : (
+            <span
+              aria-hidden="true"
+              className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/12 text-primary"
+            >
+              <Radar className={`size-4 ${radar.locating ? "animate-pulse" : ""}`} />
+            </span>
+          )}
           <div className="min-w-0">
             <CardTitle className="truncate text-[13px] font-extrabold text-foreground">
               {activeStation ? activeStation.name : "Stasiun Terdekat"}
             </CardTitle>
-            <p className="truncate text-[11px] font-medium text-muted-foreground">
+            <p className="truncate text-[11px] font-medium tabular-nums text-muted-foreground">
               {radar.locating
                 ? "Mengunci lokasi GPS…"
-                : active
-                  ? `Jarak ${formatDistanceLabel(active.meters)} · Keberangkatan berikutnya`
-                  : "Papan keberangkatan instan"}
+                : currentSlide
+                  ? `Jalan kaki ${formatDistanceLabel(currentSlide.meters)}`
+                  : "Keberangkatan berikutnya"}
             </p>
           </div>
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
-          {active && !radar.locating && (
-            <Badge
-              variant="secondary"
-              className="hidden h-5 px-2 text-[11px] font-bold tabular-nums text-foreground sm:inline-flex"
-            >
-              {formatDistanceLabel(active.meters)}
-            </Badge>
-          )}
           <Button
             type="button"
             variant="ghost"
             size="icon-sm"
-            aria-label="Perbarui radar stasiun terdekat"
+            aria-label="Perbarui stasiun terdekat"
             title="Perbarui lokasi & jadwal"
             disabled={radar.locating}
             onClick={onRefresh}
-            className="size-10 cursor-pointer rounded-full text-muted-foreground hover:text-foreground md:size-8"
+            className="size-11 cursor-pointer touch-manipulation rounded-full text-muted-foreground hover:text-foreground md:size-8"
           >
             <RefreshCw
               className={`size-4 md:size-3.5 ${radar.locating ? "animate-spin" : ""}`}
@@ -106,9 +345,9 @@ export default function NearbyRadarCard({
             type="button"
             variant="ghost"
             size="icon-sm"
-            aria-label="Tutup radar stasiun terdekat"
+            aria-label="Tutup kartu stasiun terdekat"
             onClick={onClose}
-            className="size-10 cursor-pointer rounded-full text-muted-foreground hover:text-foreground md:size-8"
+            className="size-11 cursor-pointer touch-manipulation rounded-full text-muted-foreground hover:text-foreground md:size-8"
           >
             <X className="size-4 md:size-3.5" aria-hidden="true" />
           </Button>
@@ -117,14 +356,14 @@ export default function NearbyRadarCard({
 
       <Separator />
 
-      <CardContent className="space-y-2.5 px-3.5 py-3">
-        {radar.locating ? (
-          <div className="space-y-2" role="status" aria-live="polite">
-            <Skeleton className="h-11 w-full rounded-xl" />
-            <Skeleton className="h-11 w-full rounded-xl" />
-            <Skeleton className="h-11 w-full rounded-xl" />
-          </div>
-        ) : radar.error ? (
+      {radar.locating ? (
+        <CardContent className="space-y-2 px-3.5 py-3" role="status" aria-live="polite">
+          <Skeleton className="h-9 w-full rounded-xl" />
+          <Skeleton className="h-12 w-full rounded-xl" />
+          <Skeleton className="h-12 w-full rounded-xl" />
+        </CardContent>
+      ) : radar.error ? (
+        <CardContent className="px-3.5 py-3">
           <div
             role="status"
             aria-live="polite"
@@ -146,139 +385,55 @@ export default function NearbyRadarCard({
               </Button>
             </div>
           </div>
-        ) : activeStation ? (
-          <>
-            {hasSecondary && (
-              <div
-                role="group"
-                aria-label="Pilih stasiun terdekat di sekitar"
-                className="flex flex-wrap items-center gap-1.5"
-              >
-                {radar.stations.map((item) => {
-                  const isCurrent = item.station.id === activeStation.id;
-                  return (
-                    <Button
-                      key={item.station.id}
-                      type="button"
-                      size="sm"
-                      variant={isCurrent ? "default" : "outline"}
-                      aria-pressed={isCurrent}
-                      onClick={() => onSelectStationOption(item.station.id)}
-                      className="h-9 max-w-full cursor-pointer rounded-full px-3 text-xs font-bold"
-                    >
-                      <span className="truncate">{item.station.name}</span>
-                      <span className="shrink-0 opacity-80 tabular-nums">
-                        {formatDistanceLabel(item.meters)}
-                      </span>
-                    </Button>
-                  );
-                })}
-              </div>
-            )}
+        </CardContent>
+      ) : slides.length > 0 ? (
+        <div>
+          <div
+            ref={trackRef}
+            onScroll={handleTrackScroll}
+            style={activeSlideHeight ? { height: `${activeSlideHeight}px` } : undefined}
+            className="ptj-no-scrollbar flex snap-x snap-mandatory items-start overflow-x-auto overflow-y-hidden overscroll-x-contain transition-[height] duration-200 ease-out"
+          >
+            {slides.map((item, idx) => (
+              <NearbyStationSlide
+                key={item.station.id}
+                item={item}
+                slideRef={(node) => {
+                  slideRefs.current[idx] = node;
+                }}
+                onStartDepartureTracking={onStartDepartureTracking}
+                onSetOrigin={onSetOrigin}
+                onOpenStationDetail={onOpenStationDetail}
+              />
+            ))}
+          </div>
 
-            <div className="flex items-center gap-2">
-              {stationCodes.length > 0 ? (
-                <StationRingCluster station={activeStation} codes={stationCodes} size="sm" />
-              ) : (
-                <ModeRingBadge mode={activeStation.mode} size="sm" />
-              )}
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-xs font-bold text-foreground">{activeStation.name}</p>
-                <p className="truncate text-[11px] text-muted-foreground">
-                  {formatDistanceLabel(active.meters)}
-                  {radar.dateLabel ? ` · ${radar.dateLabel}` : ""}
-                </p>
-              </div>
+          {slides.length > 1 && (
+            <div
+              role="tablist"
+              aria-label="Geser stasiun terdekat"
+              className="flex items-center justify-center gap-1.5 border-t border-border/50 bg-muted/25 py-2"
+            >
+              {slides.map((item, idx) => {
+                const active = idx === safeIdx;
+                return (
+                  <button
+                    key={item.station.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    aria-label={`${item.station.name} (${formatDistanceLabel(item.meters)})`}
+                    onClick={() => scrollToSlide(idx)}
+                    className={`h-1.5 cursor-pointer touch-manipulation rounded-full transition-all ${
+                      active ? "w-5 bg-primary" : "w-1.5 bg-muted-foreground/35 hover:bg-muted-foreground/60"
+                    }`}
+                  />
+                );
+              })}
             </div>
-
-            {radar.departures?.length > 0 ? (
-              <ul className="space-y-1.5" aria-label="Daftar keberangkatan berikutnya">
-                {radar.departures.map((dep) => {
-                  const vis = getLineVisual(dep.lineId, dep.mode);
-                  return (
-                    <li
-                      key={dep.id}
-                      className="flex items-center gap-2.5 rounded-xl border border-border/70 bg-background/70 px-2.5 py-2"
-                    >
-                      <ModeRingBadge mode={dep.mode} lineId={dep.lineId} size="xs" />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
-                          <span className="truncate text-xs font-bold text-foreground">
-                            {dep.dest || dep.lineName}
-                          </span>
-                          {dep.trainId && (
-                            <Badge
-                              variant="secondary"
-                              className="h-4 shrink-0 px-1.5 text-[10px] font-bold tabular-nums text-muted-foreground"
-                            >
-                              KA {dep.trainId}
-                            </Badge>
-                          )}
-                        </div>
-                        <p className="truncate text-[11px] text-muted-foreground">
-                          {vis?.code ? `${vis.code} · ` : ""}
-                          {dep.via || dep.platform || dep.lineName}
-                        </p>
-                      </div>
-                      <div className="shrink-0 text-right">
-                        <p className="text-xs font-extrabold tabular-nums text-foreground">
-                          {dep.time}
-                        </p>
-                        <p
-                          className={`text-[11px] font-bold tabular-nums ${
-                            dep.isNow ? "text-primary" : "text-muted-foreground"
-                          }`}
-                        >
-                          {formatMinutesBadge(dep.minutesLeft, dep.isNow)}
-                        </p>
-                      </div>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="icon-sm"
-                        title={`Mulai tracking ${dep.dest || dep.lineName} (${dep.time})`}
-                        aria-label={`Mulai tracking ke ${dep.dest || dep.lineName} pukul ${dep.time}`}
-                        onClick={() => onStartDepartureTracking(activeStation, dep)}
-                        className="size-10 shrink-0 cursor-pointer rounded-xl text-primary hover:bg-primary hover:text-primary-foreground md:size-8"
-                      >
-                        <Navigation className="size-4 md:size-3.5" aria-hidden="true" />
-                      </Button>
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : (
-              <div className="rounded-xl border border-border/70 bg-muted/40 px-3 py-3 text-center text-xs text-muted-foreground">
-                {radar.isOperationalEnded
-                  ? "Jam operasional hari ini telah berakhir. Jadwal berikutnya mulai besok pagi."
-                  : "Belum ada jadwal keberangkatan tersedia untuk stasiun ini."}
-              </div>
-            )}
-
-            <div className="flex items-center gap-2 pt-0.5">
-              <Button
-                type="button"
-                size="sm"
-                variant="default"
-                onClick={() => onSetOrigin(activeStation.id)}
-                className="h-10 flex-1 cursor-pointer gap-1.5 rounded-xl text-xs font-bold md:h-9"
-              >
-                <Compass className="size-3.5" aria-hidden="true" />
-                Jadikan asal
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => onOpenStationDetail(activeStation.id)}
-                className="h-10 flex-1 cursor-pointer rounded-xl text-xs font-bold md:h-9"
-              >
-                Jadwal lengkap
-              </Button>
-            </div>
-          </>
-        ) : null}
-      </CardContent>
+          )}
+        </div>
+      ) : null}
     </Card>
   );
 }
