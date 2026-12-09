@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
+  ChevronLeft,
+  ChevronRight,
   Compass,
   Navigation,
   Radar,
@@ -408,30 +410,61 @@ export default function NearbyRadarCard({
             ))}
           </div>
 
-          {slides.length > 1 && (
-            <div
-              role="tablist"
-              aria-label="Geser stasiun terdekat"
-              className="flex items-center justify-center gap-1.5 border-t border-border/50 bg-muted/25 py-2"
-            >
-              {slides.map((item, idx) => {
-                const active = idx === safeIdx;
-                return (
+          {slides.length > 1 && (() => {
+            const hasNext = safeIdx < slides.length - 1;
+            const targetIdx = hasNext ? safeIdx + 1 : safeIdx - 1;
+            const neighbor = slides[targetIdx];
+            return (
+              <div className="flex items-center justify-between gap-2 border-t border-border/50 bg-muted/25 px-3.5 py-1.5">
+                <div
+                  role="tablist"
+                  aria-label="Geser stasiun terdekat"
+                  className="flex shrink-0 items-center gap-1.5"
+                >
+                  {slides.map((item, idx) => {
+                    const active = idx === safeIdx;
+                    return (
+                      <button
+                        key={item.station.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        aria-label={`${item.station.name} (${formatDistanceLabel(item.meters)})`}
+                        onClick={() => scrollToSlide(idx)}
+                        className={`h-1.5 cursor-pointer touch-manipulation rounded-full transition-all ${
+                          active
+                            ? "w-5 bg-primary"
+                            : "w-1.5 bg-muted-foreground/35 hover:bg-muted-foreground/60"
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
+
+                {neighbor && (
                   <button
-                    key={item.station.id}
                     type="button"
-                    role="tab"
-                    aria-selected={active}
-                    aria-label={`${item.station.name} (${formatDistanceLabel(item.meters)})`}
-                    onClick={() => scrollToSlide(idx)}
-                    className={`h-1.5 cursor-pointer touch-manipulation rounded-full transition-all ${
-                      active ? "w-5 bg-primary" : "w-1.5 bg-muted-foreground/35 hover:bg-muted-foreground/60"
-                    }`}
-                  />
-                );
-              })}
-            </div>
-          )}
+                    onClick={() => scrollToSlide(targetIdx)}
+                    className="inline-flex min-h-8 min-w-0 cursor-pointer touch-manipulation items-center gap-1.5 rounded-lg px-1.5 py-1 text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
+                  >
+                    {!hasNext && <ChevronLeft className="size-3.5 shrink-0" aria-hidden="true" />}
+                    <ModeRingBadge
+                      mode={neighbor.station.mode}
+                      lineId={neighbor.station.lines?.[0] || null}
+                      size="2xs"
+                    />
+                    <span className="truncate text-foreground">{neighbor.station.name}</span>
+                    {Number.isFinite(neighbor.meters) && (
+                      <span className="shrink-0 tabular-nums opacity-80">
+                        {formatDistanceLabel(neighbor.meters)}
+                      </span>
+                    )}
+                    {hasNext && <ChevronRight className="size-3.5 shrink-0" aria-hidden="true" />}
+                  </button>
+                )}
+              </div>
+            );
+          })()}
         </div>
       ) : null}
     </Card>
