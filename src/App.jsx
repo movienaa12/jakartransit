@@ -55,7 +55,7 @@ import {
   StationExtraCodePills,
   StationRingCluster,
 } from "@/components/DetailPanels.jsx";
-import RoutePlanner from "@/components/RoutePlanner.jsx";
+import RoutePlanner, { HubTransitSwipeCard } from "@/components/RoutePlanner.jsx";
 import { createTransitMap } from "@/lib/map.js";
 import {
   applyScheduleDepartureClick,
@@ -71,6 +71,7 @@ import {
   findQuickOnboardStation,
   findRouteOptions,
   getActiveLegTrainCandidates,
+  getHubTransitGroups,
   getLineDisplayName,
   getLineFareInfo,
   getLineRouteLabel,
@@ -79,7 +80,6 @@ import {
   getRouteDayDepartures,
   getStationCodes,
   getTransitHandoffDepartures,
-  getUpcomingHubTransitOptions,
   GPS_LOW_ACCURACY_METERS,
   HUB_TRANSIT_MAX_FUTURE_MINUTES,
   isSchedulePeriod,
@@ -1003,50 +1003,58 @@ export default function App() {
     clockTick,
   ]);
 
-  const hubTransitStation = useMemo(() => {
+  const hubTransitMeta = useMemo(() => {
     if (!activeTrackingSession || trackingProgress?.isArrived) return null;
     if (trackingProgress?.transitHandoff) return null;
     if (trackingProgress?.quickHubTransit?.station) {
-      return trackingProgress.quickHubTransit.station;
+      return {
+        station: trackingProgress.quickHubTransit.station,
+        partnerStations: trackingProgress.quickHubTransit.partnerStations || [],
+        arrivalSec: null,
+        isAtHub: true,
+      };
     }
     if (trackingProgress?.upcomingTransitPreview?.kind === "hub_option") {
-      return trackingProgress.upcomingTransitPreview.transitStation || null;
+      const station = trackingProgress.upcomingTransitPreview.transitStation || null;
+      if (!station) return null;
+      return {
+        station,
+        partnerStations: trackingProgress.upcomingTransitPreview.partnerStations || [],
+        arrivalSec: trackingProgress.upcomingTransitPreview.arrivalSec ?? null,
+        isAtHub: false,
+      };
     }
     return null;
   }, [
     activeTrackingSession,
     trackingProgress?.isArrived,
     trackingProgress?.transitHandoff,
-    trackingProgress?.quickHubTransit?.station,
-    trackingProgress?.upcomingTransitPreview?.kind,
-    trackingProgress?.upcomingTransitPreview?.transitStation,
+    trackingProgress?.quickHubTransit,
+    trackingProgress?.upcomingTransitPreview,
   ]);
 
-  const hubTransitOptions = useMemo(() => {
-    if (!activeTrackingSession || !hubTransitStation) return [];
+  const hubTransitStation = hubTransitMeta?.station || null;
+
+  const hubTransitGroups = useMemo(() => {
+    if (!activeTrackingSession || !hubTransitMeta?.station) return [];
     const currentLineId =
       activeTrackingSession.route?.legs?.find((l) => l.type === "ride")?.line?.id || null;
-    const isAtHub = Boolean(trackingProgress?.quickHubTransit?.station);
-    const hubArrivalSec = isAtHub
-      ? null
-      : trackingProgress?.upcomingTransitPreview?.kind === "hub_option"
-        ? trackingProgress.upcomingTransitPreview.arrivalSec
-        : null;
-    const lookupNow = resolveTransitLookupNow(nowWIB(), hubArrivalSec);
-    return getUpcomingHubTransitOptions(hubTransitStation, {
+    const lookupNow = resolveTransitLookupNow(
+      nowWIB(),
+      hubTransitMeta.isAtHub ? null : hubTransitMeta.arrivalSec
+    );
+    return getHubTransitGroups(hubTransitMeta.station, {
+      partnerStations: hubTransitMeta.partnerStations,
       currentLineId,
       stationById,
       lineById,
       now: lookupNow,
       maxFutureMinutes: HUB_TRANSIT_MAX_FUTURE_MINUTES,
-      limit: 3,
+      perLineLimit: 2,
     });
   }, [
     activeTrackingSession,
-    hubTransitStation,
-    trackingProgress?.quickHubTransit?.station,
-    trackingProgress?.upcomingTransitPreview?.kind,
-    trackingProgress?.upcomingTransitPreview?.arrivalSec,
+    hubTransitMeta,
     stationById,
     lineById,
     clockTick,
@@ -1732,7 +1740,7 @@ export default function App() {
                     trackingProgress={trackingProgress}
                     transitHandoffDepartures={transitHandoffDepartures}
                     hubTransitStation={hubTransitStation}
-                    hubTransitOptions={hubTransitOptions}
+                    hubTransitGroups={hubTransitGroups}
                     onConfirmTransitHandoff={handleConfirmTransitHandoff}
                     onSelectHubTransitOption={handleConfirmQuickOnboard}
                     onOpenHubTransit={handleOpenHubTransit}
@@ -2455,71 +2463,17 @@ export default function App() {
                   </p>
                 )}
 
-                {/* Pilihan kereta lanjutan terdekat di hub (Quick Onboard) dalam 1 daftar terpadu */}
-                {!trackingProgress.isArrived &&
-                  !hudHandoff &&
-                  hubTransitStation && (
-                    <div className="mt-2.5 border-t border-border/60 pt-2">
-                      <div className="mb-1.5 flex items-center justify-between gap-2">
-                        <span className="truncate text-[11px] font-semibold text-muted-foreground tabular-nums">
-                          Lanjutan · {hubTransitStation.name}
-                          {!trackingProgress.quickHubTransit && hudPreview?.arrivalTime
-                            ? ` · tiba ~${hudPreview.arrivalTime}`
-                            : ""}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => handleOpenHubTransit(hubTransitStation)}
-                          className="inline-flex shrink-0 cursor-pointer items-center gap-0.5 text-[11px] font-semibold text-primary hover:underline"
-                        >
-                          Lainnya
-                          <ChevronRight className="size-3" aria-hidden="true" />
-                        </button>
-                      </div>
-                      {hubTransitOptions.length > 0 ? (
-                        <div className="divide-y divide-border/50 overflow-hidden rounded-xl border border-border/60 bg-muted/35">
-                          {hubTransitOptions.slice(0, 2).map((opt) => (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              onClick={() => handleConfirmQuickOnboard(opt)}
-                              className="flex min-h-9 w-full cursor-pointer items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-muted/80"
-                            >
-                              <span className="flex min-w-0 items-center gap-1.5">
-                                {opt.line && (
-                                  <ModeRingBadge
-                                    mode={opt.line.mode || "krl"}
-                                    line={opt.line}
-                                    size="xs"
-                                  />
-                                )}
-                                <span className="truncate font-semibold text-foreground">
-                                  {opt.terminusName || opt.dest}
-                                </span>
-                                {opt.trainId && (
-                                  <span className="shrink-0 text-[11px] font-medium tabular-nums text-muted-foreground">
-                                    KA {opt.trainId}
-                                  </span>
-                                )}
-                              </span>
-                              <span className="shrink-0 font-bold tabular-nums text-primary">
-                                {opt.departureTime}
-                              </span>
-                            </button>
-                          ))}
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => handleOpenHubTransit(hubTransitStation)}
-                          className="flex min-h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-xl bg-muted/40 px-2.5 py-1.5 text-left text-[11px] font-semibold text-foreground hover:bg-muted"
-                        >
-                          <span className="truncate">Lihat jadwal lanjutan di {hubTransitStation.name}</span>
-                          <ChevronRight className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-                        </button>
-                      )}
-                    </div>
-                  )}
+                {/* Pilihan kereta lanjutan terdekat di hub (Quick Onboard) 1 kartu swipe horizontal per moda/line */}
+                {!trackingProgress.isArrived && !hudHandoff && hubTransitStation && (
+                  <HubTransitSwipeCard
+                    station={hubTransitStation}
+                    arrivalTime={!trackingProgress.quickHubTransit ? hudPreview?.arrivalTime || null : null}
+                    groups={hubTransitGroups}
+                    onSelectOption={handleConfirmQuickOnboard}
+                    onOpenMore={handleOpenHubTransit}
+                    compact
+                  />
+                )}
               </div>
             );
           })()}

@@ -24,10 +24,12 @@ import {
   formatRupiah,
   getActiveLegTrainCandidates,
   getDepartureTripStops,
+  getHubTransitGroups,
   getLineDisplayName,
   getLineFareInfo,
   getLineVisual,
   getMapTopologyMeta,
+  getOfficialCrossModePartners,
   getQuickOnboardOptions,
   getRouteDayDepartures,
   getStationBoard,
@@ -3519,6 +3521,229 @@ test("KA 5519 field scenario: mid-trip train swap at Manggarai reconciles baseli
     assert.equal(syncedNow.progress.delayOffsetMinutes, 0);
     assert.equal(syncedNow.progress.nextStop.stationId, sud.id);
     assert.equal(syncedNow.progress.nextStopEtaSec, sudStop.relSec);
+  } finally {
+    globalThis.window = prevWindow;
+  }
+});
+
+test("evaluateTrackingProgress suppresses irrelevant cross-mode hub recommendations while cruising mid-segment and activates official hubs at station", () => {
+  const loadWin = (rel, marker) => {
+    const txt = fs.readFileSync(new URL(rel, import.meta.url), "utf8");
+    const i = txt.lastIndexOf(marker);
+    const b = txt.indexOf("{", i);
+    return JSON.parse(txt.slice(b, txt.lastIndexOf("}") + 1));
+  };
+
+  const jng = data.stations.find((s) => s.id === "4797813240");
+  const mtr = data.stations.find((s) => s.mode === "krl" && s.name === "Matraman");
+  const mri = data.stations.find((s) => s.mode === "krl" && s.name === "Manggarai");
+  const sud = data.stations.find((s) => s.mode === "krl" && s.name === "Sudirman");
+  const bni = data.stations.find((s) => s.mode === "krl" && s.name === "BNI City");
+  const thb = byName("Tanah Abang");
+  assert.ok(jng && mtr && mri && sud && bni && thb);
+
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    TRANSIT_DATA: data,
+    TRANSIT_GAPEKA: loadWin("../../js/gapeka.js", "window.TRANSIT_GAPEKA"),
+    TRANSIT_RELASI: loadWin("../../js/relasi.js", "window.TRANSIT_RELASI"),
+    TRANSIT_TIMETABLES: loadWin("../../js/timetables.js", "window.TRANSIT_TIMETABLES"),
+    TRANSIT_PLATFORMS: loadWin("../../js/platforms.js", "window.TRANSIT_PLATFORMS"),
+  };
+  try {
+    const route = {
+      from: jng,
+      to: thb,
+      departSec: 7 * 3600,
+      departTime: "07:00",
+      arriveSec: 7 * 3600 + 25 * 60,
+      arriveTime: "07:25",
+      legs: [
+        {
+          type: "ride",
+          line: lineById["krl-C"],
+          trainId: "5519",
+          departSec: 7 * 3600,
+          departTime: "07:00",
+          arriveSec: 7 * 3600 + 25 * 60,
+          arriveTime: "07:25",
+          minutes: 25,
+          stops: [jng, mtr, mri, sud, bni, thb],
+          stopTimes: [
+            { sec: 7 * 3600, time: "07:00" },
+            { sec: 7 * 3600 + 5 * 60, time: "07:05" },
+            { sec: 7 * 3600 + 11 * 60, time: "07:11" },
+            { sec: 7 * 3600 + 16 * 60, time: "07:16" },
+            { sec: 7 * 3600 + 19 * 60, time: "07:19" },
+            { sec: 7 * 3600 + 25 * 60, time: "07:25" },
+          ],
+        },
+      ],
+    };
+    const session = createTrackingSession(route, {
+      startedAt: 1700000000000,
+      isQuickOnboard: true,
+    });
+
+    // Titik tengah petak Jatinegara -> Matraman, dengan stasiun lintas moda sintetis hanya 60m dari rel (bukan simpul stasiun)
+    const midJngMtr = {
+      lat: (jng.lat + mtr.lat) / 2,
+      lng: (jng.lng + mtr.lng) / 2,
+    };
+    const offRouteFakeLrt = {
+      id: "fake-lrt-mid-segment",
+      name: "Stasiun Sintetis Tengah Petak",
+      mode: "lrt-jakarta",
+      lines: ["lrt-S"],
+      lat: midJngMtr.lat + 0.0005,
+      lng: midJngMtr.lng,
+      operational: true,
+    };
+    assert.ok(haversineMeters(midJngMtr, offRouteFakeLrt) < 100);
+    assert.ok(haversineMeters(midJngMtr, jng) > GPS_HUB_TRANSIT_RADIUS_METERS);
+    assert.ok(haversineMeters(midJngMtr, mtr) > GPS_HUB_TRANSIT_RADIUS_METERS);
+
+    const poolWithFake = [...data.stations, offRouteFakeLrt];
+
+    // 1. Kereta aktif melaju ~45 km/j (12.5 m/s) di tengah petak Jatinegara -> Matraman (nextStop Matraman bukan hub):
+    // Tidak boleh memunculkan quickHubTransit dari koordinat mentah maupun preview hub jauh di depan
+    const pCruisingMid = evaluateTrackingProgress(
+      session,
+      { ...midJngMtr, accuracy: 15, speed: 12.5, timestamp: 1700000120000 },
+      null,
+      7 * 3600 + 2 * 60,
+      { allStations: poolWithFake }
+    );
+    assert.equal(pCruisingMid.quickHubTransit, null);
+    assert.equal(pCruisingMid.upcomingTransitPreview, null);
+
+    // 2. Kereta melaju di petak Matraman -> Manggarai (nextStop adalah hub Manggarai -> stopsUntilTransit === 1):
+    // Pratinjau Manggarai muncul dengan partner lintas moda resmi (LRT Jakarta Manggarai), belum quickHubTransit
+    const pAtMtr = evaluateTrackingProgress(
+      session,
+      { lat: mtr.lat, lng: mtr.lng, accuracy: 15, speed: 0, timestamp: 1700000300000 },
+      pCruisingMid,
+      7 * 3600 + 5 * 60,
+      { allStations: data.stations }
+    );
+    const midMtrMri = {
+      lat: (mtr.lat + mri.lat) / 2,
+      lng: (mtr.lng + mri.lng) / 2,
+    };
+    const pApproachMri = evaluateTrackingProgress(
+      session,
+      { ...midMtrMri, accuracy: 15, speed: 12, timestamp: 1700000420000 },
+      pAtMtr,
+      7 * 3600 + 8 * 60,
+      { allStations: data.stations }
+    );
+    assert.equal(pApproachMri.quickHubTransit, null);
+    assert.equal(pApproachMri.upcomingTransitPreview?.kind, "hub_option");
+    assert.equal(pApproachMri.upcomingTransitPreview?.transitStationName, "Manggarai");
+    assert.ok(
+      pApproachMri.upcomingTransitPreview?.partnerStations?.some((p) => p.mode === "lrt-jakarta")
+    );
+
+    // 3. Tiba / berhenti di Stasiun Manggarai (<= 300m): quickHubTransit aktif dengan partner resmi LRT Jakarta
+    const pAtMri = evaluateTrackingProgress(
+      session,
+      { lat: mri.lat, lng: mri.lng, accuracy: 15, speed: 0, timestamp: 1700000660000 },
+      pApproachMri,
+      7 * 3600 + 11 * 60,
+      { allStations: data.stations }
+    );
+    assert.ok(pAtMri.quickHubTransit);
+    assert.equal(pAtMri.quickHubTransit.stationId, mri.id);
+    assert.ok(pAtMri.quickHubTransit.partnerStations.some((p) => p.mode === "lrt-jakarta"));
+
+    // 4. Kereta sudah melaju meninggalkan Manggarai (> 150m, ~40 km/j) ke arah Sudirman:
+    // quickHubTransit Manggarai tidak boleh menempel terus saat kereta sudah melaju
+    const segMriSud = haversineMeters(mri, sud);
+    const frac220 = 220 / segMriSud;
+    const leavingMri = {
+      lat: mri.lat + (sud.lat - mri.lat) * frac220,
+      lng: mri.lng + (sud.lng - mri.lng) * frac220,
+    };
+    const pLeavingMri = evaluateTrackingProgress(
+      session,
+      { ...leavingMri, accuracy: 15, speed: 11.5, timestamp: 1700000720000 },
+      pAtMri,
+      7 * 3600 + 12 * 60,
+      { allStations: data.stations }
+    );
+    assert.equal(pLeavingMri.quickHubTransit, null);
+  } finally {
+    globalThis.window = prevWindow;
+  }
+});
+
+test("getHubTransitGroups groups multi-mode hub options per line with max 2 items per slide at Manggarai and Sudirman/Dukuh Atas", () => {
+  const loadWin = (rel, marker) => {
+    const txt = fs.readFileSync(new URL(rel, import.meta.url), "utf8");
+    const i = txt.lastIndexOf(marker);
+    const b = txt.indexOf("{", i);
+    return JSON.parse(txt.slice(b, txt.lastIndexOf("}") + 1));
+  };
+
+  const stById = Object.fromEntries(data.stations.map((s) => [s.id, s]));
+  const mri = data.stations.find((s) => s.mode === "krl" && s.name === "Manggarai");
+  const sud = data.stations.find((s) => s.mode === "krl" && s.name === "Sudirman");
+  assert.ok(mri && sud);
+
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    TRANSIT_DATA: data,
+    TRANSIT_GAPEKA: loadWin("../../js/gapeka.js", "window.TRANSIT_GAPEKA"),
+    TRANSIT_RELASI: loadWin("../../js/relasi.js", "window.TRANSIT_RELASI"),
+    TRANSIT_TIMETABLES: loadWin("../../js/timetables.js", "window.TRANSIT_TIMETABLES"),
+    TRANSIT_PLATFORMS: loadWin("../../js/platforms.js", "window.TRANSIT_PLATFORMS"),
+  };
+  try {
+    const now0800 = { sec: 8 * 3600, dow: 2, d: 8, m: 12, y: 2026 };
+
+    // 1. Manggarai (tiba dari krl-C): dikelompokkan per line (krl-B, krl-A, lrt-S), tanpa krl-C, maks 2 item per slide
+    const mriPartners = getOfficialCrossModePartners(mri, data.stations);
+    assert.ok(mriPartners.some((p) => p.mode === "lrt-jakarta"));
+    const mriGroups = getHubTransitGroups(mri, {
+      partnerStations: mriPartners,
+      currentLineId: "krl-C",
+      stationById: stById,
+      lineById,
+      now: now0800,
+      perLineLimit: 2,
+    });
+    const mriLineIds = mriGroups.map((g) => g.lineId);
+    assert.equal(mriLineIds.includes("krl-C"), false, "current line krl-C must be excluded");
+    assert.ok(mriLineIds.includes("krl-B"), `expected krl-B in Manggarai groups, got ${mriLineIds}`);
+    assert.ok(mriLineIds.includes("lrt-S"), `expected lrt-S in Manggarai groups, got ${mriLineIds}`);
+    for (const g of mriGroups) {
+      assert.ok(g.items.length >= 1 && g.items.length <= 2, `expected 1..2 items for ${g.lineId}`);
+      assert.ok(g.shortLabel && g.station);
+    }
+
+    // 2. Sudirman / Dukuh Atas (tiba dari krl-C): menyatukan MRT + LRT Jabodebek (BK & CB) per slide tanpa krl-C
+    const sudPartners = getOfficialCrossModePartners(sud, data.stations);
+    assert.ok(sudPartners.some((p) => p.mode === "mrt"));
+    assert.ok(sudPartners.some((p) => p.mode === "lrt-jabodebek"));
+    const sudGroups = getHubTransitGroups(sud, {
+      partnerStations: sudPartners,
+      currentLineId: "krl-C",
+      stationById: stById,
+      lineById,
+      now: now0800,
+      perLineLimit: 2,
+    });
+    const sudLineIds = sudGroups.map((g) => g.lineId);
+    assert.equal(sudLineIds.includes("krl-C"), false, "current line krl-C must be excluded at Sudirman");
+    assert.ok(sudLineIds.includes("mrt-M"), `expected mrt-M at Sudirman/Dukuh Atas, got ${sudLineIds}`);
+    assert.ok(
+      sudLineIds.includes("lrt-BK") || sudLineIds.includes("lrt-CB"),
+      `expected LRT Jabodebek at Sudirman/Dukuh Atas, got ${sudLineIds}`
+    );
+    for (const g of sudGroups) {
+      assert.ok(g.items.length >= 1 && g.items.length <= 2, `expected 1..2 items for ${g.lineId}`);
+      assert.equal(g.isCrossMode, true);
+    }
   } finally {
     globalThis.window = prevWindow;
   }

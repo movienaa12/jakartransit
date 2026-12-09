@@ -370,6 +370,193 @@ function formatPlanDate(iso, todayIso, tomorrowIso) {
   return { label: shortDate, shortDate, dayType };
 }
 
+export function HubTransitSwipeCard({
+  station,
+  arrivalTime = null,
+  groups = [],
+  onSelectOption,
+  onOpenMore,
+  compact = false,
+}) {
+  const [activeIdx, setActiveIdx] = useState(0);
+  const trackRef = useRef(null);
+
+  useEffect(() => {
+    setActiveIdx(0);
+    if (trackRef.current) trackRef.current.scrollLeft = 0;
+  }, [station?.id]);
+
+  useEffect(() => {
+    if (activeIdx >= groups.length && groups.length > 0) {
+      setActiveIdx(0);
+      if (trackRef.current) trackRef.current.scrollLeft = 0;
+    }
+  }, [activeIdx, groups.length]);
+
+  if (!station) return null;
+
+  const safeIdx = Math.min(activeIdx, Math.max(0, groups.length - 1));
+  const activeGroup = groups[safeIdx] || null;
+  const moreStation = activeGroup?.station || station;
+
+  const handleSelectTab = (idx) => {
+    setActiveIdx(idx);
+    const el = trackRef.current;
+    if (!el) return;
+    const reduceMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    el.scrollTo({
+      left: idx * el.clientWidth,
+      behavior: reduceMotion ? "auto" : "smooth",
+    });
+  };
+
+  const handleTrackScroll = () => {
+    const el = trackRef.current;
+    if (!el || el.clientWidth <= 0) return;
+    const nextIdx = Math.max(0, Math.min(groups.length - 1, Math.round(el.scrollLeft / el.clientWidth)));
+    if (nextIdx !== activeIdx) setActiveIdx(nextIdx);
+  };
+
+  return (
+    <div
+      className={
+        compact
+          ? "mt-2.5 border-t border-border/60 pt-2"
+          : "space-y-2 rounded-2xl border border-border/70 bg-muted/25 px-3 py-2.5"
+      }
+    >
+      <div className={`flex items-center justify-between gap-2 ${compact ? "mb-1.5" : "text-xs"}`}>
+        <span
+          className={`flex min-w-0 items-center gap-1.5 truncate tabular-nums ${
+            compact
+              ? "text-[11px] font-semibold text-muted-foreground"
+              : "font-semibold text-foreground"
+          }`}
+        >
+          {!compact && <Repeat className="size-3.5 shrink-0 text-primary" aria-hidden="true" />}
+          <span className="truncate">
+            Lanjutan · {station.name}
+            {arrivalTime ? ` · tiba ~${arrivalTime}` : ""}
+          </span>
+        </span>
+        <button
+          type="button"
+          onClick={() => onOpenMore?.(moreStation)}
+          className="inline-flex min-h-7 shrink-0 cursor-pointer touch-manipulation items-center gap-0.5 rounded-lg px-1 text-[11px] font-semibold text-primary hover:underline"
+        >
+          Lainnya
+          <ChevronRight className={compact ? "size-3" : "size-3.5"} aria-hidden="true" />
+        </button>
+      </div>
+
+      {groups.length > 0 ? (
+        <>
+          {groups.length > 1 && (
+            <div
+              role="tablist"
+              aria-label={`Pilih jalur lanjutan di ${station.name}`}
+              className="ptj-no-scrollbar mb-1.5 flex items-center gap-1.5 overflow-x-auto overscroll-x-contain pb-0.5"
+            >
+              {groups.map((grp, idx) => {
+                const selected = idx === safeIdx;
+                return (
+                  <button
+                    key={grp.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    onClick={() => handleSelectTab(idx)}
+                    className={`inline-flex min-h-8 shrink-0 cursor-pointer touch-manipulation items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold transition-colors md:min-h-7 ${
+                      selected
+                        ? "bg-primary text-primary-foreground shadow-2xs"
+                        : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
+                    }`}
+                  >
+                    {grp.line && (
+                      <ModeRingBadge
+                        mode={grp.line.mode || grp.mode || "krl"}
+                        line={grp.line}
+                        size="2xs"
+                      />
+                    )}
+                    <span className="whitespace-nowrap">{grp.shortLabel}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <div
+            ref={trackRef}
+            onScroll={handleTrackScroll}
+            className="ptj-no-scrollbar flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain rounded-xl border border-border/60"
+          >
+            {groups.map((grp) => (
+              <div
+                key={grp.id}
+                role="tabpanel"
+                aria-label={`${grp.shortLabel} di ${grp.stationName}`}
+                className={`w-full shrink-0 snap-start snap-always divide-y divide-border/50 ${
+                  compact ? "bg-muted/35" : "bg-card/80"
+                }`}
+              >
+                {grp.items.slice(0, 2).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onSelectOption?.(opt)}
+                    className={`flex w-full cursor-pointer touch-manipulation items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs transition-colors ${
+                      compact
+                        ? "min-h-10 hover:bg-muted/80 md:min-h-9"
+                        : "min-h-11 hover:bg-muted/60 md:min-h-9"
+                    }`}
+                  >
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      {opt.line && (
+                        <ModeRingBadge
+                          mode={opt.line.mode || "krl"}
+                          line={opt.line}
+                          size="xs"
+                        />
+                      )}
+                      <span className="truncate font-semibold text-foreground">
+                        {opt.terminusName || opt.dest}
+                      </span>
+                      {opt.trainId && (
+                        <span className="shrink-0 text-[11px] font-medium tabular-nums text-muted-foreground">
+                          KA {opt.trainId}
+                        </span>
+                      )}
+                    </span>
+                    <span className="shrink-0 font-bold tabular-nums text-primary">
+                      {opt.departureTime}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ))}
+          </div>
+        </>
+      ) : (
+        <button
+          type="button"
+          onClick={() => onOpenMore?.(station)}
+          className={`flex min-h-10 w-full cursor-pointer touch-manipulation items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-[11px] font-semibold transition-colors md:min-h-9 ${
+            compact
+              ? "bg-muted/40 text-foreground hover:bg-muted"
+              : "bg-card/80 text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+          }`}
+        >
+          <span className="truncate">Lihat jadwal lanjutan di {station.name}</span>
+          <ChevronRight className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+        </button>
+      )}
+    </div>
+  );
+}
+
 export default function RoutePlanner({
   stations,
   stationById,
@@ -396,7 +583,7 @@ export default function RoutePlanner({
   trackingProgress = null,
   transitHandoffDepartures = [],
   hubTransitStation = null,
-  hubTransitOptions = [],
+  hubTransitGroups = [],
   onConfirmTransitHandoff,
   onSelectHubTransitOption,
   onOpenHubTransit,
@@ -1025,72 +1212,16 @@ export default function RoutePlanner({
                 </div>
               )}
 
-              {/* Kereta Lanjutan Terdekat di Hub (Quick Onboard) langsung tampil tanpa ketuk dulu */}
+              {/* Kereta Lanjutan Terdekat di Hub (Quick Onboard) 1 kartu swipe horizontal per moda/line */}
               {!trackingProgress.isArrived && !handoff && hubTransitStation && (
-                <div className="space-y-1.5 rounded-2xl border border-border/70 bg-muted/25 px-3 py-2.5">
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="flex min-w-0 items-center gap-1.5 font-semibold text-foreground">
-                      <Repeat className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-                      <span className="truncate tabular-nums">
-                        Lanjutan · {hubTransitStation.name}
-                        {!trackingProgress.quickHubTransit && preview?.arrivalTime
-                          ? ` · tiba ~${preview.arrivalTime}`
-                          : ""}
-                      </span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => onOpenHubTransit?.(hubTransitStation)}
-                      className="inline-flex shrink-0 cursor-pointer items-center gap-0.5 text-[11px] font-semibold text-primary hover:underline"
-                    >
-                      Lainnya
-                      <ChevronRight className="size-3.5" aria-hidden="true" />
-                    </button>
-                  </div>
-
-                  {hubTransitOptions.length > 0 ? (
-                    <div className="divide-y divide-border/50 overflow-hidden rounded-xl border border-border/60 bg-card/80">
-                      {hubTransitOptions.slice(0, 3).map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => onSelectHubTransitOption?.(opt)}
-                          className="flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-muted/60 md:min-h-9"
-                        >
-                          <span className="flex min-w-0 items-center gap-1.5">
-                            {opt.line && (
-                              <ModeRingBadge
-                                mode={opt.line.mode || "krl"}
-                                line={opt.line}
-                                size="xs"
-                              />
-                            )}
-                            <span className="truncate font-semibold text-foreground">
-                              {opt.terminusName || opt.dest}
-                            </span>
-                            {opt.trainId && (
-                              <span className="shrink-0 text-[11px] font-medium tabular-nums text-muted-foreground">
-                                KA {opt.trainId}
-                              </span>
-                            )}
-                          </span>
-                          <span className="shrink-0 font-bold tabular-nums text-primary">
-                            {opt.departureTime}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => onOpenHubTransit?.(hubTransitStation)}
-                      className="flex min-h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-xl bg-card/80 px-2.5 py-1.5 text-left text-xs font-medium text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-                    >
-                      <span className="truncate">Lihat jadwal lanjutan di {hubTransitStation.name}</span>
-                      <ChevronRight className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-                    </button>
-                  )}
-                </div>
+                <HubTransitSwipeCard
+                  station={hubTransitStation}
+                  arrivalTime={!trackingProgress.quickHubTransit ? preview?.arrivalTime || null : null}
+                  groups={hubTransitGroups}
+                  onSelectOption={onSelectHubTransitOption}
+                  onOpenMore={onOpenHubTransit}
+                  compact={false}
+                />
               )}
 
               <div className="flex items-center gap-2">

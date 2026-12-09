@@ -4752,6 +4752,138 @@ export function getTransitHandoffDepartures(
 }
 
 export const HUB_TRANSIT_MAX_FUTURE_MINUTES = 30;
+export const OFFICIAL_HUB_CROSS_MODE_MAX_METERS = 550;
+export const GPS_HUB_CRUISE_SPEED_KMH = 15;
+
+export function getOfficialCrossModePartners(
+  station,
+  allStations = [],
+  maxMeters = OFFICIAL_HUB_CROSS_MODE_MAX_METERS
+) {
+  if (!station || !isStationOperational(station)) return [];
+  if (!Number.isFinite(station.lat) || !Number.isFinite(station.lng)) return [];
+  if (!Array.isArray(allStations) || allStations.length === 0) return [];
+  if (station.mode === "tj" || station.mode === "bsd") return [];
+
+  const partners = [];
+  for (const st of allStations) {
+    if (!st || st.id === station.id || !isStationOperational(st)) continue;
+    if (st.mode === "tj" || st.mode === "bsd" || st.mode === station.mode) continue;
+    if (!Number.isFinite(st.lat) || !Number.isFinite(st.lng)) continue;
+    const meters = Math.round(haversineMeters(station, st));
+    if (meters <= maxMeters) {
+      partners.push({ station: st, meters });
+    }
+  }
+  partners.sort((a, b) => a.meters - b.meters || a.station.name.localeCompare(b.station.name, "id"));
+  return partners.map((p) => p.station);
+}
+
+const HUB_LINE_SHORT_LABELS = {
+  "krl-B": "Lin Bogor",
+  "krl-C": "Lin Cikarang",
+  "krl-R": "Lin Rangkas",
+  "krl-T": "Lin Tangerang",
+  "krl-TP": "Lin Priok",
+  "krl-A": "Basoetta",
+  "krl-LW": "Walahar",
+  "krl-LJ": "Jatiluhur",
+  "krl-LM": "Merak",
+  "mrt-M": "MRT",
+  "lrt-BK": "LRT Bekasi",
+  "lrt-CB": "LRT Cibubur",
+  "lrt-S": "LRT Jakarta",
+  "kalayang-CGK": "Kalayang",
+};
+
+export function getHubTransitGroups(
+  station,
+  {
+    partnerStations = [],
+    currentLineId = null,
+    stationById = {},
+    lineById = {},
+    now = nowWIB(),
+    maxFutureMinutes = HUB_TRANSIT_MAX_FUTURE_MINUTES,
+    perLineLimit = 2,
+  } = {}
+) {
+  if (!station || !isStationOperational(station)) return [];
+
+  const stationsToScan = [];
+  const primaryHasOtherLine = !currentLineId || (station.lines || []).some((id) => id !== currentLineId);
+  if (primaryHasOtherLine) {
+    stationsToScan.push({ station, excludeLineId: currentLineId, isCrossMode: false });
+  }
+  const seenStationIds = new Set([station.id]);
+  for (const partner of partnerStations || []) {
+    if (!partner || seenStationIds.has(partner.id) || !isStationOperational(partner)) continue;
+    seenStationIds.add(partner.id);
+    stationsToScan.push({
+      station: partner,
+      excludeLineId: null,
+      isCrossMode: partner.mode !== station.mode,
+    });
+  }
+
+  const byLine = new Map();
+  for (const src of stationsToScan) {
+    const opts = getUpcomingHubTransitOptions(src.station, {
+      currentLineId: src.excludeLineId,
+      stationById,
+      lineById,
+      now,
+      maxFutureMinutes,
+      limit: 12,
+    });
+    for (const opt of opts) {
+      if (src.excludeLineId && opt.lineId === src.excludeLineId) continue;
+      let bucket = byLine.get(opt.lineId);
+      if (!bucket) {
+        const vis = getLineVisual(opt.line || opt.lineId, opt.line?.mode);
+        bucket = {
+          id: opt.lineId,
+          lineId: opt.lineId,
+          line: opt.line,
+          mode: opt.line?.mode || src.station.mode,
+          code: vis.code,
+          shortLabel: HUB_LINE_SHORT_LABELS[opt.lineId] || opt.lineName || opt.lineId,
+          station: src.station,
+          stationName: src.station.name,
+          isCrossMode: src.isCrossMode,
+          items: [],
+          seenItemIds: new Set(),
+        };
+        byLine.set(opt.lineId, bucket);
+      }
+      if (!bucket.seenItemIds.has(opt.id)) {
+        bucket.seenItemIds.add(opt.id);
+        bucket.items.push({ ...opt, sourceStation: src.station });
+      }
+    }
+  }
+
+  return Array.from(byLine.values())
+    .sort((a, b) => {
+      const ra = LINE_ORDER_RANK[a.lineId] ?? 99;
+      const rb = LINE_ORDER_RANK[b.lineId] ?? 99;
+      if (ra !== rb) return ra - rb;
+      return a.shortLabel.localeCompare(b.shortLabel, "id");
+    })
+    .map((g) => ({
+      id: g.id,
+      lineId: g.lineId,
+      line: g.line,
+      mode: g.mode,
+      code: g.code,
+      shortLabel: g.shortLabel,
+      station: g.station,
+      stationName: g.stationName,
+      isCrossMode: g.isCrossMode,
+      totalCount: g.items.length,
+      items: g.items.slice(0, Math.max(1, perLineLimit)),
+    }));
+}
 
 export function resolveTransitLookupNow(now = nowWIB(), arrivalSec = null) {
   const base = now || nowWIB();
@@ -5799,33 +5931,48 @@ export function evaluateTrackingProgress(
       }
     }
 
-    // Opsi transit cepat untuk sesi single-leg "Udah di kereta" di radius <= 300m dari stasiun hub
+    // Opsi transit cepat untuk sesi single-leg "Udah di kereta":
+    // Hanya evaluasi stasiun pada rute aktif (stasiun saat ini / berikutnya) dan simpul integrasi resmi (<= 450m),
+    // bukan kedekatan koordinat mentah saat kereta sedang aktif melaju di petak antar-stasiun.
     if (!isArrived && session.isQuickOnboard && (session.transfers?.length || 0) === 0) {
       const currentLineId = session.route?.legs?.find((l) => l.type === "ride")?.line?.id || null;
-      const pool = Array.isArray(options.allStations) && options.allStations.length > 0
-        ? options.allStations
-        : stops.map((s) => s.station).filter(Boolean);
-      let bestHub = null;
-      let bestHubDist = Infinity;
-      for (const st of pool) {
-        if (!st || !isStationOperational(st)) continue;
-        if (!Number.isFinite(st.lat) || !Number.isFinite(st.lng)) continue;
-        const hasOtherCorridor = (st.lines || []).some((id) => id !== currentLineId);
-        if (!hasOtherCorridor) continue;
-        const d = haversineMeters(coords, st);
-        if (d <= GPS_HUB_TRANSIT_RADIUS_METERS && d < bestHubDist) {
-          bestHubDist = d;
-          bestHub = st;
+      const allStationsPool = Array.isArray(options.allStations) ? options.allStations : [];
+      const currRouteSt = stops[passedStopIndex]?.station || null;
+      const nextRouteSt = passedStopIndex < lastIdx ? stops[passedStopIndex + 1]?.station : null;
+      const isActivelyCruising =
+        Number.isFinite(speedKmh) && speedKmh >= GPS_HUB_CRUISE_SPEED_KMH && !isStopped;
+
+      const routeHubCandidates = [];
+      if (currRouteSt && isStationOperational(currRouteSt) && Number.isFinite(currRouteSt.lat) && Number.isFinite(currRouteSt.lng)) {
+        const dCurr = haversineMeters(coords, currRouteSt);
+        // Jika kereta sudah aktif melaju meninggalkan stasiun sebelumnya (> 150m), jangan tampilkan hub stasiun yang baru ditinggalkan.
+        const maxCurrDist = isActivelyCruising ? 150 : GPS_HUB_TRANSIT_RADIUS_METERS;
+        if (dCurr <= maxCurrDist) {
+          routeHubCandidates.push({ station: currRouteSt, dist: dCurr });
         }
       }
-      if (bestHub) {
+      if (nextRouteSt && isStationOperational(nextRouteSt) && Number.isFinite(nextRouteSt.lat) && Number.isFinite(nextRouteSt.lng)) {
+        const dNext = haversineMeters(coords, nextRouteSt);
+        if (dNext <= GPS_HUB_TRANSIT_RADIUS_METERS) {
+          routeHubCandidates.push({ station: nextRouteSt, dist: dNext });
+        }
+      }
+
+      routeHubCandidates.sort((a, b) => a.dist - b.dist);
+      for (const cand of routeHubCandidates) {
+        const st = cand.station;
+        const hasOtherCorridor = (st.lines || []).some((id) => id !== currentLineId);
+        const partnerStations = getOfficialCrossModePartners(st, allStationsPool);
+        if (!hasOtherCorridor && partnerStations.length === 0) continue;
         quickHubTransit = {
-          station: bestHub,
-          stationId: bestHub.id,
-          stationName: bestHub.name,
-          distanceMeters: Math.round(bestHubDist),
-          promptText: `Transit di ${bestHub.name}? Pilih arah lanjutan.`,
+          station: st,
+          stationId: st.id,
+          stationName: st.name,
+          distanceMeters: Math.round(cand.dist),
+          partnerStations,
+          promptText: `Transit di ${st.name}? Pilih arah lanjutan.`,
         };
+        break;
       }
     }
   } else {
@@ -6007,12 +6154,24 @@ export function evaluateTrackingProgress(
       };
     } else if (session.isQuickOnboard && (session.transfers?.length || 0) === 0 && !quickHubTransit) {
       const currentLineId = session.route?.legs?.find((l) => l.type === "ride")?.line?.id || null;
-      for (let i = passedStopIndex + 1; i < stops.length; i++) {
+      const allStationsPool = Array.isArray(options.allStations) ? options.allStations : [];
+      const isCruisingMidSegment =
+        !isLowSignal &&
+        Number.isFinite(speedKmh) &&
+        speedKmh >= GPS_HUB_CRUISE_SPEED_KMH &&
+        !isStopped &&
+        (distanceToNearestMeters === null || distanceToNearestMeters > GPS_HUB_TRANSIT_RADIUS_METERS);
+      const maxScanIdx = isCruisingMidSegment
+        ? Math.min(stops.length - 1, passedStopIndex + 1)
+        : stops.length - 1;
+
+      for (let i = passedStopIndex + 1; i <= maxScanIdx; i++) {
         const candidateStop = stops[i];
         const st = candidateStop?.station;
         if (!st || !isStationOperational(st)) continue;
         const otherLines = (st.lines || []).filter((id) => id !== currentLineId);
-        if (otherLines.length === 0) continue;
+        const partnerStations = getOfficialCrossModePartners(st, allStationsPool);
+        if (otherLines.length === 0 && partnerStations.length === 0) continue;
         const estHubSec = Number.isFinite(candidateStop.relSec)
           ? candidateStop.relSec + (hasDelayCalibration ? delayOffsetSec : 0)
           : null;
@@ -6024,6 +6183,7 @@ export function evaluateTrackingProgress(
           transferIndex: null,
           transitStation: st,
           transitStationName: st.name,
+          partnerStations,
           lineName: null,
           shortLineName: null,
           dest: null,
@@ -6032,7 +6192,7 @@ export function evaluateTrackingProgress(
           arrivalSec: estHubSec,
           arrivalTime: estHubTime,
           stopsUntilTransit: i - passedStopIndex,
-          otherLineCount: otherLines.length,
+          otherLineCount: otherLines.length + partnerStations.length,
           phase: "upcoming",
         };
         break;
