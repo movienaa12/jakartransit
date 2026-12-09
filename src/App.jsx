@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
+  ArrowLeftRight,
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  Clock,
   Compass,
   Crosshair,
   ExternalLink,
@@ -15,6 +17,7 @@ import {
   Minus,
   Moon,
   Plus,
+  RotateCcw,
   Search,
   Sun,
   Waypoints,
@@ -67,6 +70,7 @@ import {
   findNearestStation,
   findQuickOnboardStation,
   findRouteOptions,
+  getActiveLegTrainCandidates,
   getLineDisplayName,
   getLineFareInfo,
   getLineRouteLabel,
@@ -88,6 +92,7 @@ import {
   normalize,
   nowWIB,
   pickNearestTransitDeparture,
+  reconcileTrackingTrainSwitch,
   resolveScheduleFilterSec,
   resolveTrackableRoute,
   resolveTransitLookupNow,
@@ -248,6 +253,7 @@ export default function App() {
   const [trackingProgress, setTrackingProgress] = useState(null);
   const [trackingCompletedSummary, setTrackingCompletedSummary] = useState(null);
   const [showHudDetails, setShowHudDetails] = useState(false);
+  const [trainSwitchOpen, setTrainSwitchOpen] = useState(false);
   const [quickOnboard, setQuickOnboard] = useState({
     open: false,
     locating: false,
@@ -671,6 +677,7 @@ export default function App() {
       trackingProgressRef.current = initialProgress;
       setTrackingCompletedSummary(null);
       setShowHudDetails(false);
+      setTrainSwitchOpen(false);
       setActiveTrackingSession(session);
       setTrackingProgress(initialProgress);
       mapApiRef.current?.highlightRoute(session.route);
@@ -736,7 +743,14 @@ export default function App() {
               nextProgress = evaluateTrackingProgress(
                 confirmedSession,
                 fix,
-                nextProgress,
+                {
+                  ...nextProgress,
+                  delayOffsetMinutes: 0,
+                  hasDelayCalibration: false,
+                  delayStatusLabel: null,
+                  speedSamples: [],
+                  lastSpeedFix: null,
+                },
                 null,
                 { allStations: data?.stations }
               );
@@ -1047,10 +1061,20 @@ export default function App() {
       });
       trackingSessionRef.current = confirmedSession;
       setActiveTrackingSession(confirmedSession);
+      const prevProg = trackingProgressRef.current;
       const nextProgress = evaluateTrackingProgress(
         confirmedSession,
         lastGpsFixRef.current,
-        trackingProgressRef.current,
+        prevProg
+          ? {
+              ...prevProg,
+              delayOffsetMinutes: 0,
+              hasDelayCalibration: false,
+              delayStatusLabel: null,
+              speedSamples: [],
+              lastSpeedFix: null,
+            }
+          : null,
         null,
         { allStations: data?.stations }
       );
@@ -1105,6 +1129,39 @@ export default function App() {
     [stationById, lineById]
   );
 
+  const trainSwitchContext = useMemo(() => {
+    if (!trainSwitchOpen || !activeTrackingSession || trackingProgress?.isArrived) return null;
+    return getActiveLegTrainCandidates(activeTrackingSession, trackingProgress, {
+      stationById,
+      lineById,
+      now: nowWIB(),
+      includeRecentMinutes: 15,
+      maxFutureMinutes: 30,
+      limit: 5,
+    });
+  }, [trainSwitchOpen, activeTrackingSession, trackingProgress, stationById, lineById, clockTick]);
+
+  const handleSwitchTrackingTrain = useCallback(
+    (selection) => {
+      const currentSession = trackingSessionRef.current;
+      if (!currentSession) return;
+      const { session: nextSession, progress: nextProgress, reconciliation } =
+        reconcileTrackingTrainSwitch(currentSession, trackingProgressRef.current, selection, {
+          gpsFix: lastGpsFixRef.current,
+          allStations: data?.stations,
+        });
+      trackingSessionRef.current = nextSession;
+      trackingProgressRef.current = nextProgress;
+      setActiveTrackingSession(nextSession);
+      setTrackingProgress(nextProgress);
+      setTrainSwitchOpen(false);
+      if (reconciliation?.summaryText) {
+        showToast(reconciliation.summaryText, 3800);
+      }
+    },
+    [data, showToast]
+  );
+
   const handleStopTracking = useCallback(() => {
     if (watchIdRef.current !== null && navigator.geolocation) {
       navigator.geolocation.clearWatch(watchIdRef.current);
@@ -1113,6 +1170,7 @@ export default function App() {
     lastGpsFixRef.current = null;
     trackingSessionRef.current = null;
     trackingProgressRef.current = null;
+    setTrainSwitchOpen(false);
     setActiveTrackingSession(null);
     setTrackingProgress(null);
     showToast("Live tracking dihentikan · kembali ke filter jadwal");
@@ -1678,6 +1736,7 @@ export default function App() {
                     onConfirmTransitHandoff={handleConfirmTransitHandoff}
                     onSelectHubTransitOption={handleConfirmQuickOnboard}
                     onOpenHubTransit={handleOpenHubTransit}
+                    onOpenTrainSwitch={() => setTrainSwitchOpen(true)}
                     trackingEligibility={trackingEligibility}
                     trackingCompletedSummary={trackingCompletedSummary}
                     onDismissTrackingSummary={() => setTrackingCompletedSummary(null)}
@@ -2217,18 +2276,33 @@ export default function App() {
                       <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                     )}
                   </button>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="xs"
-                    onClick={handleStopTracking}
-                    className="h-9 shrink-0 cursor-pointer rounded-full px-3 text-[11px] font-semibold md:h-7 md:px-2.5"
-                  >
-                    Selesai
-                  </Button>
+                  <div className="flex shrink-0 items-center gap-2">
+                    {!trackingProgress.isArrived && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        aria-label="Ganti atau sesuaikan kereta"
+                        onClick={() => setTrainSwitchOpen(true)}
+                        className="h-9 shrink-0 cursor-pointer touch-manipulation rounded-full px-2.5 text-[11px] font-semibold md:h-7"
+                      >
+                        <ArrowLeftRight className="size-3" aria-hidden="true" />
+                        <span>Ganti KA</span>
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="xs"
+                      onClick={handleStopTracking}
+                      className="h-9 shrink-0 cursor-pointer touch-manipulation rounded-full px-3 text-[11px] font-semibold md:h-7 md:px-2.5"
+                    >
+                      Selesai
+                    </Button>
+                  </div>
                 </div>
 
-                {trackingProgress.delayStatusLabel && (
+                {trackingProgress.delayStatusLabel ? (
                   <p
                     className={`mt-1 text-[11px] font-semibold tabular-nums ${
                       trackingProgress.delayOffsetMinutes > 0
@@ -2238,7 +2312,11 @@ export default function App() {
                   >
                     {trackingProgress.delayStatusLabel}
                   </p>
-                )}
+                ) : activeTrackingSession.trainAdjustment?.summaryText ? (
+                  <p className="mt-1 truncate text-[11px] font-semibold text-primary">
+                    {activeTrackingSession.trainAdjustment.summaryText}
+                  </p>
+                ) : null}
 
                 {showHudDetails && (
                   <div className="mt-2 space-y-1 rounded-2xl bg-muted/50 px-3 py-2 text-[11px] text-muted-foreground">
@@ -2793,6 +2871,182 @@ export default function App() {
           })}
         </div>
       </nav>
+
+      {/* Dialog Ganti / Sesuaikan Kereta saat Live Tracking */}
+      <Dialog open={trainSwitchOpen} onOpenChange={setTrainSwitchOpen}>
+        <DialogContent className="flex max-h-[82dvh] flex-col gap-0 overflow-hidden rounded-3xl p-0 sm:max-w-md">
+          <DialogHeader className="shrink-0 border-b border-border px-5 pt-5 pr-12 pb-3.5">
+            <DialogTitle className="text-base font-extrabold tracking-tight">
+              Sesuaikan kereta
+              {trainSwitchContext?.anchorStation?.name
+                ? ` · ${trainSwitchContext.anchorStation.name}`
+                : ""}
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Rute ke{" "}
+              <span className="font-semibold text-foreground">
+                {trackingProgress?.destinationStationName ||
+                  activeTrackingSession?.route?.to?.name ||
+                  "tujuan"}
+              </span>{" "}
+              tetap aktif. Pilih kereta yang sedang dinaiki agar ETA langsung selaras.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="ptj-scroll min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4">
+            {trainSwitchContext ? (
+              <>
+                <div className="space-y-2">
+                  {trainSwitchContext.originalTrainId &&
+                    (trackingProgress?.delayOffsetMinutes !== 0 ||
+                      String(trainSwitchContext.currentTrainId || "") !==
+                        String(trainSwitchContext.originalTrainId)) && (
+                      <button
+                        type="button"
+                        onClick={() => handleSwitchTrackingTrain({ mode: "realign_original" })}
+                        className="flex min-h-12 w-full cursor-pointer touch-manipulation items-center gap-3 rounded-2xl border border-primary/35 bg-accent/55 px-3.5 py-2.5 text-left transition-colors hover:bg-accent"
+                      >
+                        <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
+                          <RotateCcw className="size-4" aria-hidden="true" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-xs font-bold text-foreground">
+                            Kembali ke ritme KA {trainSwitchContext.originalTrainId}
+                          </span>
+                          <span className="mt-0.5 block truncate text-[11px] text-muted-foreground tabular-nums">
+                            Hapus sisa selisih · acuan{" "}
+                            {trainSwitchContext.originalAnchorTime || activeTrackingSession?.departureTime}{" "}
+                            dari {trainSwitchContext.anchorStation.name}
+                          </span>
+                        </span>
+                      </button>
+                    )}
+
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchTrackingTrain({ mode: "sync_now" })}
+                    className="flex min-h-12 w-full cursor-pointer touch-manipulation items-center gap-3 rounded-2xl border border-border/80 bg-muted/40 px-3.5 py-2.5 text-left transition-colors hover:bg-muted"
+                  >
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-card text-foreground shadow-2xs">
+                      <Clock className="size-4" aria-hidden="true" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-xs font-bold text-foreground">
+                        Berangkat sekarang dari {trainSwitchContext.anchorStation.name}
+                      </span>
+                      <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
+                        Hitung ulang ETA dari jam sekarang tanpa sisa selisih
+                      </span>
+                    </span>
+                  </button>
+                </div>
+
+                {trainSwitchContext.candidates.length > 0 && (
+                  <div className="space-y-1.5">
+                    <p className="text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
+                      Kereta searah di {trainSwitchContext.anchorStation.name}
+                    </p>
+                    <div className="divide-y divide-border/60 overflow-hidden rounded-2xl border border-border/80 bg-card">
+                      {trainSwitchContext.candidates.map((cand) => {
+                        const statusText =
+                          cand.deltaMinutes < -1
+                            ? `Telat ~${Math.abs(cand.deltaMinutes)} mnt`
+                            : cand.deltaMinutes <= 1
+                              ? "Sekarang"
+                              : `+${cand.deltaMinutes} mnt`;
+                        return (
+                          <button
+                            key={cand.id}
+                            type="button"
+                            onClick={() =>
+                              handleSwitchTrackingTrain({ mode: "candidate", candidate: cand })
+                            }
+                            className="flex min-h-12 w-full cursor-pointer touch-manipulation items-center justify-between gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-muted/60"
+                          >
+                            <span className="flex min-w-0 items-center gap-2.5">
+                              {cand.line && (
+                                <ModeRingBadge
+                                  mode={cand.line.mode || "krl"}
+                                  line={cand.line}
+                                  size="xs"
+                                />
+                              )}
+                              <span className="min-w-0">
+                                <span className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-foreground">
+                                  <span className="truncate">
+                                    {cand.trainId ? `KA ${cand.trainId}` : cand.dest || "Kereta"}
+                                  </span>
+                                  {cand.isCurrentTrain && (
+                                    <Badge
+                                      variant="secondary"
+                                      className="h-4.5 px-1.5 text-[10px] font-bold"
+                                    >
+                                      Aktif
+                                    </Badge>
+                                  )}
+                                  {!cand.isCurrentTrain && cand.isOriginalTrain && (
+                                    <Badge
+                                      variant="outline"
+                                      className="h-4.5 border-primary/40 px-1.5 text-[10px] font-bold text-primary"
+                                    >
+                                      KA awal
+                                    </Badge>
+                                  )}
+                                  {!cand.isOriginalTrain &&
+                                    cand.alignsWithOriginal &&
+                                    trainSwitchContext.originalTrainId && (
+                                      <Badge
+                                        variant="outline"
+                                        className="h-4.5 border-primary/40 px-1.5 text-[10px] font-bold text-primary"
+                                      >
+                                        Selaras KA {trainSwitchContext.originalTrainId}
+                                      </Badge>
+                                    )}
+                                </span>
+                                <span className="mt-0.5 block truncate text-[11px] text-muted-foreground tabular-nums">
+                                  {cand.dest ? `Arah ${cand.dest}` : ""}
+                                  {cand.dest ? " · " : ""}
+                                  {statusText}
+                                  {cand.platform ? ` · P${cand.platform}` : ""}
+                                </span>
+                              </span>
+                            </span>
+                            <span className="shrink-0 text-right tabular-nums">
+                              <span className="block text-xs font-extrabold text-primary">
+                                {cand.departTime}
+                              </span>
+                              {cand.willReanchor && (
+                                <span className="block text-[10px] font-semibold text-muted-foreground">
+                                  → {cand.effectiveDepartTime}
+                                </span>
+                              )}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </>
+            ) : (
+              <p className="py-3 text-center text-xs text-muted-foreground">
+                Penyesuaian kereta tidak tersedia pada titik perjalanan ini.
+              </p>
+            )}
+          </div>
+
+          <DialogFooter className="mx-0 mb-0 shrink-0 rounded-none border-t border-border/60 px-5 py-3">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setTrainSwitchOpen(false)}
+              className="h-11 w-full cursor-pointer touch-manipulation rounded-xl text-xs font-semibold sm:w-auto md:h-9"
+            >
+              Tutup
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Dialog Tentang */}
       <Dialog open={aboutOpen} onOpenChange={setAboutOpen}>

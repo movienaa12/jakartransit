@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
+  ArrowLeftRight,
   ArrowRight,
   ArrowUpDown,
   CheckCircle2,
@@ -399,6 +400,7 @@ export default function RoutePlanner({
   onConfirmTransitHandoff,
   onSelectHubTransitOption,
   onOpenHubTransit,
+  onOpenTrainSwitch,
   trackingEligibility = null,
   trackingCompletedSummary = null,
   onDismissTrackingSummary,
@@ -804,7 +806,7 @@ export default function RoutePlanner({
                       )}
                     </span>
                   </button>
-                  {trackingProgress.delayStatusLabel && (
+                  {trackingProgress.delayStatusLabel ? (
                     <p
                       className={`mt-0.5 text-[11px] font-semibold tabular-nums ${
                         trackingProgress.delayOffsetMinutes > 0
@@ -814,7 +816,11 @@ export default function RoutePlanner({
                     >
                       {trackingProgress.delayStatusLabel}
                     </p>
-                  )}
+                  ) : activeTrackingSession.trainAdjustment?.summaryText ? (
+                    <p className="mt-0.5 truncate text-[11px] font-semibold text-primary">
+                      {activeTrackingSession.trainAdjustment.summaryText}
+                    </p>
+                  ) : null}
                   <p className="mt-0.5 truncate text-xs font-bold text-foreground">
                     {activeTrackingSession.route.from?.name} → {destName}
                   </p>
@@ -1094,17 +1100,30 @@ export default function RoutePlanner({
                   size="sm"
                   aria-pressed={activeTrackingSession.isFollowingMap}
                   onClick={onToggleFollowMap}
-                  className="h-11 flex-1 cursor-pointer rounded-xl text-xs font-semibold md:h-9"
+                  className="h-11 flex-1 cursor-pointer touch-manipulation rounded-xl text-xs font-semibold md:h-9"
                 >
                   <LocateFixed className="size-3.5" aria-hidden="true" />
                   {activeTrackingSession.isFollowingMap ? "Mengikuti peta" : "Ikuti peta"}
                 </Button>
+                {!trackingProgress.isArrived && onOpenTrainSwitch && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    aria-label="Ganti atau sesuaikan kereta"
+                    onClick={onOpenTrainSwitch}
+                    className="h-11 cursor-pointer touch-manipulation rounded-xl px-3 text-xs font-semibold md:h-9"
+                  >
+                    <ArrowLeftRight className="size-3.5" aria-hidden="true" />
+                    Ganti KA
+                  </Button>
+                )}
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
                   onClick={onFocusRoute}
-                  className="h-11 cursor-pointer rounded-xl px-3 text-xs font-semibold md:h-9"
+                  className="h-11 cursor-pointer touch-manipulation rounded-xl px-3 text-xs font-semibold md:h-9"
                 >
                   <Navigation className="size-3.5" aria-hidden="true" />
                   Fokus rute

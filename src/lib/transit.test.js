@@ -22,6 +22,7 @@ import {
   formatGpsSpeedLabel,
   formatQuickOnboardTimeStatus,
   formatRupiah,
+  getActiveLegTrainCandidates,
   getDepartureTripStops,
   getLineDisplayName,
   getLineFareInfo,
@@ -51,6 +52,7 @@ import {
   MODE_META,
   MODE_ORDER,
   pickNearestTransitDeparture,
+  reconcileTrackingTrainSwitch,
   resolveRelativeTripSec,
   resolveScheduleFilterSec,
   resolveTrackableRoute,
@@ -3344,4 +3346,180 @@ test("blendNextStopEtaWithSpeed and evaluateTrackingProgress blend speed calmly 
   );
   assert.equal(pLowSignal.signalStatus, "low");
   assert.equal(pLowSignal.nextStopRemainingMinutes, 7);
+});
+
+test("KA 5519 field scenario: mid-trip train swap at Manggarai reconciles baseline, clears Matraman delay offset, and detects rhythm alignment", () => {
+  const loadWin = (rel, marker) => {
+    const txt = fs.readFileSync(new URL(rel, import.meta.url), "utf8");
+    const i = txt.lastIndexOf(marker);
+    const b = txt.indexOf("{", i);
+    return JSON.parse(txt.slice(b, txt.lastIndexOf("}") + 1));
+  };
+
+  const stById = Object.fromEntries(data.stations.map((s) => [s.id, s]));
+  const jng = stById["4797813240"];
+  const mtr = data.stations.find((s) => s.mode === "krl" && s.name === "Matraman");
+  const mri = data.stations.find((s) => s.mode === "krl" && s.name === "Manggarai");
+  const sud = data.stations.find((s) => s.mode === "krl" && s.name === "Sudirman");
+  const thb = byName("Tanah Abang");
+  assert.ok(jng && mtr && mri && sud && thb);
+
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    TRANSIT_DATA: data,
+    TRANSIT_GAPEKA: loadWin("../../js/gapeka.js", "window.TRANSIT_GAPEKA"),
+    TRANSIT_RELASI: loadWin("../../js/relasi.js", "window.TRANSIT_RELASI"),
+    TRANSIT_TIMETABLES: loadWin("../../js/timetables.js", "window.TRANSIT_TIMETABLES"),
+    TRANSIT_PLATFORMS: loadWin("../../js/platforms.js", "window.TRANSIT_PLATFORMS"),
+  };
+  try {
+    // 1. Naik KA 5519 dari Jatinegara (06:48) menuju Tanah Abang via Manggarai
+    const opts = findRouteOptions(data, jng.id, thb.id, { sec: 6 * 3600 + 45 * 60, dow: 2, d: 8, m: 12, y: 2026 });
+    const baseRoute = opts.find((o) => !o.isLoopAlt && o.legs[0]?.trainId === "5519") || opts[0];
+    assert.ok(baseRoute);
+    assert.equal(baseRoute.legs[0].trainId, "5519");
+
+    const session = createTrackingSession(baseRoute, { startedAt: 1700000000000 });
+    assert.equal(session.trainId, "5519");
+    assert.equal(session.initialTrainId, "5519");
+
+    const mtrStop = session.stops.find((s) => s.stationId === mtr.id);
+    const mriStop = session.stops.find((s) => s.stationId === mri.id);
+    const sudStop = session.stops.find((s) => s.stationId === sud.id);
+    assert.ok(mtrStop && mriStop && sudStop);
+
+    // 2. Melambat/bermasalah di Matraman (+5 menit dari jadwal KA 5519 di Matraman)
+    const pAtJng = evaluateTrackingProgress(
+      session,
+      { lat: jng.lat, lng: jng.lng, accuracy: 15, timestamp: 1700000000000 },
+      null,
+      session.departureSec
+    );
+    const pDelayedAtMtr = evaluateTrackingProgress(
+      session,
+      { lat: mtr.lat, lng: mtr.lng, accuracy: 15, timestamp: 1700000600000 },
+      pAtJng,
+      mtrStop.relSec + 5 * 60
+    );
+    assert.equal(pDelayedAtMtr.passedStopIndex, 1);
+    assert.equal(pDelayedAtMtr.delayOffsetMinutes, 5);
+    assert.equal(pDelayedAtMtr.hasDelayCalibration, true);
+    assert.match(pDelayedAtMtr.delayStatusLabel, /\+5 mnt/);
+
+    // 3. Tiba di Manggarai tepat pukul 07:04 (jam jadwal KA 5519 di Manggarai); pengguna ingin pindah kereta lebih awal
+    const mriNowSec = mriStop.relSec; // 07:04
+    const pAtMri = evaluateTrackingProgress(
+      session,
+      { lat: mri.lat, lng: mri.lng, accuracy: 15, timestamp: 1700000900000 },
+      pDelayedAtMtr,
+      mriNowSec + 3 * 60 // sempat tersisa +3 mnt sebelum pindah
+    );
+    assert.equal(pAtMri.passedStopIndex, 2);
+    assert.equal(pAtMri.delayOffsetMinutes, 3);
+
+    const ctx = getActiveLegTrainCandidates(session, pAtMri, {
+      stationById: stById,
+      lineById,
+      now: { sec: mriNowSec, dow: 2, d: 8, m: 12, y: 2026 },
+      includeRecentMinutes: 15,
+      maxFutureMinutes: 30,
+      limit: 5,
+    });
+    assert.ok(ctx);
+    assert.equal(ctx.anchorStation.id, mri.id);
+    assert.equal(ctx.originalTrainId, "5519");
+
+    const cand5037 = ctx.candidates.find((c) => c.trainId === "5037");
+    const cand5519 = ctx.candidates.find((c) => c.trainId === "5519");
+    const cand5041 = ctx.candidates.find((c) => c.trainId === "5041");
+    assert.ok(cand5037, "expected delayed earlier train KA 5037 in Manggarai candidates");
+    assert.ok(cand5519, "expected original KA 5519 in Manggarai candidates");
+    assert.ok(cand5041, "expected upcoming KA 5041 in Manggarai candidates");
+    assert.equal(cand5037.willReanchor, true);
+    assert.equal(cand5037.alignsWithOriginal, true);
+    assert.equal(cand5519.isOriginalTrain, true);
+
+    // 4A. Pindah ke KA 5037 (jadwal 06:55, baru berangkat 07:04): rute Jatinegara -> Tanah Abang tidak direset,
+    // sisa offset Matraman hilang, ETA Sudirman selaras ritme KA 5519 tanpa lompat ke masa lalu
+    const switched5037 = reconcileTrackingTrainSwitch(
+      session,
+      pAtMri,
+      { mode: "candidate", candidate: cand5037 },
+      {
+        nowSec: mriNowSec,
+        gpsFix: { lat: mri.lat, lng: mri.lng, accuracy: 15, timestamp: 1700001000000 },
+        allStations: data.stations,
+      }
+    );
+    assert.equal(switched5037.session.lockedTripId, session.lockedTripId);
+    assert.equal(switched5037.session.route.from.id, jng.id);
+    assert.equal(switched5037.session.route.to.id, thb.id);
+    assert.equal(switched5037.session.trainId, "5037");
+    assert.equal(switched5037.session.initialTrainId, "5519");
+    assert.equal(switched5037.reconciliation.alignedWithOriginal, true);
+    assert.equal(switched5037.progress.delayOffsetMinutes, 0);
+    assert.equal(switched5037.progress.delayStatusLabel, null);
+    assert.equal(switched5037.progress.nextStop.stationId, sud.id);
+    assert.ok(
+      Math.abs(switched5037.progress.nextStopEtaSec - sudStop.relSec) <= 120,
+      `expected Sudirman ETA aligned near KA 5519 (${sudStop.relSec}s), got ${switched5037.progress.nextStopEtaSec}s`
+    );
+
+    // 4B. Setelah pindah, ternyata ritme sesuai lagi dengan KA 5519 -> "Kembali ke ritme KA 5519"
+    const realigned = reconcileTrackingTrainSwitch(
+      switched5037.session,
+      switched5037.progress,
+      { mode: "realign_original" },
+      {
+        nowSec: mriNowSec,
+        gpsFix: { lat: mri.lat, lng: mri.lng, accuracy: 15, timestamp: 1700001060000 },
+        allStations: data.stations,
+      }
+    );
+    assert.equal(realigned.session.trainId, "5519");
+    assert.equal(realigned.session.lockedTripId, session.lockedTripId);
+    assert.equal(realigned.reconciliation.alignedWithOriginal, true);
+    assert.equal(realigned.progress.delayOffsetMinutes, 0);
+    assert.equal(realigned.progress.nextStop.stationId, sud.id);
+    assert.equal(realigned.progress.nextStopEtaSec, sudStop.relSec);
+
+    // 4C. Pindah ke kereta lebih lambat/berikutnya (KA 5041 @ 07:14) saat masih menunggu di peron Manggarai (07:04):
+    // tidak boleh memicu offset negatif palsu (-10 mnt) sebelum kereta berangkat
+    const switched5041 = reconcileTrackingTrainSwitch(
+      session,
+      pAtMri,
+      { mode: "candidate", candidate: cand5041 },
+      {
+        nowSec: mriNowSec,
+        gpsFix: { lat: mri.lat, lng: mri.lng, accuracy: 15, timestamp: 1700001120000 },
+        allStations: data.stations,
+      }
+    );
+    assert.equal(switched5041.session.trainId, "5041");
+    assert.equal(switched5041.progress.delayOffsetMinutes, 0);
+    assert.equal(switched5041.progress.hasDelayCalibration, false);
+    assert.equal(switched5041.progress.delayStatusLabel, null);
+    assert.equal(switched5041.progress.nextStop.stationId, sud.id);
+    assert.equal(switched5041.progress.nextStopEtaSec, cand5041.stopTimes[1].sec);
+
+    // 4D. Mode cepat "sync_now" tanpa tahu nomor KA saat berangkat dari Manggarai tepat di slot KA 5519:
+    // sisa offset telat hilang & otomatis dikenali selaras dengan KA 5519
+    const syncedNow = reconcileTrackingTrainSwitch(
+      session,
+      pAtMri,
+      { mode: "sync_now" },
+      {
+        nowSec: mriNowSec,
+        gpsFix: { lat: mri.lat, lng: mri.lng, accuracy: 15, timestamp: 1700001180000 },
+        allStations: data.stations,
+      }
+    );
+    assert.equal(syncedNow.session.trainId, "5519");
+    assert.equal(syncedNow.reconciliation.alignedWithOriginal, true);
+    assert.equal(syncedNow.progress.delayOffsetMinutes, 0);
+    assert.equal(syncedNow.progress.nextStop.stationId, sud.id);
+    assert.equal(syncedNow.progress.nextStopEtaSec, sudStop.relSec);
+  } finally {
+    globalThis.window = prevWindow;
+  }
 });
