@@ -4080,6 +4080,130 @@ export const GPS_HUB_TRANSIT_RADIUS_METERS = 300;
 export const GPS_SNAP_TOLERANCE_METERS = 250;
 export const GPS_STATION_PASS_RADIUS_METERS = 200;
 export const QUICK_ONBOARD_GRACE_WINDOW_SEC = 120;
+export const GPS_SPEED_STOP_THRESHOLD_KMH = 4;
+export const GPS_SPEED_MAX_KMH = 110;
+export const GPS_SPEED_WINDOW_SIZE = 4;
+export const GPS_SPEED_MIN_DT_SEC = 1;
+export const GPS_SPEED_MAX_DT_SEC = 120;
+export const GPS_SPEED_ETA_MIN_KMH = 10;
+export const GPS_SPEED_ETA_BLEND_WEIGHT = 0.35;
+
+export function formatGpsSpeedLabel(speedKmh) {
+  if (!Number.isFinite(speedKmh) || speedKmh < 0) return null;
+  if (speedKmh < GPS_SPEED_STOP_THRESHOLD_KMH) return "Berhenti";
+  return `~${Math.round(speedKmh)} km/j`;
+}
+
+// Menghitung estimasi kecepatan (km/j) dari coords.speed (m/s) atau fallback Haversine/delta-waktu,
+// lengkap dengan filter outlier KRL/LRT (<= 110 km/j), moving average, dan threshold berhenti (< 4 km/j).
+export function estimateGpsSpeed(gpsFix, previousFix = null, previousSamples = []) {
+  const gapSec =
+    previousFix &&
+    Number.isFinite(previousFix.timestamp) &&
+    Number.isFinite(gpsFix?.timestamp)
+      ? (gpsFix.timestamp - previousFix.timestamp) / 1000
+      : null;
+  const isStaleHistory = gapSec !== null && gapSec > GPS_SPEED_MAX_DT_SEC;
+  const cleanPrevSamples =
+    !isStaleHistory && Array.isArray(previousSamples)
+      ? previousSamples
+          .filter((v) => Number.isFinite(v) && v >= 0 && v <= GPS_SPEED_MAX_KMH)
+          .slice(-GPS_SPEED_WINDOW_SIZE)
+      : [];
+
+  const summarize = (samples, { rawSpeedKmh = null, source = null, isOutlier = false } = {}) => {
+    if (!samples.length) {
+      return {
+        speedKmh: null,
+        rawSpeedKmh,
+        isStopped: false,
+        isOutlier,
+        source,
+        samples,
+        speedLabel: null,
+      };
+    }
+    const avg = samples.reduce((sum, v) => sum + v, 0) / samples.length;
+    const isStopped = avg < GPS_SPEED_STOP_THRESHOLD_KMH;
+    const speedKmh = isStopped ? 0 : Math.round(avg);
+    return {
+      speedKmh,
+      rawSpeedKmh,
+      isStopped,
+      isOutlier,
+      source,
+      samples,
+      speedLabel: formatGpsSpeedLabel(speedKmh),
+    };
+  };
+
+  if (!gpsFix || !Number.isFinite(gpsFix.lat) || !Number.isFinite(gpsFix.lng)) {
+    return summarize(cleanPrevSamples);
+  }
+  if (Number.isFinite(gpsFix.accuracy) && gpsFix.accuracy > GPS_LOW_ACCURACY_METERS) {
+    return summarize(cleanPrevSamples);
+  }
+
+  let rawSpeedKmh = null;
+  let source = null;
+
+  if (typeof gpsFix.speed === "number" && Number.isFinite(gpsFix.speed) && gpsFix.speed >= 0) {
+    rawSpeedKmh = gpsFix.speed * 3.6;
+    source = "coords";
+  } else if (
+    previousFix &&
+    Number.isFinite(previousFix.lat) &&
+    Number.isFinite(previousFix.lng) &&
+    Number.isFinite(previousFix.timestamp) &&
+    Number.isFinite(gpsFix.timestamp)
+  ) {
+    const dtSec = (gpsFix.timestamp - previousFix.timestamp) / 1000;
+    if (dtSec >= GPS_SPEED_MIN_DT_SEC && dtSec <= GPS_SPEED_MAX_DT_SEC) {
+      const distMeters = haversineMeters(previousFix, gpsFix);
+      rawSpeedKmh = (distMeters / dtSec) * 3.6;
+      source = "haversine";
+    }
+  }
+
+  if (rawSpeedKmh === null) {
+    return summarize(cleanPrevSamples);
+  }
+  if (rawSpeedKmh > GPS_SPEED_MAX_KMH) {
+    return summarize(cleanPrevSamples, { rawSpeedKmh, source, isOutlier: true });
+  }
+
+  const nextSamples = [...cleanPrevSamples, rawSpeedKmh].slice(-GPS_SPEED_WINDOW_SIZE);
+  return summarize(nextSamples, { rawSpeedKmh, source, isOutlier: false });
+}
+
+// Memadukan estimasi waktu tempuh normal antar-stasiun dengan kecepatan aktual yang sudah di-smooth
+// dan di-clamp agar ETA tetap stabil saat kereta melambat sementara di sinyal.
+export function blendNextStopEtaWithSpeed({
+  baseRemainingSec,
+  distanceMeters,
+  speedKmh,
+  blendWeight = GPS_SPEED_ETA_BLEND_WEIGHT,
+}) {
+  if (
+    !Number.isFinite(baseRemainingSec) ||
+    baseRemainingSec <= 0 ||
+    !Number.isFinite(distanceMeters) ||
+    distanceMeters <= GPS_STATION_PASS_RADIUS_METERS ||
+    !Number.isFinite(speedKmh) ||
+    speedKmh < GPS_SPEED_ETA_MIN_KMH
+  ) {
+    return baseRemainingSec;
+  }
+
+  const speedMps = speedKmh / 3.6;
+  const speedBasedSec = distanceMeters / speedMps;
+  const clampedSpeedSec = Math.max(
+    baseRemainingSec * 0.5,
+    Math.min(baseRemainingSec * 1.6, speedBasedSec)
+  );
+  const w = Math.max(0, Math.min(1, blendWeight));
+  return Math.max(60, Math.round(baseRemainingSec * (1 - w) + clampedSpeedSec * w));
+}
 
 export function extractRoutePolylines(route) {
   if (!route || !Array.isArray(route.legs)) return [];
@@ -4845,6 +4969,13 @@ export function evaluateTrackingProgress(
   let distanceToDestinationMeters = previousProgress?.distanceToDestinationMeters ?? null;
   let coords = previousProgress?.coords ?? null;
   let signalStatus = isLowSignal ? "low" : "good";
+  let speedKmh = Number.isFinite(previousProgress?.speedKmh) ? previousProgress.speedKmh : null;
+  let speedLabel = previousProgress?.speedLabel ?? null;
+  let isStopped = Boolean(previousProgress?.isStopped);
+  let speedSamples = Array.isArray(previousProgress?.speedSamples)
+    ? previousProgress.speedSamples
+    : [];
+  let lastSpeedFix = previousProgress?.lastSpeedFix ?? null;
   let delayOffsetMinutes = Number.isFinite(previousProgress?.delayOffsetMinutes)
     ? previousProgress.delayOffsetMinutes
     : 0;
@@ -4873,6 +5004,21 @@ export function evaluateTrackingProgress(
         ? snapPointToPolylines(rawCoords, session.polylines)
         : { lat: rawCoords.lat, lng: rawCoords.lng, snapped: false };
     coords = { lat: snappedPos.lat, lng: snappedPos.lng };
+    const speedInputFix = {
+      lat: coords.lat,
+      lng: coords.lng,
+      accuracy,
+      speed: gpsFix.speed,
+      timestamp: gpsFix.timestamp,
+    };
+    const speedResult = estimateGpsSpeed(speedInputFix, lastSpeedFix, speedSamples);
+    speedKmh = speedResult.speedKmh;
+    speedLabel = speedResult.speedLabel;
+    isStopped = speedResult.isStopped;
+    speedSamples = speedResult.samples;
+    if (Number.isFinite(gpsFix.timestamp) && !speedResult.isOutlier) {
+      lastSpeedFix = { lat: coords.lat, lng: coords.lng, timestamp: gpsFix.timestamp };
+    }
     let bestIdx = 0;
     let bestDist = Infinity;
     for (let i = 0; i < stops.length; i++) {
@@ -5285,6 +5431,37 @@ export function evaluateTrackingProgress(
     remainingMinutes = Math.max(0, Math.round((etaSec - relNowSec) / 60));
   }
 
+  // Sinyal bantu kecepatan aktual untuk ETA stasiun berikutnya (hanya saat GPS akurat, kereta melaju, dan sudah masuk waktu jalan)
+  if (
+    !isArrived &&
+    !isLowSignal &&
+    relNowSec >= session.departureSec &&
+    nextStop?.station &&
+    Number.isFinite(nextStop.station.lat) &&
+    Number.isFinite(nextStop.station.lng) &&
+    coords &&
+    Number.isFinite(nextStopEtaSec) &&
+    Number.isFinite(speedKmh) &&
+    speedKmh >= GPS_SPEED_ETA_MIN_KMH
+  ) {
+    const distToNextMeters = haversineMeters(coords, nextStop.station);
+    const baseNextRemainingSec = Math.max(60, nextStopEtaSec - relNowSec);
+    const blendedNextSec = blendNextStopEtaWithSpeed({
+      baseRemainingSec: baseNextRemainingSec,
+      distanceMeters: distToNextMeters,
+      speedKmh,
+    });
+    nextStopRemainingMinutes = Math.max(1, Math.round(blendedNextSec / 60));
+    nextStopEtaSec = relNowSec + nextStopRemainingMinutes * 60;
+    if (passedStopIndex + 1 === lastIdx) {
+      etaSec = nextStopEtaSec;
+      remainingMinutes = nextStopRemainingMinutes;
+    } else if (etaSec < nextStopEtaSec) {
+      etaSec = nextStopEtaSec;
+      remainingMinutes = Math.max(1, Math.round((etaSec - relNowSec) / 60));
+    }
+  }
+
   const delayStatusLabel =
     !isArrived && hasDelayCalibration && delayOffsetMinutes > 0
       ? `Estimasi +${delayOffsetMinutes} mnt dari jadwal ${session.departureTime}`
@@ -5407,6 +5584,11 @@ export function evaluateTrackingProgress(
     delayOffsetMinutes,
     hasDelayCalibration,
     delayStatusLabel,
+    speedKmh,
+    speedLabel,
+    isStopped,
+    speedSamples,
+    lastSpeedFix,
     etaSec,
     etaTime: safeClockOf(etaSec),
     remainingMinutes,

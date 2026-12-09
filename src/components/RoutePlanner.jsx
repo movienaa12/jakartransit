@@ -756,14 +756,10 @@ export default function RoutePlanner({
         const nearestTransitDep = transitHandoffDepartures[0] || null;
         const previewDepartTime = nearestTransitDep?.departTime || preview?.departTime || null;
         const isLowGps = trackingProgress.signalStatus === "low";
-        const updatedClock = Number.isFinite(trackingProgress.updatedAt)
-          ? new Date(trackingProgress.updatedAt).toLocaleTimeString("id-ID", {
-              hour: "2-digit",
-              minute: "2-digit",
-              second: "2-digit",
-              hour12: false,
-            })
-          : null;
+        const isStaleGps =
+          !isLowGps &&
+          Number.isFinite(trackingProgress.updatedAt) &&
+          Date.now() - trackingProgress.updatedAt > 90_000;
 
         return (
           <Card
@@ -837,33 +833,30 @@ export default function RoutePlanner({
 
               {showTrackingDetails && (
                 <div className="mt-2 space-y-1 rounded-2xl bg-card/80 px-3 py-2 text-[11px] text-muted-foreground">
-                  <p className="flex items-center gap-1.5 font-medium text-foreground">
+                  <p className="flex min-w-0 items-center gap-1.5 font-medium tabular-nums text-foreground">
                     <span
                       className={`size-1.5 shrink-0 rounded-full ${
-                        isLowGps ? "bg-status-warn" : "bg-status-live"
+                        isLowGps || isStaleGps ? "bg-status-warn" : "bg-status-live"
                       }`}
                       aria-hidden="true"
                     />
-                    {isLowGps
-                      ? `Sinyal GPS lemah${
-                          Number.isFinite(trackingProgress.accuracy)
-                            ? ` (±${Math.round(trackingProgress.accuracy)} m)`
-                            : ""
-                        } · progres terakhir dipertahankan`
-                      : `GPS akurat${
-                          Number.isFinite(trackingProgress.accuracy)
-                            ? ` (±${Math.round(trackingProgress.accuracy)} m)`
-                            : ""
-                        }`}
+                    <span className="truncate">
+                      {isLowGps
+                        ? "Sinyal GPS lemah · progres dipertahankan"
+                        : isStaleGps
+                          ? "Sinyal GPS tertunda · menunggu pembaruan"
+                          : `GPS akurat${
+                              trackingProgress.speedLabel
+                                ? ` · ${trackingProgress.speedLabel}`
+                                : ""
+                            }`}
+                    </span>
                   </p>
-                  <p className="tabular-nums">
-                    Jadwal acuan: {activeTrackingSession.route.from?.name}{" "}
+                  <p className="truncate tabular-nums">
+                    {activeTrackingSession.route.from?.name}{" "}
                     {activeTrackingSession.departureTime} → {destName}{" "}
                     {activeTrackingSession.arriveTime}
                   </p>
-                  {updatedClock && (
-                    <p className="tabular-nums">Pembaruan GPS terakhir: {updatedClock}</p>
-                  )}
                 </div>
               )}
             </div>

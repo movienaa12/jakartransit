@@ -3,10 +3,12 @@ import fs from "node:fs";
 import test from "node:test";
 import {
   applyScheduleDepartureClick,
+  blendNextStopEtaWithSpeed,
   buildQuickOnboardRoute,
   buildSearchIndex,
   confirmTransitHandoff,
   createTrackingSession,
+  estimateGpsSpeed,
   estimateRouteFare,
   evaluateTrackingProgress,
   extractLegPath,
@@ -17,6 +19,7 @@ import {
   findQuickOnboardStation,
   findRoute,
   findRouteOptions,
+  formatGpsSpeedLabel,
   formatQuickOnboardTimeStatus,
   formatRupiah,
   getDepartureTripStops,
@@ -36,6 +39,8 @@ import {
   GPS_HUB_TRANSIT_RADIUS_METERS,
   GPS_LOW_ACCURACY_METERS,
   GPS_SNAP_TOLERANCE_METERS,
+  GPS_SPEED_MAX_KMH,
+  GPS_SPEED_STOP_THRESHOLD_KMH,
   GPS_STATION_PASS_RADIUS_METERS,
   GPS_TRANSIT_RADIUS_METERS,
   haversineMeters,
@@ -3175,4 +3180,168 @@ test("Quick Onboard adapts next-stop and destination ETA for ~2m delay after gra
   assert.equal(pEdge2.nextStop?.stationName, "Pondok Ranji");
   assert.equal(pEdge2.nextStopEtaTime, "17:18");
   assert.equal(pEdge2.etaTime, "17:27");
+});
+
+test("estimateGpsSpeed calculates speed from coords.speed and Haversine fallback with smoothing, stop threshold, and outlier rejection", () => {
+  // 1. Primer: coords.speed (m/s -> km/h), misal 16 m/s = 57.6 km/h -> ~58 km/j
+  const r1 = estimateGpsSpeed(
+    { lat: -6.2, lng: 106.8, accuracy: 15, speed: 16, timestamp: 10000 },
+    null,
+    []
+  );
+  assert.equal(r1.source, "coords");
+  assert.equal(r1.isOutlier, false);
+  assert.equal(r1.isStopped, false);
+  assert.equal(r1.speedKmh, 58);
+  assert.equal(r1.speedLabel, "~58 km/j");
+  assert.equal(r1.samples.length, 1);
+
+  // 2. Fallback Haversine saat coords.speed null: bergerak ~100 m dalam 6 detik -> ~60 km/j
+  const prevFix = { lat: -6.2, lng: 106.8, accuracy: 15, timestamp: 10000 };
+  const nextFix = { lat: -6.2 + 100 / 111320, lng: 106.8, accuracy: 15, speed: null, timestamp: 16000 };
+  const r2 = estimateGpsSpeed(nextFix, prevFix, []);
+  assert.equal(r2.source, "haversine");
+  assert.equal(r2.isOutlier, false);
+  assert.ok(r2.speedKmh >= 58 && r2.speedKmh <= 62, `expected ~60 km/h, got ${r2.speedKmh}`);
+
+  // 3. Smoothing moving average 4 sampel terakhir (tidak melompat ekstrem oleh 1 sampel)
+  let samples = [];
+  for (const mps of [15, 16, 17, 16, 20]) {
+    const res = estimateGpsSpeed(
+      { lat: -6.2, lng: 106.8, accuracy: 12, speed: mps, timestamp: 20000 },
+      null,
+      samples
+    );
+    samples = res.samples;
+  }
+  assert.equal(samples.length, 4);
+  // 4 sampel terakhir: [16, 17, 16, 20] m/s = [57.6, 61.2, 57.6, 72] km/h -> avg 62.1 -> 62
+  const rSmooth = estimateGpsSpeed(
+    { lat: -6.2, lng: 106.8, accuracy: 12, speed: null, timestamp: 20000 },
+    null,
+    samples
+  );
+  assert.equal(rSmooth.speedKmh, 62);
+  assert.equal(rSmooth.speedLabel, "~62 km/j");
+
+  // 4. Threshold diam (< 4 km/h -> 0 km/j & "Berhenti")
+  const rStop = estimateGpsSpeed(
+    { lat: -6.2, lng: 106.8, accuracy: 12, speed: 0.8, timestamp: 30000 },
+    null,
+    []
+  );
+  assert.equal(rStop.isStopped, true);
+  assert.equal(rStop.speedKmh, 0);
+  assert.equal(rStop.speedLabel, "Berhenti");
+  assert.equal(formatGpsSpeedLabel(GPS_SPEED_STOP_THRESHOLD_KMH - 0.1), "Berhenti");
+
+  // 5. Filter outlier GPS (> 110 km/h) ditolak tanpa mencemari window smoothing
+  const rOutlier = estimateGpsSpeed(
+    { lat: -6.2, lng: 106.8, accuracy: 12, speed: (GPS_SPEED_MAX_KMH + 40) / 3.6, timestamp: 40000 },
+    null,
+    [54, 58, 60]
+  );
+  assert.equal(rOutlier.isOutlier, true);
+  assert.deepEqual(rOutlier.samples, [54, 58, 60]);
+  assert.equal(rOutlier.speedKmh, 57);
+
+  // 6. Lonjakan Haversine > 110 km/h (misal teleportasi 500 m dalam 2 detik = 900 km/h) juga ditolak
+  const jumpFix = { lat: -6.2 + 500 / 111320, lng: 106.8, accuracy: 15, speed: null, timestamp: 12000 };
+  const rJump = estimateGpsSpeed(jumpFix, prevFix, [50, 52]);
+  assert.equal(rJump.isOutlier, true);
+  assert.deepEqual(rJump.samples, [50, 52]);
+
+  // 7. Sinyal GPS akurasi buruk (> 150 m) tidak memperbarui sampel kecepatan
+  const rLowAcc = estimateGpsSpeed(
+    { lat: -6.2, lng: 106.8, accuracy: GPS_LOW_ACCURACY_METERS + 50, speed: 25, timestamp: 50000 },
+    null,
+    [40, 44]
+  );
+  assert.deepEqual(rLowAcc.samples, [40, 44]);
+  assert.equal(rLowAcc.speedKmh, 42);
+});
+
+test("blendNextStopEtaWithSpeed and evaluateTrackingProgress blend speed calmly into next-station ETA", () => {
+  // 1. Kereta melaju cepat (72 km/h, 3000 m, jadwal sisa 6 mnt = 360 dtk) -> ETA sedikit lebih cepat (~5 mnt)
+  const fasterSec = blendNextStopEtaWithSpeed({
+    baseRemainingSec: 360,
+    distanceMeters: 3000,
+    speedKmh: 72,
+  });
+  assert.ok(fasterSec < 360 && fasterSec >= 270, `expected calm faster ETA, got ${fasterSec}s`);
+
+  // 2. Kereta melambat sementara (12 km/h, 3000 m, jadwal sisa 6 mnt = 360 dtk) -> di-clamp, tidak melompat ke 15 mnt
+  const slowerSec = blendNextStopEtaWithSpeed({
+    baseRemainingSec: 360,
+    distanceMeters: 3000,
+    speedKmh: 12,
+  });
+  assert.ok(slowerSec > 360 && slowerSec <= 440, `expected clamped slower ETA, got ${slowerSec}s`);
+
+  // 3. Kereta berhenti (0 km/h) -> tidak mengubah estimasi jadwal normal
+  const stoppedSec = blendNextStopEtaWithSpeed({
+    baseRemainingSec: 360,
+    distanceMeters: 3000,
+    speedKmh: 0,
+  });
+  assert.equal(stoppedSec, 360);
+
+  // 4. Integrasi end-to-end di evaluateTrackingProgress: kecepatan aktual menyesuaikan ETA stasiun berikutnya & tetap tenang saat sinyal turun
+  const ta = byName("Tanah Abang");
+  const plm = byName("Palmerah");
+  const kby = byName("Kebayoran");
+  assert.ok(ta && plm && kby);
+  const route = {
+    from: ta,
+    to: kby,
+    sameStation: false,
+    viaLabel: "Langsung",
+    departSec: 10 * 3600,
+    departTime: "10:00",
+    arriveSec: 10 * 3600 + 16 * 60,
+    arriveTime: "10:16",
+    legs: [
+      {
+        type: "ride",
+        line: lineById["krl-R"],
+        trainId: "1701",
+        departSec: 10 * 3600,
+        departTime: "10:00",
+        arriveSec: 10 * 3600 + 16 * 60,
+        arriveTime: "10:16",
+        minutes: 16,
+        stops: [ta, plm, kby],
+        stopTimes: [
+          { sec: 10 * 3600, time: "10:00" },
+          { sec: 10 * 3600 + 8 * 60, time: "10:08" },
+          { sec: 10 * 3600 + 16 * 60, time: "10:16" },
+        ],
+      },
+    ],
+  };
+  const session = createTrackingSession(route, { startedAt: 1700000000000 });
+
+  // Berjalan 10% menuju Palmerah pukul 10:01 (sisa jadwal 7 mnt, jarak ~2.8 km) pada 72 km/h (20 m/s)
+  const pos10 = {
+    lat: ta.lat + (plm.lat - ta.lat) * 0.1,
+    lng: ta.lng + (plm.lng - ta.lng) * 0.1,
+    accuracy: 15,
+    speed: 20,
+    timestamp: 1700000060000,
+  };
+  const pFast = evaluateTrackingProgress(session, pos10, null, 10 * 3600 + 60);
+  assert.equal(pFast.speedKmh, 72);
+  assert.equal(pFast.speedLabel, "~72 km/j");
+  assert.ok(pFast.nextStopRemainingMinutes < 7, `expected speed-adjusted ETA < 7m, got ${pFast.nextStopRemainingMinutes}m`);
+  assert.ok(pFast.nextStopRemainingMinutes >= 5, `expected blended ETA >= 5m, got ${pFast.nextStopRemainingMinutes}m`);
+
+  // Saat GPS sinyal rendah, ETA kembali tenang mengikuti jadwal normal tanpa lonjakan liar
+  const pLowSignal = evaluateTrackingProgress(
+    session,
+    { lat: pos10.lat, lng: pos10.lng, accuracy: GPS_LOW_ACCURACY_METERS + 100, speed: 0, timestamp: 1700000070000 },
+    pFast,
+    10 * 3600 + 60
+  );
+  assert.equal(pLowSignal.signalStatus, "low");
+  assert.equal(pLowSignal.nextStopRemainingMinutes, 7);
 });
