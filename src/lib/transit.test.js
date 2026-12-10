@@ -5122,12 +5122,58 @@ test("Mikrotrans (JAK.41) and Non-BRT (6H) separate outbound & return directions
   assert.ok(nbOut.length < 70 && nbRet.length < 70, "should pick one-way patterns, not 90-stop combined loop");
   assert.notEqual(nbOut[0].id, nbRet[0].id);
 
-  // Rute satu arah / melingkar hanya memiliki 1 entri directions (tanpa toggle kosong)
-  const oneWayRoutes = merged.lines.filter(
-    (l) => (l.mode === "mikrotrans" || l.mode === "nonbrt") && getLineDirections(l).length === 1
-  );
-  assert.ok(oneWayRoutes.length > 0);
-  assert.ok(getDisplayLineStations(oneWayRoutes[0], stById, 0).length >= 2);
+  // Invarian global semua 98 Mikrotrans & 64 Non-BRT:
+  // - Seluruh 98 Mikrotrans punya 2 arah terpisah (termasuk JAK.86, JAK.07, JAK.01)
+  // - Non-BRT 1-arah hanya rute ekspres searah sejati (7R, 7T, 7U)
+  // - Nol arah loop (awal == akhir), nol label gabungan " dan ", nol label duplikat, semua punya polyline valid
+  const allMikro = merged.lines.filter((l) => l.mode === "mikrotrans");
+  const allNbrt = merged.lines.filter((l) => l.mode === "nonbrt");
+  assert.equal(allMikro.length, 98);
+  assert.equal(allNbrt.length, 64);
+
+  const mikroOneWay = allMikro.filter((l) => getLineDirections(l).length !== 2).map((l) => l.ref);
+  assert.deepEqual(mikroOneWay, [], "all 98 Mikrotrans routes must have 2 separated directions");
+
+  const nbrtOneWay = allNbrt.filter((l) => getLineDirections(l).length === 1).map((l) => l.ref).sort();
+  assert.deepEqual(nbrtOneWay, ["7R", "7T", "7U"], "only genuine one-way express Non-BRT routes should remain 1-dir");
+
+  for (const line of [...allMikro, ...allNbrt]) {
+    const dirs = getLineDirections(line);
+    assert.ok(dirs.length === 1 || dirs.length === 2, `${line.id} unexpected dir count ${dirs.length}`);
+    if (dirs.length === 2) {
+      assert.notEqual(
+        dirs[0].label.toLowerCase(),
+        dirs[1].label.toLowerCase(),
+        `${line.id} direction labels must differ`
+      );
+    }
+    for (const d of dirs) {
+      assert.ok(d.stations.length >= 2, `${line.id} dir ${d.id} too few stops`);
+      assert.notEqual(d.stations[0], d.stations.at(-1), `${line.id} dir ${d.id} must not be a closed loop`);
+      assert.equal(/\bdan\b/i.test(d.label), false, `${line.id} dir ${d.id} label should not contain 'dan': ${d.label}`);
+      assert.ok(
+        d.pathIdx >= 0 && Array.isArray(line.paths?.[d.pathIdx]) && line.paths[d.pathIdx].length >= 2,
+        `${line.id} dir ${d.id} missing valid path`
+      );
+    }
+  }
+
+  // Regresi khusus: JAK.86 (loop PP dipecah), JAK.07 (2 arah di dir_id sama), JAK.01 & 5M (half-loop dipotong)
+  const jak86 = merged.lines.find((l) => l.id === "mikro-JAK.86");
+  const j86Dirs = getLineDirections(jak86);
+  assert.equal(j86Dirs.length, 2);
+  assert.match(j86Dirs[0].label, /Manggarai/i);
+  assert.match(j86Dirs[1].label, /Rawamangun/i);
+  assert.equal(getDisplayLineStations(jak86, stById, 0).at(-1).id, getDisplayLineStations(jak86, stById, 1)[0].id);
+
+  const jak07 = merged.lines.find((l) => l.id === "mikro-JAK.07");
+  assert.equal(getLineDirections(jak07).length, 2);
+  const jak01 = merged.lines.find((l) => l.id === "mikro-JAK.01");
+  assert.equal(getLineDirections(jak01).length, 2);
+  assert.ok(getLineDirections(jak01)[0].stations.length < 40);
+  const line5M = merged.lines.find((l) => l.id === "nbrt-5M");
+  assert.equal(getLineDirections(line5M).length, 2);
+  assert.ok(getLineDirections(line5M)[0].stations.length < 50);
 
   // Konsistensi graf searah: maju di JAK.41 dir 0 (stop 2 -> stop 6) memakai 1 leg JAK.41 langsung,
   // sedangkan arah balik (stop 6 -> stop 2) TIDAK boleh membalik sisi searah dir 0

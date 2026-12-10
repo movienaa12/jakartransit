@@ -67,6 +67,98 @@ def route_sort_key(code):
     return (3, 9999, s, s)
 
 
+STOP_WORDS = {"term", "terminal", "st", "stasiun", "halte", "jln", "jl", "jalan", "sbr", "seberang", "ps", "pasar", "via", "dan", "di", "ke", "arah", "transjakarta", "jak", "lingko"}
+
+
+def name_tokens(s):
+    return {w for w in norm(s).split() if len(w) >= 2 and w not in STOP_WORDS}
+
+
+def name_overlap(a, b):
+    ta, tb = name_tokens(a), name_tokens(b)
+    if not ta or not tb:
+        return 0.0
+    inter = len(ta & tb)
+    if inter == 0:
+        return 0.0
+    return inter / min(len(ta), len(tb))
+
+
+def strip_via(s):
+    return re.split(r"\s+via\s+", (s or "").strip(), maxsplit=1, flags=re.I)[0].strip()
+
+
+def parse_loop_endpoints(headsign, long_name, start_name, turn_name):
+    """Kembalikan (tujuan_berangkat, tujuan_balik) yang bersih tanpa ' dan '."""
+    hs = clean_stop_name(headsign)
+    m_dan = re.match(r"^(.+?)\s+dan\s+(.+)$", hs, flags=re.I)
+    hs_pair = None
+    if m_dan:
+        a = clean_stop_name(m_dan.group(1))
+        b = clean_stop_name(m_dan.group(2))
+        via_m = re.search(r"\s+(via\s+.+)$", b, flags=re.I)
+        if via_m:
+            b = b[: via_m.start()].strip()
+        if a and b:
+            hs_pair = (a, b, True)
+
+    ln_pair = None
+    parts = [p.strip() for p in (long_name or "").split(" - ") if p.strip()]
+    if len(parts) >= 2:
+        la, lb = strip_via(parts[0]), strip_via(parts[-1])
+        if la and lb:
+            ln_pair = (la, lb, False)
+
+    def score_pair(pair):
+        a, b, is_dan = pair
+        sc_a = name_overlap(b, start_name) + name_overlap(a, turn_name)
+        sc_b = name_overlap(a, start_name) + name_overlap(b, turn_name)
+        best_ov = max(sc_a, sc_b)
+        if is_dan:
+            sc_a += 0.25
+        dests = (a, b) if sc_a >= sc_b else (b, a)
+        return best_ov, dests
+
+    candidates = [p for p in (hs_pair, ln_pair) if p]
+    if candidates:
+        # Utamakan pasangan dengan kecocokan nama terhadap (start_name, turn_name) lebih tinggi;
+        # jika seri, pakai konvensi GTFS headsign "X dan Y".
+        best_ov, best_dests = -1.0, None
+        for idx_c, p in enumerate(candidates):
+            ov, dests = score_pair(p)
+            if ov > best_ov + 1e-6 or (best_dests is None):
+                best_ov, best_dests = ov, dests
+        if best_dests:
+            return best_dests
+
+    return turn_name or strip_via(long_name), start_name or strip_via(long_name)
+
+
+def format_dir_label(dest_name, fallback_idx=0):
+    d = clean_stop_name(dest_name)
+    if not d:
+        return f"Arah {fallback_idx + 1}"
+    return d if d.lower().startswith("arah ") else f"Arah {d}"
+
+
+def slice_shape_at_coord(pts, coord, approx_ratio=0.5):
+    if not pts or len(pts) < 3 or not coord:
+        return pts, pts
+    n = len(pts)
+    lo = max(1, int(n * 0.10))
+    hi = min(n - 2, int(n * 0.90))
+    best_i = max(lo, min(hi, int(round(approx_ratio * (n - 1)))))
+    best_score = float("inf")
+    for i in range(lo, hi + 1):
+        d = haversine_m(pts[i], coord)
+        ratio_pen = abs((i / (n - 1)) - approx_ratio) * 600.0
+        sc = d + ratio_pen
+        if sc < best_score:
+            best_score = sc
+            best_i = i
+    return pts[: best_i + 1], pts[best_i:]
+
+
 def main():
     # 1. Muat data/transit.json dan kumpulkan halte BRT yang sudah ada
     with open(TRANSIT_JSON, encoding="utf-8") as f:
@@ -135,39 +227,7 @@ def main():
     for tid in stops_by_trip:
         stops_by_trip[tid].sort(key=lambda x: x[0])
 
-    # Pilih 1 trip terbaik per direction_id (0 dan 1); bila rute punya 2 arah,
-    # utamakan trip satu arah (non-loop: stop awal != stop akhir & tanpa " dan ") dibanding trip loop gabungan.
-    rep_trips_by_dir = defaultdict(list)
-    wanted_shape_ids = set()
-    for rid, tlist in trips_by_route.items():
-        by_dir = defaultdict(list)
-        for t in tlist:
-            d = (t.get("direction_id") or "0").strip()
-            by_dir[d].append(t)
-        has_two_dirs = len(by_dir) >= 2
-
-        for d in sorted(by_dir.keys()):
-            cands = by_dir[d]
-
-            def trip_rank(t):
-                seq = stops_by_trip.get(t["trip_id"], [])
-                if not seq:
-                    return (-1, -1, -1, 0)
-                has_shape = 1 if t.get("shape_id") else 0
-                is_loop = seq[0][1] == seq[-1][1]
-                hs = (t.get("trip_headsign") or "").lower()
-                is_combined_hs = " dan " in hs
-                prefer_oneway = 1 if (has_two_dirs and not is_loop and not is_combined_hs) else 0
-                return (prefer_oneway, has_shape, 1 if not is_loop else 0, len(seq))
-
-            chosen = max(cands, key=trip_rank)
-            if not stops_by_trip.get(chosen["trip_id"]):
-                continue
-            rep_trips_by_dir[rid].append((d, chosen))
-            if chosen.get("shape_id"):
-                wanted_shape_ids.add(chosen["shape_id"])
-
-    # 5. Baca stops.txt
+    # 5. Baca stops.txt lebih awal agar pemilihan & pemecahan arah bisa memakai koordinat & nama halte
     gtfs_stops = {}
     with open(os.path.join(GTFS_DIR, "stops.txt"), encoding="utf-8-sig") as f:
         for s in csv.DictReader(f):
@@ -184,6 +244,312 @@ def main():
         if info and info["parent_station"] and info["parent_station"] in gtfs_stops:
             return info["parent_station"]
         return sid
+
+    def stop_coord(sid):
+        info = gtfs_stops.get(sid)
+        return (info["lat"], info["lng"]) if info else None
+
+    def stop_name(sid):
+        info = gtfs_stops.get(sid)
+        return info["name"] if info else ""
+
+    def is_loop_trip(t):
+        seq = stops_by_trip.get(t["trip_id"], [])
+        if len(seq) < 4:
+            return False
+        if seq[0][1] == seq[-1][1]:
+            return True
+        c0, c1 = stop_coord(seq[0][1]), stop_coord(seq[-1][1])
+        if c0 and c1 and haversine_m(c0, c1) <= 300.0:
+            return True
+        return False
+
+    def is_clean_oneway_trip(t):
+        seq = stops_by_trip.get(t["trip_id"], [])
+        if len(seq) < 2 or is_loop_trip(t):
+            return False
+        hs = (t.get("trip_headsign") or "").lower()
+        if " dan " in hs:
+            return False
+        c0, c1 = stop_coord(seq[0][1]), stop_coord(seq[-1][1])
+        return bool(c0 and c1 and haversine_m(c0, c1) > 400.0)
+
+    def pick_turnaround_idx(seq, anchor_sid=None, target_name=""):
+        n = len(seq)
+        lo = max(1, int(n * 0.15))
+        hi = min(n - 2, int(n * 0.85))
+        if anchor_sid:
+            for i in range(lo, hi + 1):
+                if seq[i][1] == anchor_sid:
+                    return i
+            ac = stop_coord(anchor_sid)
+            if ac:
+                best_i, best_d = -1, float("inf")
+                for i in range(lo, hi + 1):
+                    c = stop_coord(seq[i][1])
+                    if c:
+                        d = haversine_m(c, ac)
+                        if d < best_d:
+                            best_d, best_i = d, i
+                if best_i >= 0 and best_d <= 600.0:
+                    return best_i
+
+        c0 = stop_coord(seq[0][1])
+        dists = {}
+        max_d = 0.0
+        far_i = (lo + hi) // 2
+        for i in range(lo, hi + 1):
+            c = stop_coord(seq[i][1])
+            d = haversine_m(c0, c) if (c0 and c) else 0.0
+            dists[i] = d
+            if d > max_d:
+                max_d, far_i = d, i
+
+        if target_name and max_d > 0:
+            best_match_i, best_match_sc = -1, (-1.0, -1.0)
+            for i in range(lo, hi + 1):
+                if dists[i] < 0.72 * max_d:
+                    continue
+                ov = name_overlap(target_name, stop_name(seq[i][1]))
+                if ov >= 0.5:
+                    sc = (ov, dists[i])
+                    if sc > best_match_sc:
+                        best_match_sc, best_match_i = sc, i
+            if best_match_i >= 0:
+                return best_match_i
+
+        return far_i
+
+    def make_split_specs(loop_trip, meta, anchor_sid=None, only_half=None):
+        seq = stops_by_trip.get(loop_trip["trip_id"], [])
+        raw_hs = clean_stop_name(loop_trip.get("trip_headsign"))
+        start_nm = stop_name(seq[0][1])
+        # Estimasi nama tujuan awal dari headsign / route_long_name untuk bantu deteksi titik balik
+        est_out, est_ret = parse_loop_endpoints(raw_hs, meta.get("long_name", ""), start_nm, "")
+        turn_i = pick_turnaround_idx(seq, anchor_sid=anchor_sid, target_name=est_out)
+        turn_nm = stop_name(seq[turn_i][1])
+        turn_coord = stop_coord(seq[turn_i][1])
+        out_dest, ret_dest = parse_loop_endpoints(raw_hs, meta.get("long_name", ""), start_nm, turn_nm)
+        approx_ratio = turn_i / max(1, len(seq) - 1)
+        sh_id = loop_trip.get("shape_id") or None
+
+        spec_first = {
+            "seq": seq[: turn_i + 1],
+            "headsign": out_dest,
+            "shape_id": sh_id,
+            "shape_slice": ("first", turn_coord, approx_ratio) if sh_id else None,
+        }
+        spec_second = {
+            "seq": seq[turn_i:],
+            "headsign": ret_dest,
+            "shape_id": sh_id,
+            "shape_slice": ("second", turn_coord, approx_ratio) if sh_id else None,
+        }
+        if only_half == "first":
+            return [spec_first]
+        if only_half == "second":
+            return [spec_second]
+        return [spec_first, spec_second]
+
+    def resolve_lazy_directions(rid, meta):
+        tlist = [t for t in trips_by_route.get(rid, []) if len(stops_by_trip.get(t["trip_id"], [])) >= 2]
+        if not tlist:
+            return []
+
+        by_dir = defaultdict(list)
+        for t in tlist:
+            by_dir[(t.get("direction_id") or "0").strip()].append(t)
+
+        def ow_rank(t):
+            seq = stops_by_trip.get(t["trip_id"], [])
+            return (1 if t.get("shape_id") else 0, len(seq))
+
+        def loop_rank(t):
+            seq = stops_by_trip.get(t["trip_id"], [])
+            hs_ov = name_overlap(t.get("trip_headsign", ""), meta.get("long_name", ""))
+            return (1 if t.get("shape_id") else 0, len(seq), round(hs_ov, 2))
+
+        def trip_to_spec(t):
+            seq = stops_by_trip.get(t["trip_id"], [])
+            raw_hs = clean_stop_name(t.get("trip_headsign"))
+            if " dan " in raw_hs.lower():
+                raw_hs = ""
+            return {
+                "seq": seq,
+                "headsign": raw_hs or stop_name(seq[-1][1]),
+                "shape_id": t.get("shape_id") or None,
+                "shape_slice": None,
+            }
+
+        # Kasus 1 & 2: GTFS punya >= 2 direction_id
+        if len(by_dir) >= 2:
+            dir_keys = sorted(by_dir.keys())[:2]
+            best_ow = {}
+            best_loop = {}
+            for d in dir_keys:
+                ows = [t for t in by_dir[d] if is_clean_oneway_trip(t)]
+                loops = [t for t in by_dir[d] if is_loop_trip(t)]
+                if ows:
+                    best_ow[d] = max(ows, key=ow_rank)
+                if loops:
+                    best_loop[d] = max(loops, key=loop_rank)
+
+            # Kasus 1: kedua arah punya trip searah bersih
+            if len(best_ow) == 2:
+                return [
+                    {**trip_to_spec(best_ow[dir_keys[0]]), "dir_id": "0"},
+                    {**trip_to_spec(best_ow[dir_keys[1]]), "dir_id": "1"},
+                ]
+
+            # Kasus 2: 1 arah searah bersih + 1 arah berupa loop PP (mis. JAK.01, 5M)
+            if len(best_ow) == 1:
+                ow_d = next(iter(best_ow.keys()))
+                other_d = dir_keys[1] if ow_d == dir_keys[0] else dir_keys[0]
+                ow_t = best_ow[ow_d]
+                ow_seq = stops_by_trip[ow_t["trip_id"]]
+                loop_t = best_loop.get(other_d) or (max(by_dir[other_d], key=loop_rank) if by_dir[other_d] else None)
+                if loop_t and is_loop_trip(loop_t):
+                    loop_seq = stops_by_trip[loop_t["trip_id"]]
+                    c_loop0 = stop_coord(loop_seq[0][1])
+                    c_ow0 = stop_coord(ow_seq[0][1])
+                    c_ow1 = stop_coord(ow_seq[-1][1])
+                    d_ow_starts_at_loop = haversine_m(c_loop0, c_ow0) if (c_loop0 and c_ow0) else 99999.0
+                    d_ow_ends_at_loop = haversine_m(c_loop0, c_ow1) if (c_loop0 and c_ow1) else 99999.0
+                    # Jika oneway berakhir di awal loop (B -> A), maka setengah pertama loop (A -> B) adalah pasangan yang hilang
+                    if d_ow_ends_at_loop <= d_ow_starts_at_loop:
+                        comp = make_split_specs(loop_t, meta, anchor_sid=ow_seq[0][1], only_half="first")[0]
+                    else:
+                        comp = make_split_specs(loop_t, meta, anchor_sid=ow_seq[-1][1], only_half="second")[0]
+                    ow_spec = trip_to_spec(ow_t)
+                    ordered = [comp, ow_spec] if other_d == dir_keys[0] else [ow_spec, comp]
+                    return [
+                        {**ordered[0], "dir_id": "0"},
+                        {**ordered[1], "dir_id": "1"},
+                    ]
+
+        # Kasus 3, 4, 5: hanya 1 direction_id (atau kedua arah sama-sama loop)
+        ows = [t for t in tlist if is_clean_oneway_trip(t)]
+        loops = [t for t in tlist if is_loop_trip(t)]
+
+        # Kasus 3: ada 2 trip searah berlawanan dalam 1 direction_id yang sama (mis. JAK.07)
+        if len(ows) >= 2:
+            best_pair = None
+            best_pair_score = (-1, -1)
+            # Deduplikasi kandidat berdasarkan (stop awal, stop akhir)
+            by_od = {}
+            for t in ows:
+                seq = stops_by_trip[t["trip_id"]]
+                k = (seq[0][1], seq[-1][1])
+                if k not in by_od or ow_rank(t) > ow_rank(by_od[k]):
+                    by_od[k] = t
+            uniq_ows = list(by_od.values())
+            for i in range(len(uniq_ows)):
+                for j in range(i + 1, len(uniq_ows)):
+                    t1, t2 = uniq_ows[i], uniq_ows[j]
+                    s1, s2 = stops_by_trip[t1["trip_id"]], stops_by_trip[t2["trip_id"]]
+                    c1a, c1b = stop_coord(s1[0][1]), stop_coord(s1[-1][1])
+                    c2a, c2b = stop_coord(s2[0][1]), stop_coord(s2[-1][1])
+                    if not (c1a and c1b and c2a and c2b):
+                        continue
+                    # Berlawanan arah: awal t1 dekat akhir t2 DAN akhir t1 dekat awal t2
+                    if haversine_m(c1a, c2b) <= 800.0 and haversine_m(c1b, c2a) <= 800.0:
+                        sc = (1 if (t1.get("shape_id") and t2.get("shape_id")) else 0, len(s1) + len(s2))
+                        if sc > best_pair_score:
+                            best_pair_score = sc
+                            best_pair = (t1, t2)
+            if best_pair:
+                return [
+                    {**trip_to_spec(best_pair[0]), "dir_id": "0"},
+                    {**trip_to_spec(best_pair[1]), "dir_id": "1"},
+                ]
+
+        # Kasus 4: ada trip loop PP (opsional ditemani 1 trip searah ~separuh loop)
+        if loops:
+            best_loop_t = max(loops, key=loop_rank)
+            loop_seq = stops_by_trip[best_loop_t["trip_id"]]
+            c_loop0 = stop_coord(loop_seq[0][1])
+
+            # Cek apakah ada 1 trip searah bersih yang proporsional (~30%..68% panjang loop) & cocok dengan awal/akhir loop
+            best_comp_ow = None
+            for t in sorted(ows, key=ow_rank, reverse=True):
+                s_ow = stops_by_trip[t["trip_id"]]
+                ratio = len(s_ow) / max(1, len(loop_seq))
+                if not (0.30 <= ratio <= 0.68):
+                    continue
+                c0, c1 = stop_coord(s_ow[0][1]), stop_coord(s_ow[-1][1])
+                if c_loop0 and c0 and c1 and (haversine_m(c_loop0, c0) <= 600.0 or haversine_m(c_loop0, c1) <= 600.0):
+                    best_comp_ow = t
+                    break
+
+            if best_comp_ow:
+                ow_seq = stops_by_trip[best_comp_ow["trip_id"]]
+                c_ow0, c_ow1 = stop_coord(ow_seq[0][1]), stop_coord(ow_seq[-1][1])
+                d_start = haversine_m(c_loop0, c_ow0) if (c_loop0 and c_ow0) else 99999.0
+                d_end = haversine_m(c_loop0, c_ow1) if (c_loop0 and c_ow1) else 99999.0
+                if d_end <= d_start:
+                    # oneway adalah B -> A; setengah pertama loop adalah A -> B
+                    comp = make_split_specs(best_loop_t, meta, anchor_sid=ow_seq[0][1], only_half="first")[0]
+                    return [
+                        {**comp, "dir_id": "0"},
+                        {**trip_to_spec(best_comp_ow), "dir_id": "1"},
+                    ]
+                else:
+                    # oneway adalah A -> B; setengah kedua loop adalah B -> A
+                    comp = make_split_specs(best_loop_t, meta, anchor_sid=ow_seq[-1][1], only_half="second")[0]
+                    return [
+                        {**trip_to_spec(best_comp_ow), "dir_id": "0"},
+                        {**comp, "dir_id": "1"},
+                    ]
+
+            # Tidak ada companion searah proporsional -> pecah loop penuh A -> B -> A menjadi 2 arah bersih
+            specs = make_split_specs(best_loop_t, meta)
+            return [
+                {**specs[0], "dir_id": "0"},
+                {**specs[1], "dir_id": "1"},
+            ]
+
+        # Kasus 5: murni 1 arah terbuka (mis. 7R, 7T, 7U)
+        best_single = max(tlist, key=ow_rank)
+        return [{**trip_to_spec(best_single), "dir_id": "0"}]
+
+    # Pilih trip representatif:
+    # - Lintas Koridor tetap per direction_id (halte BRT)
+    # - Non-BRT & Mikrotrans memakai resolve_lazy_directions agar semua rute PP terpisah 2 arah bersih
+    rep_trips_by_dir = defaultdict(list)
+    lazy_dir_specs = {}
+    wanted_shape_ids = set()
+
+    for rid in lintas_routes:
+        tlist = trips_by_route.get(rid, [])
+        by_dir = defaultdict(list)
+        for t in tlist:
+            by_dir[(t.get("direction_id") or "0").strip()].append(t)
+        has_two_dirs = len(by_dir) >= 2
+        for d in sorted(by_dir.keys()):
+            cands = by_dir[d]
+
+            def lintas_rank(t):
+                seq = stops_by_trip.get(t["trip_id"], [])
+                if not seq:
+                    return (-1, -1, -1, 0)
+                has_shape = 1 if t.get("shape_id") else 0
+                is_lp = seq[0][1] == seq[-1][1]
+                hs = (t.get("trip_headsign") or "").lower()
+                prefer_ow = 1 if (has_two_dirs and not is_lp and " dan " not in hs) else 0
+                return (prefer_ow, has_shape, 1 if not is_lp else 0, len(seq))
+
+            chosen = max(cands, key=lintas_rank)
+            if stops_by_trip.get(chosen["trip_id"]):
+                rep_trips_by_dir[rid].append((d, chosen))
+                if chosen.get("shape_id"):
+                    wanted_shape_ids.add(chosen["shape_id"])
+
+    for rid, meta in {**nbrt_routes, **mikro_routes}.items():
+        specs = resolve_lazy_directions(rid, meta)
+        lazy_dir_specs[rid] = specs
+        for sp in specs:
+            if sp.get("shape_id"):
+                wanted_shape_ids.add(sp["shape_id"])
 
     # 6. Baca shapes.txt untuk shape terpilih
     shapes_raw = defaultdict(list)
@@ -335,8 +701,8 @@ def main():
             rid = meta["route_id"]
             code = meta["code"]
             line_id = f"{id_prefix}-{code}"
-            dir_trips = rep_trips_by_dir.get(rid, [])
-            if not dir_trips:
+            dir_specs = lazy_dir_specs.get(rid, [])
+            if not dir_specs:
                 continue
 
             directions = []
@@ -344,8 +710,9 @@ def main():
             all_station_ids = []
             seen_all = set()
 
-            for dir_id, trip in dir_trips:
-                seq_stops = stops_by_trip.get(trip["trip_id"], [])
+            for spec_idx, spec in enumerate(dir_specs):
+                dir_id = spec["dir_id"]
+                seq_stops = spec["seq"]
                 dir_station_ids = []
                 for _, gsid in seq_stops:
                     our_id = get_stop_id(gsid, line_id)
@@ -362,9 +729,17 @@ def main():
                     continue
 
                 path_idx = len(paths)
-                sh_id = trip.get("shape_id")
-                if sh_id and sh_id in shapes_clean and len(shapes_clean[sh_id]) >= 2:
-                    paths.append(shapes_clean[sh_id])
+                sh_id = spec.get("shape_id")
+                sh_slice = spec.get("shape_slice")
+                raw_pts = shapes_clean.get(sh_id) if sh_id else None
+                if raw_pts and len(raw_pts) >= 2:
+                    if sh_slice and len(raw_pts) >= 3:
+                        half_key, turn_coord, approx_ratio = sh_slice
+                        p_first, p_second = slice_shape_at_coord(raw_pts, turn_coord, approx_ratio)
+                        cand_pts = p_first if half_key == "first" else p_second
+                        paths.append(cand_pts if len(cand_pts) >= 2 else raw_pts)
+                    else:
+                        paths.append(raw_pts)
                 else:
                     pts = []
                     for sid in dir_station_ids:
@@ -376,11 +751,10 @@ def main():
                     else:
                         path_idx = -1
 
-                raw_hs = clean_stop_name(trip.get("trip_headsign"))
                 last_obj = plang_objs.get(dir_station_ids[-1]) or existing_brt_by_id.get(dir_station_ids[-1])
                 fallback_dest = last_obj["name"] if last_obj else ""
-                dest_name = raw_hs or fallback_dest
-                label = dest_name if dest_name.lower().startswith("arah ") else f"Arah {dest_name}" if dest_name else f"Arah {int(dir_id) + 1}"
+                dest_name = clean_stop_name(spec.get("headsign")) or fallback_dest
+                label = format_dir_label(dest_name, spec_idx)
 
                 directions.append({
                     "id": dir_id,
@@ -389,6 +763,14 @@ def main():
                     "stations": dir_station_ids,
                     "pathIdx": path_idx,
                 })
+
+            # Pastikan jika 2 arah kebetulan punya label identik, bedakan pakai nama halte akhir
+            if len(directions) == 2 and norm(directions[0]["label"]) == norm(directions[1]["label"]):
+                for idx_d, d_obj in enumerate(directions):
+                    end_obj = plang_objs.get(d_obj["stations"][-1]) or existing_brt_by_id.get(d_obj["stations"][-1])
+                    if end_obj and end_obj["name"]:
+                        d_obj["headsign"] = end_obj["name"]
+                        d_obj["label"] = format_dir_label(end_obj["name"], idx_d)
 
             if not directions:
                 continue
