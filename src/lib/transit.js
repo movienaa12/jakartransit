@@ -8273,6 +8273,17 @@ export function buildSimulationTrack(route, fareEstimate = null) {
   };
 }
 
+export const SIM_DEFAULT_DURATION_SEC = 38;
+export const SIM_DWELL_MS = 2500;
+
+function computeBearingDeg(a, b) {
+  if (!a || !b) return null;
+  const dLat = b.lat - a.lat;
+  const dLng = (b.lng - a.lng) * Math.cos((((a.lat + b.lat) / 2) * Math.PI) / 180);
+  if (Math.hypot(dLat, dLng) < 1e-7) return null;
+  return ((Math.atan2(dLng, dLat) * 180) / Math.PI + 360) % 360;
+}
+
 export function sampleSimulationTrack(track, rawProgress) {
   if (!track || !track.points?.length) return null;
   const progress = Math.max(0, Math.min(1, Number(rawProgress) || 0));
@@ -8298,6 +8309,10 @@ export function sampleSimulationTrack(track, rawProgress) {
     lng = points[lo - 1].lng + (points[lo].lng - points[lo - 1].lng) * t;
   }
 
+  const prevPt = points[Math.max(0, lo - 1)];
+  const nextPt = points[Math.min(points.length - 1, lo + 1)];
+  const bearing = computeBearingDeg(prevPt, nextPt);
+
   const simClockSec = Math.round(track.departSec + progress * track.totalSimSec);
   const speedMps = track.totalSimSec > 0 ? track.totalMeters / track.totalSimSec : 12;
 
@@ -8318,6 +8333,7 @@ export function sampleSimulationTrack(track, rawProgress) {
   return {
     lat,
     lng,
+    bearing,
     progress,
     simClockSec,
     speedMps,

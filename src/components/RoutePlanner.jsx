@@ -1065,9 +1065,16 @@ export default function RoutePlanner({
                           </span>
                         )}
                         <div className="min-w-0 flex-1">
-                          <span className="block text-[10px] font-bold tracking-wide text-primary uppercase">
-                            {simState.guidance.badge}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[10px] font-bold tracking-wide text-primary uppercase">
+                              {simState.guidance.badge}
+                            </span>
+                            {simState.dwelling && (
+                              <span className="rounded-full bg-primary/12 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                                Jeda baca
+                              </span>
+                            )}
+                          </div>
                           <p className="text-xs font-extrabold leading-snug text-foreground">
                             {simState.guidance.title}
                           </p>
@@ -1124,7 +1131,7 @@ export default function RoutePlanner({
                       aria-label="Kecepatan simulasi"
                       className="inline-flex items-center rounded-full bg-muted p-0.5"
                     >
-                      {[10, 30, 60].map((spd) => (
+                      {[0.5, 1, 2].map((spd) => (
                         <button
                           key={spd}
                           type="button"

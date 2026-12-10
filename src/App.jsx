@@ -110,6 +110,8 @@ import {
   resyncTrackingAfterResume,
   sampleSimulationTrack,
   serializeTrackingSnapshot,
+  SIM_DEFAULT_DURATION_SEC,
+  SIM_DWELL_MS,
   snapPointToPolylines,
   sortLines,
   TJ_LINE_META,
@@ -295,12 +297,16 @@ export default function App() {
   const [simState, setSimState] = useState({
     active: false,
     playing: false,
-    speed: 30,
+    speed: 1,
     progress: 0,
+    dwelling: false,
     guidance: null,
   });
   const simTrackRef = useRef(null);
   const simProgressRef = useRef(0);
+  const simDwellUntilRef = useRef(0);
+  const simDwelledIdsRef = useRef(new Set());
+  const simPrev3DRef = useRef(false);
   const [showHudDetails, setShowHudDetails] = useState(false);
   const [trainSwitchOpen, setTrainSwitchOpen] = useState(false);
   const [hubTransitPreview, setHubTransitPreview] = useState(null);
@@ -1168,6 +1174,8 @@ export default function App() {
         lowAccuracy: false,
         snapped: true,
         duration: moveDuration,
+        pitch: 56,
+        bearing: sample.bearing,
       });
 
       const nextProg = evaluateTrackingProgress(
@@ -1179,10 +1187,23 @@ export default function App() {
       );
       trackingProgressRef.current = nextProg;
       setTrackingProgress(nextProg);
+
+      // Jeda baca singkat (~2,5 dtk) saat masuk tahap persiapan, transit, atau jalan kaki
+      const g = sample.guidance;
+      const shouldDwell =
+        g &&
+        (g.kind === "board" || g.kind === "transfer" || g.kind === "walk") &&
+        !simDwelledIdsRef.current.has(g.id);
+      if (shouldDwell) {
+        simDwelledIdsRef.current.add(g.id);
+        simDwellUntilRef.current = Date.now() + SIM_DWELL_MS;
+      }
+
       setSimState((prev) => ({
         ...prev,
         progress: sample.progress,
-        guidance: sample.guidance,
+        dwelling: Date.now() < simDwellUntilRef.current,
+        guidance: g,
       }));
       return sample;
     },
@@ -1210,6 +1231,9 @@ export default function App() {
 
       simTrackRef.current = track;
       simProgressRef.current = 0;
+      simDwellUntilRef.current = 0;
+      simDwelledIdsRef.current = new Set();
+      simPrev3DRef.current = is3D;
       lastGpsFixRef.current = null;
       trackingSessionRef.current = session;
       trackingProgressRef.current = null;
@@ -1219,20 +1243,22 @@ export default function App() {
       setTrainSwitchOpen(false);
       setHubTransitPreview(null);
       setActiveTrackingSession(session);
+      setIs3D(true);
       mapApiRef.current?.highlightRoute(session.route);
 
       const initialSample = sampleSimulationTrack(track, 0);
       setSimState({
         active: true,
         playing: true,
-        speed: 30,
+        speed: 1,
         progress: 0,
+        dwelling: true,
         guidance: initialSample?.guidance || null,
       });
-      applySimulationSample(0, { moveDuration: 450 });
-      showToast("Simulasi perjalanan dimulai · peta mengikuti posisi virtual", 3200);
+      applySimulationSample(0, { moveDuration: 600 });
+      showToast("Simulasi 3D dimulai (~40 dtk) · jeda otomatis di tiap transit", 3200);
     },
-    [showToast, clearTrackingSnapshot, applySimulationSample]
+    [is3D, showToast, clearTrackingSnapshot, applySimulationSample]
   );
 
   const handleToggleSimPlay = useCallback(() => {
@@ -1240,8 +1266,10 @@ export default function App() {
       if (!prev.active) return prev;
       if (!prev.playing && prev.progress >= 0.999) {
         simProgressRef.current = 0;
+        simDwellUntilRef.current = 0;
+        simDwelledIdsRef.current = new Set();
         trackingProgressRef.current = null;
-        applySimulationSample(0, { moveDuration: 350 });
+        applySimulationSample(0, { moveDuration: 450 });
         return { ...prev, playing: true, progress: 0 };
       }
       return { ...prev, playing: !prev.playing };
@@ -1255,11 +1283,12 @@ export default function App() {
   const handleSkipSimStop = useCallback(() => {
     const track = simTrackRef.current;
     if (!track?.stopRatios?.length) return;
+    simDwellUntilRef.current = 0;
     const cur = simProgressRef.current;
     const nextRatio = track.stopRatios.find((r) => r > cur + 0.008) ?? 1;
     applySimulationSample(nextRatio, { moveDuration: 350 });
     if (nextRatio >= 1) {
-      setSimState((prev) => ({ ...prev, playing: false, progress: 1 }));
+      setSimState((prev) => ({ ...prev, playing: false, dwelling: false, progress: 1 }));
     }
   }, [applySimulationSample]);
 
@@ -1269,11 +1298,12 @@ export default function App() {
     const id = setInterval(() => {
       const track = simTrackRef.current;
       if (!track) return;
-      const stepDelta = ((TICK_MS / 1000) * simState.speed) / track.totalSimSec;
+      if (Date.now() < simDwellUntilRef.current) return;
+      const stepDelta = ((TICK_MS / 1000) * simState.speed) / SIM_DEFAULT_DURATION_SEC;
       const next = Math.min(1, simProgressRef.current + stepDelta);
       applySimulationSample(next, { moveDuration: TICK_MS });
       if (next >= 1) {
-        setSimState((prev) => ({ ...prev, playing: false, progress: 1 }));
+        setSimState((prev) => ({ ...prev, playing: false, dwelling: false, progress: 1 }));
         const destName = trackingSessionRef.current?.route?.to?.name || "tujuan";
         showToast(`Simulasi tiba di ${destName}`, 3200);
       }
@@ -1752,8 +1782,15 @@ export default function App() {
     }
     simTrackRef.current = null;
     simProgressRef.current = 0;
-    setSimState({ active: false, playing: false, speed: 30, progress: 0, guidance: null });
-    if (wasSim) mapApiRef.current?.clearUserLocation();
+    simDwellUntilRef.current = 0;
+    simDwelledIdsRef.current = new Set();
+    setSimState({ active: false, playing: false, speed: 1, progress: 0, dwelling: false, guidance: null });
+    if (wasSim) {
+      mapApiRef.current?.clearUserLocation();
+      mapApiRef.current?.set3D(simPrev3DRef.current);
+      setIs3D(simPrev3DRef.current);
+      mapApiRef.current?.resetBearing();
+    }
     lastGpsFixRef.current = null;
     lastHiddenAtRef.current = null;
     trackingSessionRef.current = null;

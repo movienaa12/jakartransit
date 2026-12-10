@@ -1331,7 +1331,7 @@ export function createTransitMap(container, data, callbacks = {}) {
     lat,
     lng,
     accuracy,
-    { follow = true, lowAccuracy = false, snapped = false, duration = 600 } = {}
+    { follow = true, lowAccuracy = false, snapped = false, duration = 600, pitch = null, bearing = null } = {}
   ) {
     userLocState = { lat, lng, accuracy, lowAccuracy, snapped };
     syncUserLocationSource();
@@ -1340,6 +1340,8 @@ export function createTransitMap(container, data, callbacks = {}) {
       map.easeTo({
         center: [lng, lat],
         zoom: Math.max(map.getZoom(), 14),
+        ...(Number.isFinite(pitch) ? { pitch } : {}),
+        ...(Number.isFinite(bearing) ? { bearing } : {}),
         duration: animMs(duration),
       });
     }
