@@ -65,11 +65,55 @@ const BASEMAPS = {
     url: "https://tiles.openfreemap.org/styles/positron",
     attribution: OPENFREEMAP_ATTRIBUTION,
   },
+  bright: {
+    url: "https://tiles.openfreemap.org/styles/bright",
+    attribution: OPENFREEMAP_ATTRIBUTION,
+  },
   liberty: {
     url: "https://tiles.openfreemap.org/styles/liberty",
     attribution: OPENFREEMAP_ATTRIBUTION,
   },
+  dark3d: {
+    darkVector: true,
+    url: "https://tiles.openfreemap.org/styles/positron",
+    attribution: OPENFREEMAP_ATTRIBUTION,
+  },
 };
+
+let dark3dStyleCache = null;
+async function loadDarkVectorStyle() {
+  if (dark3dStyleCache) return structuredClone(dark3dStyleCache);
+  const res = await fetch(BASEMAPS.dark3d.url);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const style = await res.json();
+  // Ubah palet Positron menjadi tema gelap kontras agar cocok dengan jalur transit & gedung 3D.
+  const layers = (style.layers || []).map((layer) => {
+    const id = String(layer.id || "").toLowerCase();
+    const next = { ...layer, paint: layer.paint ? { ...layer.paint } : {} };
+    if (next.type === "background") {
+      next.paint["background-color"] = "#0f172a";
+    } else if (next.type === "fill") {
+      if (id.includes("water")) next.paint["fill-color"] = "#0b2239";
+      else if (id.includes("park") || id.includes("green") || id.includes("wood") || id.includes("grass"))
+        next.paint["fill-color"] = "#132620";
+      else if (id.includes("building")) next.paint["fill-color"] = "#1e293b";
+      else next.paint["fill-color"] = "#162033";
+    } else if (next.type === "line") {
+      if (id.includes("water")) next.paint["line-color"] = "#0b2239";
+      else if (id.includes("highway") || id.includes("motorway") || id.includes("trunk") || id.includes("primary"))
+        next.paint["line-color"] = "#334155";
+      else if (id.includes("boundary")) next.paint["line-color"] = "#334155";
+      else next.paint["line-color"] = "#243247";
+    } else if (next.type === "symbol") {
+      if ("text-color" in next.paint) next.paint["text-color"] = "#cbd5e1";
+      if ("text-halo-color" in next.paint) next.paint["text-halo-color"] = "#0f172a";
+    }
+    return next;
+  });
+  style.layers = layers;
+  dark3dStyleCache = style;
+  return structuredClone(style);
+}
 
 function cssToken(name, fallback = "currentColor") {
   const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -135,6 +179,7 @@ export function createTransitMap(container, data, callbacks = {}) {
   const animMs = (ms) => (reduceMotion ? 0 : ms);
 
   let currentBasemap = null;
+  let basemapReqId = 0;
   let currentMode = "all";
   let selectedLineId = null;
   let focusedLineIds = null;
@@ -339,7 +384,7 @@ export function createTransitMap(container, data, callbacks = {}) {
     let hasExtrusion = false;
 
     for (const layer of style.layers) {
-      if (layer.type === "fill-extrusion") {
+      if (layer.type === "fill-extrusion" && layer.id !== "ptj-3d-buildings") {
         hasExtrusion = true;
         try {
           map.setLayerZoomRange(layer.id, 14, 24);
@@ -350,10 +395,11 @@ export function createTransitMap(container, data, callbacks = {}) {
       }
     }
 
-    // Tambahkan layer gedung 3D halus untuk style vektor OpenFreeMap tanpa fill-extrusion bawaan (mis. Positron).
-    if (!hasExtrusion && style.sources?.openmaptiles) {
+    // Tambahkan layer gedung 3D halus untuk style vektor OpenFreeMap tanpa fill-extrusion bawaan (mis. Positron/Bright/Gelap 3D).
+    if (!hasExtrusion && style.sources?.openmaptiles && !map.getLayer("ptj-3d-buildings")) {
       const labelLayer = style.layers.find((l) => l.type === "symbol" && l.layout?.["text-field"]);
-      const buildingColor = resolveWebGLColor("--muted");
+      const buildingColor =
+        currentBasemap === "dark3d" ? "rgb(45, 62, 88)" : "rgb(203, 213, 225)";
       try {
         map.addLayer(
           {
@@ -362,20 +408,12 @@ export function createTransitMap(container, data, callbacks = {}) {
             "source-layer": "building",
             type: "fill-extrusion",
             minzoom: 14,
-            filter: ["!=", ["get", "hide_3d"], true],
+            filter: ["!", ["has", "hide_3d"]],
             paint: {
               "fill-extrusion-color": buildingColor,
-              "fill-extrusion-height": [
-                "interpolate",
-                ["linear"],
-                ["zoom"],
-                14,
-                0,
-                14.5,
-                ["coalesce", ["get", "render_height"], 10],
-              ],
-              "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0],
-              "fill-extrusion-opacity": 0.65,
+              "fill-extrusion-height": ["get", "render_height"],
+              "fill-extrusion-base": ["get", "render_min_height"],
+              "fill-extrusion-opacity": 0.72,
             },
           },
           labelLayer?.id
@@ -451,6 +489,10 @@ export function createTransitMap(container, data, callbacks = {}) {
 
   function attachTransitLayers() {
     tune3DBuildings();
+    if (map.getSource("transit-lines")) {
+      updateLinePaintAndFilter();
+      return;
+    }
 
     const bg = resolveWebGLColor("--background");
     const lineData = buildLinesGeoJson();
@@ -964,8 +1006,21 @@ export function createTransitMap(container, data, callbacks = {}) {
     const resolved = BASEMAPS[kind] ? kind : "light";
     if (currentBasemap === resolved) return;
     currentBasemap = resolved;
+    const reqId = ++basemapReqId;
     const cfg = BASEMAPS[resolved];
-    map.setStyle(cfg.url || cfg.getStyle());
+    if (cfg.darkVector) {
+      loadDarkVectorStyle()
+        .then((styleObj) => {
+          if (reqId !== basemapReqId) return;
+          map.setStyle(styleObj, { diff: false });
+        })
+        .catch(() => {
+          if (reqId !== basemapReqId) return;
+          map.setStyle(BASEMAPS.dark.getStyle(), { diff: false });
+        });
+      return;
+    }
+    map.setStyle(cfg.url || cfg.getStyle(), { diff: false });
   }
 
   function refreshColors() {
@@ -977,9 +1032,6 @@ export function createTransitMap(container, data, callbacks = {}) {
     }
     if (map.getLayer("active-route-casing")) {
       map.setPaintProperty("active-route-casing", "line-color", resolveWebGLColor("--background"));
-    }
-    if (map.getLayer("ptj-3d-buildings")) {
-      map.setPaintProperty("ptj-3d-buildings", "fill-extrusion-color", resolveWebGLColor("--muted"));
     }
     if (activeRoute) syncRouteSource();
     if (userLocState) syncUserLocationSource();

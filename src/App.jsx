@@ -253,7 +253,9 @@ export default function App() {
       saved === "dark" ||
       saved === "osm" ||
       saved === "positron" ||
-      saved === "liberty"
+      saved === "bright" ||
+      saved === "liberty" ||
+      saved === "dark3d"
     ) {
       return saved;
     }
@@ -702,7 +704,7 @@ export default function App() {
     requestAnimationFrame(() => mapApiRef.current?.refreshColors());
   }, [theme]);
 
-  // Sinkronisasi basemap ke Leaflet
+  // Sinkronisasi basemap ke MapLibre
   useEffect(() => {
     mapApiRef.current?.setBasemap(basemap);
     writeStorage("ptj-basemap", basemap);
@@ -3384,7 +3386,9 @@ export default function App() {
                         <SelectItem value="light">Terang</SelectItem>
                         <SelectItem value="dark">Gelap</SelectItem>
                         <SelectItem value="positron">Kalem (3D)</SelectItem>
+                        <SelectItem value="bright">Cerah (3D)</SelectItem>
                         <SelectItem value="liberty">Modern (3D)</SelectItem>
+                        <SelectItem value="dark3d">Gelap (3D)</SelectItem>
                         <SelectItem value="osm">OpenStreetMap</SelectItem>
                       </SelectContent>
                     </Select>
