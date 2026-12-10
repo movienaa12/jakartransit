@@ -8309,9 +8309,13 @@ export function sampleSimulationTrack(track, rawProgress) {
     lng = points[lo - 1].lng + (points[lo].lng - points[lo - 1].lng) * t;
   }
 
-  const prevPt = points[Math.max(0, lo - 1)];
-  const nextPt = points[Math.min(points.length - 1, lo + 1)];
-  const bearing = computeBearingDeg(prevPt, nextPt);
+  // Look-ahead ~250 m di sepanjang rel agar sudut kamera 3D halus dan tidak bergetar di tiap simpul OSM
+  const lookAheadDist = Math.min(track.totalMeters, targetDist + Math.min(250, track.totalMeters * 0.05));
+  let la = lo;
+  while (la < cumMeters.length - 1 && cumMeters[la] < lookAheadDist) la++;
+  const bearing =
+    computeBearingDeg({ lat, lng }, points[la]) ??
+    computeBearingDeg(points[Math.max(0, lo - 1)], points[Math.min(points.length - 1, lo + 1)]);
 
   const simClockSec = Math.round(track.departSec + progress * track.totalSimSec);
   const speedMps = track.totalSimSec > 0 ? track.totalMeters / track.totalSimSec : 12;

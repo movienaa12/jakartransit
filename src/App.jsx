@@ -307,6 +307,9 @@ export default function App() {
   const simDwellUntilRef = useRef(0);
   const simDwelledIdsRef = useRef(new Set());
   const simPrev3DRef = useRef(false);
+  const simBearingRef = useRef(null);
+  const simLastHudSyncRef = useRef(0);
+  const simLastGuidanceIdRef = useRef(null);
   const [showHudDetails, setShowHudDetails] = useState(false);
   const [trainSwitchOpen, setTrainSwitchOpen] = useState(false);
   const [hubTransitPreview, setHubTransitPreview] = useState(null);
@@ -1153,7 +1156,7 @@ export default function App() {
   );
 
   const applySimulationSample = useCallback(
-    (progressRatio, { moveDuration = 140 } = {}) => {
+    (progressRatio, { moveDuration = 450, instant = false, dtSec = 0.016, forceHud = false } = {}) => {
       const track = simTrackRef.current;
       const session = trackingSessionRef.current;
       if (!track || !session || !session.isSimulation) return null;
@@ -1161,12 +1164,26 @@ export default function App() {
       if (!sample) return null;
       simProgressRef.current = sample.progress;
 
+      // Haluskan rotasi kamera 3D dengan exponential damping shortest-angle
+      let camBearing = sample.bearing;
+      if (Number.isFinite(sample.bearing)) {
+        if (!Number.isFinite(simBearingRef.current) || !instant) {
+          simBearingRef.current = sample.bearing;
+        } else {
+          const delta = ((sample.bearing - simBearingRef.current + 540) % 360) - 180;
+          const alpha = 1 - Math.exp(-Math.max(0.001, dtSec) * 3.2);
+          simBearingRef.current = (simBearingRef.current + delta * alpha + 360) % 360;
+        }
+        camBearing = simBearingRef.current;
+      }
+
+      const nowMs = Date.now();
       const fix = {
         lat: sample.lat,
         lng: sample.lng,
         accuracy: 12,
         speed: sample.speedMps,
-        timestamp: Date.now(),
+        timestamp: nowMs,
       };
       lastGpsFixRef.current = fix;
       mapApiRef.current?.showUserLocation(sample.lat, sample.lng, 12, {
@@ -1175,36 +1192,42 @@ export default function App() {
         snapped: true,
         duration: moveDuration,
         pitch: 56,
-        bearing: sample.bearing,
+        bearing: camBearing,
+        instant,
       });
-
-      const nextProg = evaluateTrackingProgress(
-        session,
-        fix,
-        trackingProgressRef.current,
-        sample.simClockSec,
-        { allStations: data?.stations }
-      );
-      trackingProgressRef.current = nextProg;
-      setTrackingProgress(nextProg);
 
       // Jeda baca singkat (~2,5 dtk) saat masuk tahap persiapan, transit, atau jalan kaki
       const g = sample.guidance;
-      const shouldDwell =
+      const guidanceChanged = (g?.id || null) !== simLastGuidanceIdRef.current;
+      if (
         g &&
         (g.kind === "board" || g.kind === "transfer" || g.kind === "walk") &&
-        !simDwelledIdsRef.current.has(g.id);
-      if (shouldDwell) {
+        !simDwelledIdsRef.current.has(g.id)
+      ) {
         simDwelledIdsRef.current.add(g.id);
-        simDwellUntilRef.current = Date.now() + SIM_DWELL_MS;
+        simDwellUntilRef.current = nowMs + SIM_DWELL_MS;
       }
 
-      setSimState((prev) => ({
-        ...prev,
-        progress: sample.progress,
-        dwelling: Date.now() < simDwellUntilRef.current,
-        guidance: g,
-      }));
+      // Throttle pembaruan state React HUD (~4 Hz atau saat panduan berubah) agar WebGL 60fps tetap mulus
+      if (forceHud || guidanceChanged || nowMs - simLastHudSyncRef.current >= 250) {
+        simLastHudSyncRef.current = nowMs;
+        simLastGuidanceIdRef.current = g?.id || null;
+        const nextProg = evaluateTrackingProgress(
+          session,
+          fix,
+          trackingProgressRef.current,
+          sample.simClockSec,
+          { allStations: data?.stations }
+        );
+        trackingProgressRef.current = nextProg;
+        setTrackingProgress(nextProg);
+        setSimState((prev) => ({
+          ...prev,
+          progress: sample.progress,
+          dwelling: nowMs < simDwellUntilRef.current,
+          guidance: g,
+        }));
+      }
       return sample;
     },
     [data]
@@ -1233,6 +1256,9 @@ export default function App() {
       simProgressRef.current = 0;
       simDwellUntilRef.current = 0;
       simDwelledIdsRef.current = new Set();
+      simBearingRef.current = null;
+      simLastHudSyncRef.current = 0;
+      simLastGuidanceIdRef.current = null;
       simPrev3DRef.current = is3D;
       lastGpsFixRef.current = null;
       trackingSessionRef.current = session;
@@ -1255,7 +1281,7 @@ export default function App() {
         dwelling: true,
         guidance: initialSample?.guidance || null,
       });
-      applySimulationSample(0, { moveDuration: 600 });
+      applySimulationSample(0, { moveDuration: 600, forceHud: true });
       showToast("Simulasi 3D dimulai (~40 dtk) · jeda otomatis di tiap transit", 3200);
     },
     [is3D, showToast, clearTrackingSnapshot, applySimulationSample]
@@ -1268,8 +1294,10 @@ export default function App() {
         simProgressRef.current = 0;
         simDwellUntilRef.current = 0;
         simDwelledIdsRef.current = new Set();
+        simBearingRef.current = null;
+        simLastGuidanceIdRef.current = null;
         trackingProgressRef.current = null;
-        applySimulationSample(0, { moveDuration: 450 });
+        applySimulationSample(0, { moveDuration: 450, forceHud: true });
         return { ...prev, playing: true, progress: 0 };
       }
       return { ...prev, playing: !prev.playing };
@@ -1286,7 +1314,7 @@ export default function App() {
     simDwellUntilRef.current = 0;
     const cur = simProgressRef.current;
     const nextRatio = track.stopRatios.find((r) => r > cur + 0.008) ?? 1;
-    applySimulationSample(nextRatio, { moveDuration: 350 });
+    applySimulationSample(nextRatio, { moveDuration: 350, forceHud: true });
     if (nextRatio >= 1) {
       setSimState((prev) => ({ ...prev, playing: false, dwelling: false, progress: 1 }));
     }
@@ -1294,21 +1322,37 @@ export default function App() {
 
   useEffect(() => {
     if (!simState.active || !simState.playing) return undefined;
-    const TICK_MS = 150;
-    const id = setInterval(() => {
+    let rafId = 0;
+    let lastTs = performance.now();
+
+    const step = (nowTs) => {
+      const dtSec = Math.min(0.1, Math.max(0.001, (nowTs - lastTs) / 1000));
+      lastTs = nowTs;
+
       const track = simTrackRef.current;
       if (!track) return;
-      if (Date.now() < simDwellUntilRef.current) return;
-      const stepDelta = ((TICK_MS / 1000) * simState.speed) / SIM_DEFAULT_DURATION_SEC;
-      const next = Math.min(1, simProgressRef.current + stepDelta);
-      applySimulationSample(next, { moveDuration: TICK_MS });
-      if (next >= 1) {
-        setSimState((prev) => ({ ...prev, playing: false, dwelling: false, progress: 1 }));
-        const destName = trackingSessionRef.current?.route?.to?.name || "tujuan";
-        showToast(`Simulasi tiba di ${destName}`, 3200);
+
+      const nowMs = Date.now();
+      if (nowMs >= simDwellUntilRef.current) {
+        const stepDelta = (dtSec * simState.speed) / SIM_DEFAULT_DURATION_SEC;
+        const next = Math.min(1, simProgressRef.current + stepDelta);
+        applySimulationSample(next, { instant: true, dtSec, forceHud: next >= 1 });
+        if (next >= 1) {
+          setSimState((prev) => ({ ...prev, playing: false, dwelling: false, progress: 1 }));
+          const destName = trackingSessionRef.current?.route?.to?.name || "tujuan";
+          showToast(`Simulasi tiba di ${destName}`, 3200);
+          return;
+        }
+      } else if (nowMs - simLastHudSyncRef.current >= 250) {
+        simLastHudSyncRef.current = nowMs;
+        setSimState((prev) => (prev.dwelling ? prev : { ...prev, dwelling: true }));
       }
-    }, TICK_MS);
-    return () => clearInterval(id);
+
+      rafId = requestAnimationFrame(step);
+    };
+
+    rafId = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(rafId);
   }, [simState.active, simState.playing, simState.speed, applySimulationSample, showToast]);
 
   const handleOpenQuickOnboard = useCallback(() => {

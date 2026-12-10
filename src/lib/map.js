@@ -1331,19 +1331,31 @@ export function createTransitMap(container, data, callbacks = {}) {
     lat,
     lng,
     accuracy,
-    { follow = true, lowAccuracy = false, snapped = false, duration = 600, pitch = null, bearing = null } = {}
+    {
+      follow = true,
+      lowAccuracy = false,
+      snapped = false,
+      duration = 600,
+      pitch = null,
+      bearing = null,
+      instant = false,
+    } = {}
   ) {
     userLocState = { lat, lng, accuracy, lowAccuracy, snapped };
     syncUserLocationSource();
 
     if (follow) {
-      map.easeTo({
+      const camOpts = {
         center: [lng, lat],
         zoom: Math.max(map.getZoom(), 14),
         ...(Number.isFinite(pitch) ? { pitch } : {}),
         ...(Number.isFinite(bearing) ? { bearing } : {}),
-        duration: animMs(duration),
-      });
+      };
+      if (instant) {
+        map.jumpTo(camOpts);
+      } else {
+        map.easeTo({ ...camOpts, duration: animMs(duration) });
+      }
     }
   }
 
