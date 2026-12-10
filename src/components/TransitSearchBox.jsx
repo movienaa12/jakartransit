@@ -12,6 +12,7 @@ export default function TransitSearchBox({
   placeholder,
   searchIndex,
   filterType = "all",
+  filterMode = "all",
   operationalOnly = false,
   limit = 8,
   valueLabel,
@@ -43,8 +44,8 @@ export default function TransitSearchBox({
 
   const results = useMemo(() => {
     if (!query.trim()) return [];
-    return runSearch(searchIndex, query, { type: filterType, limit, operationalOnly });
-  }, [searchIndex, query, filterType, limit, operationalOnly]);
+    return runSearch(searchIndex, query, { type: filterType, mode: filterMode, limit, operationalOnly });
+  }, [searchIndex, query, filterType, filterMode, limit, operationalOnly]);
 
   const pick = (item) => {
     if (!item) return;

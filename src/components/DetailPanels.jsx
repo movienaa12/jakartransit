@@ -24,6 +24,7 @@ import {
   BSD_LINE_META,
   getDepartureTripStops,
   getDisplayLineStations,
+  getLineDirections,
   getLineDisplayName,
   getLineFareInfo,
   getLineRouteLabel,
@@ -34,9 +35,12 @@ import {
   getStationCodes,
   getStationFareGroups,
   getStationLineCode,
+  isBusMode,
+  isPlangMode,
   isStationOperational,
   KRL_LINE_META,
   MODE_META,
+  sortLines,
 } from "@/lib/transit.js";
 
 function formatDotClock(timeStr) {
@@ -351,8 +355,14 @@ export function ModeRingBadge({
   const toneCls = muted
     ? "border-dashed border-muted-foreground/55 bg-muted/65 text-muted-foreground"
     : vis.filled
-      ? `${vis.bgClass} ${vis.borderClass} text-primary-foreground [text-shadow:0_0.5px_1.5px_oklch(0_0_0_/_0.28)]`
+      ? `${vis.bgClass} ${vis.borderClass} text-primary-foreground [text-shadow:0_0.5px_1.5px_oklch(0_0_0_/_0.32)]`
       : `bg-card text-foreground ${vis.borderClass}`;
+  const tokenStyle =
+    !muted && vis.varName
+      ? vis.filled
+        ? { backgroundColor: `var(${vis.varName})`, borderColor: `var(${vis.varName})` }
+        : { borderColor: `var(${vis.varName})` }
+      : undefined;
 
   const shapeCls = isSquare
     ? size === "2xs"
@@ -395,6 +405,7 @@ export function ModeRingBadge({
     return (
       <span
         aria-hidden="true"
+        style={tokenStyle}
         className={`flex shrink-0 flex-col items-center justify-center shadow-2xs select-none ${shapeCls} ${ringSizeCls} ${toneCls} ${className}`}
       >
         <span className={`font-extrabold leading-none tracking-tight ${prefixCls}`}>
@@ -408,21 +419,78 @@ export function ModeRingBadge({
   }
 
   const raw = String(code || vis.code || "T");
-  const label = raw.length > 3 ? raw.slice(0, 3) : raw;
+  const jakMatch = raw.match(/^JAK\.?(.+)$/i);
+  if (jakMatch) {
+    const jakNum = jakMatch[1];
+    const compactNum = jakNum.length >= 4;
+    const jakSizeCls =
+      size === "2xs"
+        ? "size-5 border-2"
+        : size === "xs"
+        ? "size-6 border-2"
+        : size === "sm"
+        ? "size-8 border-[2.5px]"
+        : size === "lg"
+        ? "size-12 border-[3.5px]"
+        : "size-10 border-[3px]";
+    const jakTopCls =
+      size === "2xs"
+        ? "text-[5.5px]"
+        : size === "xs"
+        ? "text-[6.5px]"
+        : size === "sm"
+        ? "text-[7.5px]"
+        : size === "lg"
+        ? "text-[10px]"
+        : "text-[8.5px]";
+    const jakNumCls =
+      size === "2xs"
+        ? "text-[6.5px]"
+        : size === "xs"
+        ? compactNum
+          ? "text-[7px]"
+          : "text-[8px]"
+        : size === "sm"
+        ? compactNum
+          ? "text-[8px]"
+          : "text-[10px]"
+        : size === "lg"
+        ? compactNum
+          ? "text-[11px]"
+          : "text-[13.5px]"
+        : compactNum
+          ? "text-[9.5px]"
+          : "text-[11.5px]";
+    return (
+      <span
+        aria-hidden="true"
+        style={tokenStyle}
+        className={`flex shrink-0 flex-col items-center justify-center rounded-full shadow-2xs select-none ${jakSizeCls} ${toneCls} ${className}`}
+      >
+        <span className={`font-extrabold leading-none tracking-tight ${jakTopCls}`}>JAK</span>
+        <span className={`mt-px font-black leading-none tabular-nums tracking-tight ${jakNumCls}`}>
+          {jakNum}
+        </span>
+      </span>
+    );
+  }
+  const label = raw.length > 4 ? raw.slice(0, 4) : raw;
+  const compactText = label.length >= 4;
   const sizeCls =
     size === "2xs"
-      ? "size-5 border-2 text-[8.5px]"
+      ? "size-5 border-2 text-[8px]"
       : size === "xs"
-      ? "size-6 border-2 text-[9.5px]"
+      ? "size-6 border-2 text-[9px]"
       : size === "sm"
-      ? "size-8 border-[2.5px] text-[11px]"
+      ? `size-8 border-[2.5px] ${compactText ? "text-[9.5px]" : "text-[11px]"}`
       : size === "lg"
-      ? "size-12 border-[3.5px] text-sm"
-      : "size-10 border-[3.5px] text-xs";
+      ? `size-12 border-[3.5px] ${compactText ? "text-xs" : "text-sm"}`
+      : `size-10 border-[3.5px] ${compactText ? "text-[10.5px]" : "text-xs"}`;
 
   return (
     <span
       aria-hidden="true"
+      style={tokenStyle}
       className={`flex shrink-0 items-center justify-center font-extrabold tracking-tight shadow-2xs select-none ${shapeCls} ${sizeCls} ${toneCls} ${className}`}
     >
       {label}
@@ -584,23 +652,34 @@ export function LineDetailPanel({
   stationById,
   onClose,
   onFocusLine,
+  onSelectDirection,
   onSelectStation,
 }) {
   const [showAllDirs, setShowAllDirs] = useState(false);
   const [expandedDirs, setExpandedDirs] = useState({});
+  const [activeDirIdx, setActiveDirIdx] = useState(0);
 
   useEffect(() => {
     setShowAllDirs(false);
     setExpandedDirs({});
+    setActiveDirIdx(0);
   }, [line.id]);
 
   const meta = MODE_META[line.mode] || MODE_META.tj;
   const vis = getLineVisual(line, line.mode);
   const displayName = getLineDisplayName(line);
   const routeLabel = getLineRouteLabel(line);
-  const stations = getDisplayLineStations(line, stationById);
+  const directions = getLineDirections(line);
+  const hasMultiDir = directions.length >= 2;
+  const safeDirIdx = hasMultiDir ? Math.min(activeDirIdx, directions.length - 1) : 0;
+  const stations = getDisplayLineStations(line, stationById, safeDirIdx);
   const sched = getLineSchedule(line.id);
   const fareInfo = getLineFareInfo(line, line.mode);
+
+  const handleDirectionChange = (idx) => {
+    setActiveDirIdx(idx);
+    onSelectDirection?.(line.id, idx);
+  };
 
   return (
     <div className="space-y-4">
@@ -626,6 +705,7 @@ export function LineDetailPanel({
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
                   <span
                     aria-hidden="true"
+                    style={vis.varName ? { backgroundColor: `var(${vis.varName})` } : undefined}
                     className={`size-2 shrink-0 rounded-full ${vis.bgClass}`}
                   />
                   {meta.label}
@@ -651,7 +731,7 @@ export function LineDetailPanel({
           <Button
             type="button"
             variant="default"
-            onClick={() => onFocusLine(line.id)}
+            onClick={() => onFocusLine(line.id, hasMultiDir ? safeDirIdx : null)}
             className="h-11 w-full cursor-pointer rounded-2xl text-xs font-bold shadow-xs md:h-10"
           >
             <Navigation className="size-4" aria-hidden="true" />
@@ -844,6 +924,35 @@ export function LineDetailPanel({
         </Card>
       )}
 
+      {/* Pemilih arah perjalanan 2 opsi untuk Mikrotrans / Non-BRT dua arah */}
+      {hasMultiDir && (
+        <div
+          role="group"
+          aria-label="Pilih arah perjalanan"
+          className="grid grid-cols-2 gap-1.5 rounded-2xl border border-border/80 bg-muted p-1.5"
+        >
+          {directions.slice(0, 2).map((d, idx) => {
+            const active = safeDirIdx === idx;
+            return (
+              <button
+                key={d.id ?? idx}
+                type="button"
+                aria-pressed={active}
+                title={`${d.label} (${(d.stations || []).length} titik)`}
+                onClick={() => handleDirectionChange(idx)}
+                className={`flex min-h-11 min-w-0 cursor-pointer items-center justify-center rounded-xl px-2.5 py-1.5 text-center text-xs font-bold transition-colors md:min-h-9 ${
+                  active
+                    ? "bg-card text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <span className="truncate">{d.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* Kartu Timeline Pemberhentian dengan Kode Stasiun Resmi */}
       <Card size="sm" className="gap-0 rounded-3xl border border-border/80 bg-card py-0 shadow-xs ring-0">
         <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pt-4 pb-2">
@@ -875,7 +984,7 @@ export function LineDetailPanel({
                 const otherCodes = getStationCodes(s).filter((c) => c.lineId !== line.id);
 
                 return (
-                  <li key={s.id} className="relative">
+                  <li key={`${s.id}-${idx}`} className="relative">
                     <button
                       type="button"
                       onClick={() => onSelectStation(s.id)}
@@ -885,6 +994,7 @@ export function LineDetailPanel({
                         {!isFirst && (
                           <span
                             aria-hidden="true"
+                            style={!topSegMuted && vis.varName ? { backgroundColor: `var(${vis.varName})` } : undefined}
                             className={`absolute top-0 bottom-1/2 w-[3px] rounded-full ${
                               topSegMuted ? "bg-muted-foreground/35" : `opacity-65 ${vis.bgClass}`
                             }`}
@@ -893,6 +1003,7 @@ export function LineDetailPanel({
                         {!isLast && (
                           <span
                             aria-hidden="true"
+                            style={!bottomSegMuted && vis.varName ? { backgroundColor: `var(${vis.varName})` } : undefined}
                             className={`absolute top-1/2 bottom-0 w-[3px] rounded-full ${
                               bottomSegMuted
                                 ? "bg-muted-foreground/35"
@@ -1136,8 +1247,16 @@ export function StationDetailPanel({
 
   const meta = MODE_META[station.mode] || MODE_META.tj;
   const isOperational = isStationOperational(station);
+  const isPlang = Boolean(station.isPlang || isPlangMode(station.mode));
   const lines = (station.lines || []).map((id) => lineById[id]).filter(Boolean);
   const stationCodes = getStationCodes(station);
+  const codedLineIds = new Set(stationCodes.map((c) => c.lineId));
+  const extraLintasLines = lines
+    .filter((l) => !codedLineIds.has(l.id) && l.mode === "tj-lintas")
+    .sort(sortLines);
+  const extraNonBrtLines = lines
+    .filter((l) => !codedLineIds.has(l.id) && (l.mode === "nonbrt" || l.mode === "mikrotrans"))
+    .sort(sortLines);
   const modes = Array.from(new Set([station.mode, ...(station.modes || [])]));
   const board = getStationBoard(station, lineById);
   const fareGroups = getStationFareGroups(station, lineById);
@@ -1166,7 +1285,7 @@ export function StationDetailPanel({
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-[11px] font-medium text-muted-foreground">
-                  {meta.kind === "halte" ? "Halte" : "Stasiun"}
+                  {isPlang ? "Plang" : meta.kind === "halte" ? "Halte" : "Stasiun"}
                   {lines.length ? ` · ${lines.length} jalur` : ""}
                 </span>
                 {!isOperational && (
@@ -1238,7 +1357,7 @@ export function StationDetailPanel({
                         {lineName}
                       </span>
                       <span className="block text-xs font-medium text-muted-foreground tabular-nums">
-                        {c.mode === "tj" || c.mode === "tjb" || c.mode === "royaltrans" || c.mode === "bsd" ? "Kode halte" : "Kode stasiun"} {c.code}
+                        {isBusMode(c.mode) ? "Kode halte" : "Kode stasiun"} {c.code}
                         {!isOperational ? " · Belum beroperasi" : ""}
                       </span>
                     </span>
@@ -1267,11 +1386,59 @@ export function StationDetailPanel({
             </div>
           )}
 
-          {/* Daftar koridor untuk halte tanpa nomor stasiun (mis. BSD Link) */}
+          {/* Chip rute Lintas Koridor & Non-BRT yang singgah di halte BRT ini */}
+          {stationCodes.length > 0 && (extraLintasLines.length > 0 || extraNonBrtLines.length > 0) && (
+            <div className="space-y-2.5 rounded-2xl bg-muted/45 p-2.5">
+              {extraLintasLines.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="px-1 text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
+                    Lintas Koridor ({extraLintasLines.length})
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {extraLintasLines.map((l) => (
+                      <button
+                        key={l.id}
+                        type="button"
+                        title={`${getLineDisplayName(l)} · ${getLineRouteLabel(l)}`}
+                        onClick={() => onSelectLine(l.id)}
+                        className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border border-border/80 bg-card pr-2.5 pl-1 text-xs font-bold text-foreground transition-colors hover:bg-muted/70 active:scale-95"
+                      >
+                        <ModeRingBadge mode={l.mode} line={l} size="xs" />
+                        <span className="max-w-[10rem] truncate">{l.to || l.ref}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {extraNonBrtLines.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="px-1 text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
+                    Non-BRT Reguler ({extraNonBrtLines.length})
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {extraNonBrtLines.map((l) => (
+                      <button
+                        key={l.id}
+                        type="button"
+                        title={`${getLineDisplayName(l)} · ${getLineRouteLabel(l)}`}
+                        onClick={() => onSelectLine(l.id)}
+                        className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-border/80 bg-card pr-2.5 pl-1 text-xs font-bold text-foreground transition-colors hover:bg-muted/70 active:scale-95"
+                      >
+                        <ModeRingBadge mode={l.mode} line={l} size="xs" />
+                        <span className="max-w-[10rem] truncate">{l.to || l.ref}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Daftar koridor untuk halte/plang tanpa nomor stasiun */}
           {stationCodes.length === 0 && lines.length > 0 && (
             <div className="space-y-1.5 rounded-2xl bg-muted/45 p-2.5">
               <p className="px-1 text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
-                {station.mode === "tjb" || station.mode === "royaltrans" ? "Rute yang melintas" : "Koridor yang melintas"}
+                {station.mode === "bsd" ? "Koridor yang melintas" : "Rute yang melintas"}
               </p>
               <div className="space-y-1">
                 {lines.map((l) => (
@@ -1332,7 +1499,7 @@ export function StationDetailPanel({
           </CardContent>
         </Card>
       ) : !board.hasData ? (
-        station.mode === "tj" || station.mode === "tjb" || station.mode === "royaltrans" ? null : (
+        isBusMode(station.mode) && station.mode !== "bsd" ? null : (
           <Card size="sm" className="rounded-3xl border border-border/80 bg-card py-6 text-center shadow-xs ring-0">
             <CardContent className="px-4">
               <p className="text-sm font-bold text-foreground">Papan jadwal belum tersedia</p>
@@ -1878,7 +2045,7 @@ export function StationDetailPanel({
       )}
 
       {/* Catatan sumber jadwal */}
-      {(board.hasData || (station.mode !== "tj" && station.mode !== "tjb" && station.mode !== "royaltrans")) && (
+      {(board.hasData || !isBusMode(station.mode) || station.mode === "bsd") && (
         <div className="space-y-1 px-1 text-xs leading-relaxed text-muted-foreground">
           <p className="font-medium text-muted-foreground">
             {board.dateLabel} · Diperbarui tiap 30 dtk

@@ -1,8 +1,36 @@
 // Utilitas data transit, pencarian, papan jadwal (Gapeka 2026 / GTFS TJ / KCI / MRT-LRT),
 // dan perencana rute Dari -> Tujuan (Dijkstra lintas moda + jalan kaki transfer).
 
-// Fokus rail-based + Kalayang Bandara Soetta + Koridor Utama TransJakarta (1–14) + TransJabodetabek + Royaltrans; BSD Link ("bsd") disembunyikan untuk dikembangkan nanti.
-export const MODE_ORDER = ["mrt", "krl", "lrt-jabodebek", "lrt-jakarta", "kalayang", "tj", "tjb", "royaltrans"];
+// Fokus rail-based + Kalayang Bandara Soetta + TransJakarta (BRT Utama, Lintas Koridor, Non-BRT, Mikrotrans) + TransJabodetabek + Royaltrans; BSD Link ("bsd") disembunyikan untuk dikembangkan nanti.
+export const MODE_ORDER = [
+  "mrt",
+  "krl",
+  "lrt-jabodebek",
+  "lrt-jakarta",
+  "kalayang",
+  "tj",
+  "tj-lintas",
+  "nonbrt",
+  "mikrotrans",
+  "tjb",
+  "royaltrans",
+];
+
+export function isBusMode(mode) {
+  return (
+    mode === "tj" ||
+    mode === "tj-lintas" ||
+    mode === "nonbrt" ||
+    mode === "mikrotrans" ||
+    mode === "tjb" ||
+    mode === "royaltrans" ||
+    mode === "bsd"
+  );
+}
+
+export function isPlangMode(mode) {
+  return mode === "nonbrt" || mode === "mikrotrans";
+}
 
 // Ikon transportasi umum mengacu pada Material Icons Google Maps (viewBox 0 0 24 24)
 export const MODE_ICON_PATH = {
@@ -16,8 +44,11 @@ export const MODE_ICON_PATH = {
   lrt: "M19 16.94V8.5c0-2.79-2.61-3.4-6.01-3.49l.76-1.51H17V2H7v1.5h4.75l-.76 1.52C7.86 5.11 5 5.73 5 8.5v8.44c0 1.45 1.19 2.66 2.59 2.97L6 21.5v.5h2.23l2-2H14l2 2h2v-.5L16.5 20h-.08c1.69 0 2.58-1.37 2.58-3.06zm-7 1.56c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm5-4.5H7V9h10v5z",
   // Kalayang (Skytrain / APM Bandara Soekarno-Hatta)
   kalayang: "M12 2c-4 0-8 .5-8 4v9.5C4 17.43 5.57 19 7.5 19L6 20.5v.5h12v-.5L16.5 19c1.93 0 3.5-1.57 3.5-3.5V6c0-3.5-3.58-4-8-4zM7.5 17c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm9 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zM18 11H6V6h12v5z",
-  // directions_bus (TransJakarta, TransJabodetabek & BSD Link)
+  // directions_bus (TransJakarta, Lintas Koridor, Non-BRT, Mikrotrans, TransJabodetabek, Royaltrans & BSD Link)
   tj: "M4 16c0 .88.39 1.67 1 2.22V20c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h8v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1.78c.61-.55 1-1.34 1-2.22V6c0-3.5-3.58-4-8-4s-8 .5-8 4v10zm3.5 1c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm9 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm1.5-6H6V6h12v5z",
+  "tj-lintas": "M4 16c0 .88.39 1.67 1 2.22V20c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h8v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1.78c.61-.55 1-1.34 1-2.22V6c0-3.5-3.58-4-8-4s-8 .5-8 4v10zm3.5 1c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm9 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm1.5-6H6V6h12v5z",
+  nonbrt: "M4 16c0 .88.39 1.67 1 2.22V20c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h8v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1.78c.61-.55 1-1.34 1-2.22V6c0-3.5-3.58-4-8-4s-8 .5-8 4v10zm3.5 1c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm9 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm1.5-6H6V6h12v5z",
+  mikrotrans: "M4 16c0 .88.39 1.67 1 2.22V20c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h8v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1.78c.61-.55 1-1.34 1-2.22V6c0-3.5-3.58-4-8-4s-8 .5-8 4v10zm3.5 1c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm9 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm1.5-6H6V6h12v5z",
   tjb: "M4 16c0 .88.39 1.67 1 2.22V20c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h8v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1.78c.61-.55 1-1.34 1-2.22V6c0-3.5-3.58-4-8-4s-8 .5-8 4v10zm3.5 1c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm9 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm1.5-6H6V6h12v5z",
   royaltrans: "M4 16c0 .88.39 1.67 1 2.22V20c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h8v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1.78c.61-.55 1-1.34 1-2.22V6c0-3.5-3.58-4-8-4s-8 .5-8 4v10zm3.5 1c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm9 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm1.5-6H6V6h12v5z",
   bsd: "M4 16c0 .88.39 1.67 1 2.22V20c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h8v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1.78c.61-.55 1-1.34 1-2.22V6c0-3.5-3.58-4-8-4s-8 .5-8 4v10zm3.5 1c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm9 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm1.5-6H6V6h12v5z",
@@ -94,12 +125,39 @@ export const MODE_META = {
   },
   tj: {
     label: "TransJakarta",
-    short: "TJ",
+    short: "BRT",
     kind: "halte",
     varName: "--chart-4",
     bgClass: "bg-chart-4",
     textClass: "text-chart-4",
     borderClass: "border-chart-4",
+  },
+  "tj-lintas": {
+    label: "BRT Lintas Koridor",
+    short: "Lintas Koridor",
+    kind: "halte",
+    varName: "--line-tj-2",
+    bgClass: "bg-line-tj-2",
+    textClass: "text-line-tj-2",
+    borderClass: "border-line-tj-2",
+  },
+  nonbrt: {
+    label: "Non-BRT Reguler",
+    short: "Non-BRT",
+    kind: "halte",
+    varName: "--line-nonbrt",
+    bgClass: "bg-line-nonbrt",
+    textClass: "text-line-nonbrt",
+    borderClass: "border-line-nonbrt",
+  },
+  mikrotrans: {
+    label: "Mikrotrans",
+    short: "Mikrotrans",
+    kind: "halte",
+    varName: "--line-mikrotrans",
+    bgClass: "bg-line-mikrotrans",
+    textClass: "text-line-mikrotrans",
+    borderClass: "border-line-mikrotrans",
   },
   tjb: {
     label: "TransJabodetabek",
@@ -401,7 +459,7 @@ export const TJB_LINE_META = Object.fromEntries(
       name: `Rute ${code}`,
       routeLabel,
       colorName,
-      shape: "square",
+      shape: "circle",
       filled: true,
       ...TJB_COLOR_CLASSES[colorKey],
       order: idx + 1,
@@ -514,8 +572,17 @@ function getTjStopCanonicalPriority(station, lineId) {
   return 0;
 }
 
-export function getDisplayLineStations(line, stationById) {
+export function getLineDirections(line) {
+  return Array.isArray(line?.directions) ? line.directions : [];
+}
+
+export function getDisplayLineStations(line, stationById, directionIdx = 0) {
   if (!line || !stationById) return [];
+  const dirs = getLineDirections(line);
+  if (dirs.length > 0) {
+    const dir = dirs[directionIdx] || dirs[0];
+    return (dir?.stations || []).map((id) => stationById[id]).filter(Boolean);
+  }
   const raw = (line.stations || []).map((id) => stationById[id]).filter(Boolean);
   if (line.mode !== "tj") return raw;
   const seenKeys = new Set();
@@ -559,8 +626,14 @@ export function filterTransitData(data, allowedModes = MODE_ORDER) {
       : s.lines || [];
     const validLines = candidateLines.filter((id) => Boolean(lineModeById[id]));
     if (validLines.length === 0) continue;
-    const railLines = validLines.filter((id) => lineModeById[id] !== "tj" && lineModeById[id] !== "bsd");
-    const tjLines = validLines.filter((id) => lineModeById[id] === "tj");
+    const railLines = validLines.filter((id) => !isBusMode(lineModeById[id]));
+    const tjLines = validLines.filter(
+      (id) =>
+        lineModeById[id] === "tj" ||
+        lineModeById[id] === "tj-lintas" ||
+        lineModeById[id] === "nonbrt" ||
+        lineModeById[id] === "mikrotrans"
+    );
 
     if (railLines.length > 0 && tjLines.length > 0) {
       const railModes = Array.from(new Set(railLines.map((id) => lineModeById[id])));
@@ -608,7 +681,11 @@ export function filterTransitData(data, allowedModes = MODE_ORDER) {
     }
 
     const derivedModes = Array.from(new Set(validLines.map((id) => lineModeById[id])));
-    const primaryMode = derivedModes.includes(s.mode) ? s.mode : derivedModes[0];
+    const primaryMode = derivedModes.includes("tj")
+      ? "tj"
+      : derivedModes.includes(s.mode)
+        ? s.mode
+        : derivedModes[0];
     if (!primaryMode || !allowed.has(primaryMode)) continue;
     const coordFix = primaryMode !== "tj" ? RAIL_STATION_COORD_FIX[s.id] : null;
     stations.push({
@@ -616,7 +693,7 @@ export function filterTransitData(data, allowedModes = MODE_ORDER) {
       lat: coordFix ? coordFix.lat : s.lat,
       lng: coordFix ? coordFix.lng : s.lng,
       mode: primaryMode,
-      modes: Array.from(new Set([primaryMode, ...derivedModes])).filter((m) => allowed.has(m)),
+      modes: primaryMode === "tj" ? ["tj"] : Array.from(new Set([primaryMode, ...derivedModes])).filter((m) => allowed.has(m)),
       lines: validLines,
     });
   }
@@ -654,12 +731,121 @@ export function filterTransitData(data, allowedModes = MODE_ORDER) {
       });
       return { ...l, stations: mergedIds };
     }
+    if (l.mode === "tj-lintas") {
+      const remapped = Array.from(
+        new Set((l.stations || []).map((id) => splitTjIdByOriginId[id] || id))
+      ).filter((id) => Boolean(stationById[id]));
+      return { ...l, stations: remapped };
+    }
     return {
       ...l,
       stations: (l.stations || []).filter((id) => Boolean(stationById[id])),
     };
   });
   return { ...data, lines: cleanLines, stations };
+}
+
+const lazyModeCache = new Map();
+
+export async function loadLazyTransitMode(modeId) {
+  if (modeId !== "nonbrt" && modeId !== "mikrotrans") return null;
+  if (!lazyModeCache.has(modeId)) {
+    const loader =
+      modeId === "nonbrt"
+        ? () => import("../../js/nonbrt.js").then((m) => m.default || m)
+        : () => import("../../js/mikrotrans.js").then((m) => m.default || m);
+    lazyModeCache.set(
+      modeId,
+      loader().catch((err) => {
+        lazyModeCache.delete(modeId);
+        throw err;
+      })
+    );
+  }
+  return lazyModeCache.get(modeId);
+}
+
+/**
+ * Gabungkan bundel lazy-load (Non-BRT Reguler / Mikrotrans) ke data transit utama
+ * tanpa menduplikasi halte BRT yang sudah ada (rute Non-BRT yang singgah di halte BRT
+ * ditambahkan ke `station.lines` halte BRT terkait).
+ */
+export function mergeLazyTransitData(baseData, lazyChunks = []) {
+  if (!baseData) return null;
+  const chunks = (Array.isArray(lazyChunks) ? lazyChunks : [lazyChunks]).filter(Boolean);
+  if (chunks.length === 0) return baseData;
+
+  const stations = (baseData.stations || []).map((s) => ({ ...s, lines: [...(s.lines || [])] }));
+  const stationById = Object.create(null);
+  const splitTjByOrigin = Object.create(null);
+  for (const s of stations) {
+    stationById[s.id] = s;
+    if (s.sourceStationId && s.mode === "tj") {
+      splitTjByOrigin[s.sourceStationId] = s.id;
+    }
+  }
+
+  const lines = [...(baseData.lines || [])];
+  const seenLineIds = new Set(lines.map((l) => l.id));
+
+  for (const chunk of chunks) {
+    for (const s of chunk.stations || []) {
+      if (!s || !s.id || stationById[s.id]) continue;
+      const copy = {
+        ...s,
+        isPlang: s.isPlang !== false && isPlangMode(s.mode),
+        lines: [...(s.lines || [])],
+        modes: [...(s.modes || [s.mode])],
+      };
+      stationById[copy.id] = copy;
+      stations.push(copy);
+    }
+
+    for (const l of chunk.lines || []) {
+      if (!l || !l.id || seenLineIds.has(l.id)) continue;
+      seenLineIds.add(l.id);
+      const remappedStops = [];
+      const seenStops = new Set();
+      const mapStop = (rawId) => {
+        const sid = splitTjByOrigin[rawId] || rawId;
+        const st = stationById[sid];
+        if (!st) return null;
+        if (!seenStops.has(sid)) {
+          seenStops.add(sid);
+          remappedStops.push(sid);
+        }
+        if (!st.lines.includes(l.id)) {
+          st.lines.push(l.id);
+        }
+        return sid;
+      };
+      let remappedDirs;
+      if (Array.isArray(l.directions) && l.directions.length > 0) {
+        remappedDirs = l.directions
+          .map((d) => {
+            const dStops = [];
+            for (const rawId of d.stations || []) {
+              const sid = mapStop(rawId);
+              if (sid && (!dStops.length || dStops[dStops.length - 1] !== sid)) {
+                dStops.push(sid);
+              }
+            }
+            return { ...d, stations: dStops };
+          })
+          .filter((d) => d.stations.length > 0);
+      }
+      for (const rawId of l.stations || []) {
+        mapStop(rawId);
+      }
+      lines.push({
+        ...l,
+        stations: remappedStops,
+        ...(remappedDirs ? { directions: remappedDirs } : {}),
+      });
+    }
+  }
+
+  return { ...baseData, lines, stations };
 }
 
 export const KRL_LINE_META = {
@@ -1376,6 +1562,9 @@ function inferModeFromLineId(lineId, fallbackMode = "krl") {
   if (lineId.startsWith("mrt-")) return "mrt";
   if (lineId.startsWith("lrt-")) return "lrt-jabodebek";
   if (lineId.startsWith("krl-") || resolveKrlMeta(lineId)) return "krl";
+  if (lineId.startsWith("tjx-")) return "tj-lintas";
+  if (lineId.startsWith("nbrt-")) return "nonbrt";
+  if (lineId.startsWith("mikro-")) return "mikrotrans";
   if (lineId.startsWith("tj-")) return "tj";
   return fallbackMode;
 }
@@ -1571,6 +1760,58 @@ export function getLineVisual(lineOrId, fallbackMode = "tj") {
     };
   }
   const mode = (isObj ? lineOrId.mode : fallbackMode) || "tj";
+  if (mode === "tj-lintas" || (id && id.startsWith("tjx-"))) {
+    const ref = (isObj && lineOrId.ref) || (id ? id.replace(/^tjx-/, "") : "");
+    const mNum = String(ref).match(/(\d+)/);
+    const corrNum = mNum ? Number(mNum[1]) : 1;
+    const parentMeta = TJ_LINE_META[`tj-${corrNum}`] || TJ_LINE_META["tj-1"];
+    const slug = String(ref || "").toLowerCase();
+    return {
+      code: ref || "TJ",
+      name: isObj ? lineOrId.displayName : `Lintas Koridor ${ref}`,
+      routeLabel: isObj && lineOrId.from && lineOrId.to ? `${lineOrId.from} – ${lineOrId.to}` : "",
+      colorName: "",
+      shape: "circle",
+      filled: true,
+      varName: slug ? `--line-tjx-${slug}` : parentMeta.varName,
+      bgClass: parentMeta.bgClass,
+      textClass: parentMeta.textClass,
+      borderClass: parentMeta.borderClass,
+    };
+  }
+  if (mode === "nonbrt" || (id && id.startsWith("nbrt-"))) {
+    const ref = (isObj && lineOrId.ref) || (id ? id.replace(/^nbrt-/, "") : "");
+    const metaNb = MODE_META.nonbrt;
+    const slug = String(ref || "").toLowerCase();
+    return {
+      code: ref || "TJ",
+      name: isObj ? lineOrId.displayName || ref : ref,
+      routeLabel: isObj && lineOrId.from && lineOrId.to ? `${lineOrId.from} – ${lineOrId.to}` : "",
+      colorName: "",
+      shape: "circle",
+      filled: true,
+      varName: slug ? `--line-nbrt-${slug}` : metaNb.varName,
+      bgClass: metaNb.bgClass,
+      textClass: metaNb.textClass,
+      borderClass: metaNb.borderClass,
+    };
+  }
+  if (mode === "mikrotrans" || (id && id.startsWith("mikro-"))) {
+    const ref = (isObj && lineOrId.ref) || (id ? id.replace(/^mikro-/, "") : "");
+    const metaMk = MODE_META.mikrotrans;
+    return {
+      code: ref || "JAK",
+      name: isObj ? lineOrId.displayName : ref || "Mikrotrans",
+      routeLabel: isObj && lineOrId.from && lineOrId.to ? `${lineOrId.from} – ${lineOrId.to}` : "",
+      colorName: "",
+      shape: "circle",
+      filled: true,
+      varName: metaMk.varName,
+      bgClass: metaMk.bgClass,
+      textClass: metaMk.textClass,
+      borderClass: metaMk.borderClass,
+    };
+  }
   const meta = MODE_META[mode] || MODE_META.tj;
   const code =
     mode === "tj"
@@ -1640,7 +1881,7 @@ export function getMapTopologyMeta(data) {
   // 1. Stasiun awal / akhir (terminus) setiap lin rel aktif
   const terminusIds = new Set();
   for (const l of lines) {
-    if (l.mode === "tj" || l.mode === "tjb" || l.mode === "royaltrans" || l.mode === "bsd" || !l.stations?.length) continue;
+    if (isBusMode(l.mode) || !l.stations?.length) continue;
     const first = l.stations[0];
     const last = l.stations[l.stations.length - 1];
     if (first) terminusIds.add(first);
@@ -1657,7 +1898,7 @@ export function getMapTopologyMeta(data) {
 
   // 2. Sambungan lintas moda (perlu keluar bangunan stasiun / jalan kaki <= 450 m)
   const railStations = stations.filter(
-    (s) => s.mode !== "tj" && s.mode !== "tjb" && s.mode !== "royaltrans" && isStationOperational(s)
+    (s) => (!isBusMode(s.mode) || s.mode === "bsd") && isStationOperational(s)
   );
   const connectMap = new Map(); // stationId -> Set(partnerName)
   for (let i = 0; i < railStations.length; i++) {
@@ -1708,13 +1949,7 @@ export function getMapTopologyMeta(data) {
       dots.sort((a, b) => (Math.abs(a.lng - b.lng) > 3e-5 ? a.lng - b.lng : a.rank - b.rank));
     }
 
-    const isTransit =
-      isOperational &&
-      st.mode !== "tj" &&
-      st.mode !== "tjb" &&
-      st.mode !== "royaltrans" &&
-      st.mode !== "bsd" &&
-      dots.length >= 2;
+    const isTransit = isOperational && !isBusMode(st.mode) && dots.length >= 2;
     const isTerminus = isOperational && terminusIds.has(st.id);
     const connectNames = isOperational ? [...(connectMap.get(st.id) || [])] : [];
     const isConnecting = connectNames.length > 0;
@@ -1743,6 +1978,15 @@ export function normalize(s) {
     .replace(/[^a-z0-9\s]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+function parseRouteCodeSort(ref) {
+  const s = String(ref || "").trim().toUpperCase();
+  const mJak = s.match(/^JAK\.?(\d+)([A-Z]*)$/);
+  if (mJak) return [2, Number(mJak[1]), 0, mJak[2], s];
+  const mNum = s.match(/^(L?)(\d+)([A-Z]*)$/);
+  if (mNum) return [0, Number(mNum[2]), mNum[1] ? 1 : 0, mNum[3], s];
+  return [3, 9999, 0, s, s];
 }
 
 export function sortLines(a, b) {
@@ -1776,21 +2020,29 @@ export function sortLines(a, b) {
   if (rta && rtb) return rta.order - rtb.order;
   if (rta) return -1;
   if (rtb) return 1;
-  const ra = a.ref || "";
-  const rb = b.ref || "";
-  const na = parseInt(ra, 10);
-  const nb = parseInt(rb, 10);
-  const aNum = !Number.isNaN(na) && /^\d+[A-Z]?$/.test(ra);
-  const bNum = !Number.isNaN(nb) && /^\d+[A-Z]?$/.test(rb);
-  if (aNum && bNum) return na - nb || ra.localeCompare(rb);
-  if (aNum) return -1;
-  if (bNum) return 1;
-  return ra.localeCompare(rb) || getLineDisplayName(a).localeCompare(getLineDisplayName(b));
+  const pa = parseRouteCodeSort(a.ref);
+  const pb = parseRouteCodeSort(b.ref);
+  for (let i = 0; i < 4; i++) {
+    if (pa[i] !== pb[i]) {
+      return typeof pa[i] === "number" ? pa[i] - pb[i] : String(pa[i]).localeCompare(String(pb[i]));
+    }
+  }
+  return getLineDisplayName(a).localeCompare(getLineDisplayName(b));
 }
 
 export function shortRef(line) {
   const r = line.ref || "";
-  if (line.mode === "tj" || line.mode === "tjb" || line.mode === "royaltrans" || line.mode === "krl") return r;
+  if (
+    line.mode === "tj" ||
+    line.mode === "tj-lintas" ||
+    line.mode === "nonbrt" ||
+    line.mode === "mikrotrans" ||
+    line.mode === "tjb" ||
+    line.mode === "royaltrans" ||
+    line.mode === "krl"
+  ) {
+    return r;
+  }
   return r.length > 4 ? r.slice(0, 4) : r;
 }
 
@@ -1814,20 +2066,27 @@ export function buildSearchIndex(data) {
       codes[0]?.lineId || (s.lines || []).find((id) => KRL_LINE_META[id]) || s.lines?.[0] || null;
     const codeTokens = codes.map((c) => `${c.code} ${c.prefix} ${c.number}`).join(" ");
     const operational = isStationOperational(s);
+    const isPlang = Boolean(s.isPlang || isPlangMode(s.mode));
+    const kindLabel = isPlang ? "Plang" : MODE_META[s.mode]?.kind === "halte" ? "Halte" : "Stasiun";
     items.push({
       type: "station",
       id: s.id,
       name: s.name,
-      sub: `${MODE_META[s.mode]?.kind === "halte" ? "Halte" : "Stasiun"} · ${modes
+      sub: `${kindLabel} · ${modes
         .map((m) => MODE_META[m]?.short || m)
         .join(", ")}${operational ? "" : " · Belum beroperasi"}`,
       mode: s.mode,
+      modes,
+      isPlang,
       operational,
       primaryLineId,
       codes,
       haystack: normalize(
-        `${s.name} ${codeTokens} ${modes.map((m) => MODE_META[m]?.label || m).join(" ")} ${modes.includes("krl") ? "krl commuter" : ""
-        } ${modes.includes("kalayang") ? "kalayang skytrain bandara soekarno hatta soetta cgk" : ""}`
+        `${s.name} ${codeTokens} ${modes.map((m) => MODE_META[m]?.label || m).join(" ")} ${
+          modes.includes("krl") ? "krl commuter" : ""
+        } ${modes.includes("kalayang") ? "kalayang skytrain bandara soekarno hatta soetta cgk" : ""} ${
+          isPlang ? "plang bus stop" : ""
+        }`
       ),
     });
   }
@@ -1847,26 +2106,61 @@ export function buildSearchIndex(data) {
       name: displayName,
       sub: routeLabel || MODE_META[l.mode]?.label || l.mode,
       mode: l.mode,
+      isPlang: false,
       haystack: normalize(
-        `${displayName} ${l.displayName || ""} ${l.ref || ""} ${krl?.code || lrt?.code || kalayang?.code || bsd?.code || tj?.code || tjb?.code || rt?.code || ""
-        } ${krl?.colorName || lrt?.colorName || kalayang?.colorName || bsd?.colorName || tj?.colorName || tjb?.colorName || rt?.colorName || ""} ${lrt?.operator || kalayang?.operator || bsd?.operator || tj?.operator || tjb?.operator || rt?.operator || ""
-        } ${routeLabel} ${l.from || ""} ${l.to || ""} ${MODE_META[l.mode]?.label || ""} ${l.mode === "krl" ? "krl commuter" : ""
-        } ${l.mode === "kalayang" ? "kalayang skytrain apm bandara soekarno hatta soetta cgk" : ""} ${l.mode === "bsd" ? "bsd link shuttle bus" : ""
-        } ${l.mode === "tj" ? "koridor busway transjakarta" : ""} ${l.mode === "tjb" ? "transjabodetabek pengumpan perbatasan bus" : ""} ${l.mode === "royaltrans" ? "royaltrans bus premium komersial transjakarta" : ""}`
+        `${displayName} ${l.displayName || ""} ${l.ref || ""} ${
+          krl?.code || lrt?.code || kalayang?.code || bsd?.code || tj?.code || tjb?.code || rt?.code || ""
+        } ${
+          krl?.colorName ||
+          lrt?.colorName ||
+          kalayang?.colorName ||
+          bsd?.colorName ||
+          tj?.colorName ||
+          tjb?.colorName ||
+          rt?.colorName ||
+          ""
+        } ${
+          lrt?.operator ||
+          kalayang?.operator ||
+          bsd?.operator ||
+          tj?.operator ||
+          tjb?.operator ||
+          rt?.operator ||
+          ""
+        } ${routeLabel} ${l.from || ""} ${l.to || ""} ${MODE_META[l.mode]?.label || ""} ${
+          l.mode === "krl" ? "krl commuter" : ""
+        } ${l.mode === "kalayang" ? "kalayang skytrain apm bandara soekarno hatta soetta cgk" : ""} ${
+          l.mode === "bsd" ? "bsd link shuttle bus" : ""
+        } ${l.mode === "tj" ? "koridor busway transjakarta brt" : ""} ${
+          l.mode === "tj-lintas" ? "lintas koridor brt transjakarta busway" : ""
+        } ${l.mode === "nonbrt" ? "non brt reguler transjakarta pengumpan bus" : ""} ${
+          l.mode === "mikrotrans" ? "mikrotrans angkot jaklingko jak gratis" : ""
+        } ${l.mode === "tjb" ? "transjabodetabek pengumpan perbatasan bus" : ""} ${
+          l.mode === "royaltrans" ? "royaltrans bus premium komersial transjakarta" : ""
+        }`
       ),
     });
   }
   return items;
 }
 
-export function runSearch(index, q, { type = "all", limit = 8, operationalOnly = false } = {}) {
+export function runSearch(
+  index,
+  q,
+  { type = "all", limit = 8, operationalOnly = false, mode = "all" } = {}
+) {
   const nq = normalize(q);
   if (!nq) return [];
   const compactQ = nq.replace(/\s+/g, "");
+  const activeMode = mode && mode !== "all" ? mode : null;
   const results = [];
   for (const item of index) {
     if (type !== "all" && item.type !== type) continue;
     if (operationalOnly && item.type === "station" && item.operational === false) continue;
+    if (activeMode) {
+      const itemModes = item.modes || [item.mode];
+      if (!itemModes.includes(activeMode)) continue;
+    }
     const exactCode =
       item.type === "station" &&
       (item.codes || []).some((c) => c.code.toLowerCase() === compactQ);
@@ -1874,6 +2168,16 @@ export function runSearch(index, q, { type = "all", limit = 8, operationalOnly =
     if (!exactCode && idx === -1) continue;
     let score = exactCode ? -1 : idx === 0 ? 0 : item.haystack[idx - 1] === " " ? 1 : 2;
     if (item.type === "station" && !exactCode) score -= 0.5;
+    // Pencarian global memprioritaskan Stasiun Rel & Halte BRT di atas plang Non-BRT/Mikrotrans
+    if (!activeMode && item.type === "station") {
+      if (item.isPlang) {
+        score += 5;
+      } else if (item.mode === "tjb" || item.mode === "royaltrans") {
+        score += 1.5;
+      } else if (item.mode === "tj") {
+        score += 0.1;
+      }
+    }
     results.push({ item, score });
   }
   results.sort((a, b) => a.score - b.score || a.item.name.length - b.item.name.length);
@@ -1897,8 +2201,12 @@ export function findNearestStation(stations, lat, lng, { operationalOnly = true 
 /* ───────────────── Route Planner (Dari -> Tujuan) ───────────────── */
 
 const TRANSFER_WALK_MAX_M = 550;
+const FEEDER_WALK_MAX_M = 600;
 const BOARDING_PENALTY_MIN = 4;
+const FEEDER_BOARDING_PENALTY_MIN = 8;
+const FEEDER_TO_FEEDER_PENALTY_MIN = 18;
 const WALK_PENALTY_MIN = 4;
+const WALK_GRID_DEG = 0.006;
 
 // Kecepatan rata-rata konservatif per moda (meter per menit) + jeda berhenti.
 // shortcut: estimasi waktu berbasis jarak garis lurus antar stasiun, bukan tabel waktu riil.
@@ -1908,6 +2216,9 @@ function hopMinutes(mode, meters) {
   }
   if (mode === "kalayang") return Math.max(2, meters / 500 + 0.6);
   if (mode === "krl") return Math.max(2, meters / 620 + 0.7);
+  if (mode === "tj" || mode === "tj-lintas") return Math.max(1.5, meters / 380 + 0.6);
+  if (mode === "nonbrt") return Math.max(1.5, meters / 260 + 0.7);
+  if (mode === "mikrotrans") return Math.max(1.5, meters / 220 + 0.6);
   return Math.max(1.5, meters / 350 + 0.5);
 }
 
@@ -1977,13 +2288,13 @@ function getGraph(data) {
     walkAdj[s.id] = [];
   }
 
-  const addRideEdge = (u, v, line, directed = false) => {
+  const addRideEdge = (u, v, line, directed = false, dirId = "") => {
     if (!stationById[u] || !stationById[v] || u === v) return;
     const meters = haversineMeters(stationById[u], stationById[v]);
     const cost = hopMinutes(line.mode, meters);
-    rideAdj[u].push({ to: v, lineId: line.id, cost });
+    rideAdj[u].push({ to: v, lineId: line.id, dirId, cost });
     if (!directed) {
-      rideAdj[v].push({ to: u, lineId: line.id, cost });
+      rideAdj[v].push({ to: u, lineId: line.id, dirId, cost });
     }
   };
 
@@ -1992,6 +2303,21 @@ function getGraph(data) {
     const patch = LINE_TOPOLOGY_PATCH[l.id];
     const isDirected = Boolean(patch?.directed);
     const skipSet = new Set((patch?.skip || []).flatMap(([a, b]) => [`${a}|${b}`, `${b}|${a}`]));
+
+    // Rute Non-BRT & Mikrotrans dengan arah terpisah (direction_id 0/1) memakai sisi searah per arah
+    // agar tidak melompat antar-arah di tengah jalan.
+    if (Array.isArray(l.directions) && l.directions.length > 0) {
+      for (const dir of l.directions) {
+        const dirStops = (dir.stations || []).filter(
+          (id) => stationById[id] && isStationOperational(stationById[id])
+        );
+        for (let i = 0; i < dirStops.length - 1; i++) {
+          addRideEdge(dirStops[i], dirStops[i + 1], l, true, String(dir.id ?? ""));
+        }
+      }
+      continue;
+    }
+
     // Hanya stasiun yang sudah beroperasi yang menjadi titik naik/turun & transit di graf rute
     // (kereta melintas langsung melewati stasiun yang belum beroperasi).
     const stops = (l.stations || []).filter(
@@ -2015,23 +2341,65 @@ function getGraph(data) {
     }
   }
 
+  // Indeks grid spasial ~660 m agar pembuatan sisi jalan kaki O(N) bahkan dengan 7.000+ plang Non-BRT/Mikrotrans
   const stations = (data.stations || []).filter((s) => isStationOperational(s));
-  for (let i = 0; i < stations.length; i++) {
-    const a = stations[i];
-    for (let j = i + 1; j < stations.length; j++) {
-      const b = stations[j];
-      // Bounding-box precheck (~0.0055 deg ≈ 600m) agar build graph instan.
-      if (Math.abs(a.lat - b.lat) > 0.006 || Math.abs(a.lng - b.lng) > 0.006) continue;
-      const meters = haversineMeters(a, b);
-      if (meters <= TRANSFER_WALK_MAX_M) {
+  const grid = new Map();
+  const cellKey = (cx, cy) => `${cx},${cy}`;
+  for (const s of stations) {
+    if (!Number.isFinite(s.lat) || !Number.isFinite(s.lng)) continue;
+    const cx = Math.floor(s.lat / WALK_GRID_DEG);
+    const cy = Math.floor(s.lng / WALK_GRID_DEG);
+    const k = cellKey(cx, cy);
+    let bucket = grid.get(k);
+    if (!bucket) {
+      bucket = [];
+      grid.set(k, bucket);
+    }
+    bucket.push(s);
+  }
+
+  const queryNearby = (lat, lng, maxMeters) => {
+    const out = [];
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return out;
+    const cx = Math.floor(lat / WALK_GRID_DEG);
+    const cy = Math.floor(lng / WALK_GRID_DEG);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        const bucket = grid.get(cellKey(cx + dx, cy + dy));
+        if (!bucket) continue;
+        for (const s of bucket) {
+          const m = haversineMeters({ lat, lng }, s);
+          if (m <= maxMeters) out.push({ station: s, meters: Math.round(m) });
+        }
+      }
+    }
+    return out;
+  };
+
+  // Sisi jalan kaki global hanya menghubungkan backbone<->backbone (<=550 m) dan plang<->backbone (<=600 m);
+  // tidak membuat sisi plang<->plang global agar tidak terjadi rantai jalan kaki antar-angkot.
+  for (const a of stations) {
+    if (!Number.isFinite(a.lat) || !Number.isFinite(a.lng)) continue;
+    const aPlang = Boolean(a.isPlang || isPlangMode(a.mode));
+    if (aPlang) continue; // sisi plang<->backbone ditambahkan dua arah dari sisi backbone
+    const nearby = queryNearby(a.lat, a.lng, FEEDER_WALK_MAX_M);
+    for (const { station: b, meters } of nearby) {
+      if (b.id === a.id) continue;
+      const bPlang = Boolean(b.isPlang || isPlangMode(b.mode));
+      if (!bPlang) {
+        if (a.id > b.id || meters > TRANSFER_WALK_MAX_M) continue;
         const cost = meters / 75 + WALK_PENALTY_MIN;
-        walkAdj[a.id].push({ to: b.id, meters: Math.round(meters), cost });
-        walkAdj[b.id].push({ to: a.id, meters: Math.round(meters), cost });
+        walkAdj[a.id].push({ to: b.id, meters, cost });
+        walkAdj[b.id].push({ to: a.id, meters, cost });
+      } else {
+        const cost = meters / 75 + WALK_PENALTY_MIN;
+        walkAdj[a.id].push({ to: b.id, meters, cost });
+        walkAdj[b.id].push({ to: a.id, meters, cost });
       }
     }
   }
 
-  g = { stationById, lineById, rideAdj, walkAdj };
+  g = { stationById, lineById, rideAdj, walkAdj, queryNearby };
   graphCache.set(data, g);
   return g;
 }
@@ -2084,13 +2452,40 @@ function isAirportStationId(id) {
 }
 
 function runDijkstra(graph, fromId, toId, blockedNodes = null, blockedLines = null) {
-  const { stationById, lineById, rideAdj, walkAdj } = graph;
+  const { stationById, lineById, rideAdj, walkAdj, queryNearby } = graph;
+  const fromSt = stationById[fromId];
+  const toSt = stationById[toId];
+  if (!fromSt || !toSt) return null;
+
   const isAirportTrip = isAirportStationId(fromId) || isAirportStationId(toId);
-  const startKey = `${fromId}|`;
+
+  // Scope feeder Non-BRT & Mikrotrans: hanya rute yang melintasi radius <= 600 m dari titik awal atau tujuan
+  const nearStartStops = new Map([[fromId, 0]]);
+  const nearDestStops = new Map([[toId, 0]]);
+  const nearStartFeederLines = new Set();
+  const nearDestFeederLines = new Set();
+
+  if (queryNearby) {
+    for (const { station: s, meters } of queryNearby(fromSt.lat, fromSt.lng, FEEDER_WALK_MAX_M)) {
+      nearStartStops.set(s.id, meters);
+      for (const lid of s.lines || []) {
+        if (isPlangMode(lineById[lid]?.mode)) nearStartFeederLines.add(lid);
+      }
+    }
+    for (const { station: s, meters } of queryNearby(toSt.lat, toSt.lng, FEEDER_WALK_MAX_M)) {
+      nearDestStops.set(s.id, meters);
+      for (const lid of s.lines || []) {
+        if (isPlangMode(lineById[lid]?.mode)) nearDestFeederLines.add(lid);
+      }
+    }
+  }
+
+  // Fase 0: awal / leg feeder pertama (maks 1) · Fase 1: backbone Rel/BRT · Fase 2: leg feeder akhir (maks 1)
+  const startKey = `${fromId}|||0`;
   const dist = new Map([[startKey, 0]]);
   const prev = new Map();
   const pq = new MinHeap();
-  pq.push({ key: startKey, st: fromId, line: "", walked: false, cost: 0 });
+  pq.push({ key: startKey, st: fromId, line: "", dir: "", phase: 0, walked: false, cost: 0 });
 
   let goalKey = null;
 
@@ -2105,6 +2500,39 @@ function runDijkstra(graph, fromId, toId, blockedNodes = null, blockedLines = nu
     for (const edge of rideAdj[cur.st] || []) {
       if (blockedNodes && edge.to !== toId && blockedNodes.has(edge.to)) continue;
       if (blockedLines && blockedLines.has(edge.lineId)) continue;
+
+      const edgeDir = edge.dirId || "";
+      const sameRide = cur.line === edge.lineId && cur.dir === edgeDir;
+      const edgeMode = lineById[edge.lineId]?.mode;
+      const isFeeder = isPlangMode(edgeMode);
+      let nextPhase = cur.phase;
+      let feederSwitchCost = null;
+
+      if (!isFeeder) {
+        if (cur.phase === 2) continue; // sudah di feeder akhir menuju tujuan
+        nextPhase = 1;
+      } else if (cur.phase === 0) {
+        if (sameRide) {
+          nextPhase = 0;
+        } else if (cur.line === "") {
+          if (!nearStartFeederLines.has(edge.lineId) || !nearStartStops.has(cur.st)) continue;
+          nextPhase = 0;
+          feederSwitchCost = FEEDER_BOARDING_PENALTY_MIN;
+        } else {
+          // Pindah langsung dari feeder awal ke feeder akhir (tanpa backbone) hanya bila menuju tujuan, dengan penalti tinggi
+          if (!nearDestFeederLines.has(edge.lineId)) continue;
+          nextPhase = 2;
+          feederSwitchCost = FEEDER_TO_FEEDER_PENALTY_MIN;
+        }
+      } else if (cur.phase === 1) {
+        if (!nearDestFeederLines.has(edge.lineId)) continue;
+        nextPhase = 2;
+        feederSwitchCost = FEEDER_BOARDING_PENALTY_MIN;
+      } else {
+        if (!sameRide) continue; // maks 1 leg feeder akhir & tidak melompat antar-arah
+        nextPhase = 2;
+      }
+
       // Pindah koridor sesama BSD Link berheadway lebih panjang daripada kereta; utamakan naik langsung bila ada
       const bsdSwitch = cur.line && cur.line.startsWith("bsd-") && edge.lineId.startsWith("bsd-");
       // KA Bandara (krl-A) bertarif premium & jadwal ke Bogor sangat terbatas (3×/hari),
@@ -2112,15 +2540,17 @@ function runDijkstra(graph, fromId, toId, blockedNodes = null, blockedLines = nu
       // opsi Basoetta tetap ditawarkan secara eksplisit di findRouteOptions.
       const basoettaNonAirport = !isAirportTrip && edge.lineId === "krl-A" && cur.line !== "krl-A";
       const switchCost =
-        cur.line === edge.lineId
+        sameRide
           ? 0
-          : basoettaNonAirport
-            ? 24
-            : bsdSwitch
-              ? 14
-              : BOARDING_PENALTY_MIN;
+          : feederSwitchCost !== null
+            ? feederSwitchCost
+            : basoettaNonAirport
+              ? 24
+              : bsdSwitch
+                ? 14
+                : BOARDING_PENALTY_MIN;
       const nextCost = cur.cost + edge.cost + switchCost;
-      const nextKey = `${edge.to}|${edge.lineId}`;
+      const nextKey = `${edge.to}|${edge.lineId}|${edgeDir}|${nextPhase}`;
       if (nextCost < (dist.get(nextKey) ?? Infinity)) {
         dist.set(nextKey, nextCost);
         prev.set(nextKey, {
@@ -2129,29 +2559,66 @@ function runDijkstra(graph, fromId, toId, blockedNodes = null, blockedLines = nu
           from: cur.st,
           to: edge.to,
           lineId: edge.lineId,
+          dirId: edgeDir,
           minutes: edge.cost,
         });
-        pq.push({ key: nextKey, st: edge.to, line: edge.lineId, walked: false, cost: nextCost });
+        pq.push({
+          key: nextKey,
+          st: edge.to,
+          line: edge.lineId,
+          dir: edgeDir,
+          phase: nextPhase,
+          walked: false,
+          cost: nextCost,
+        });
       }
     }
 
     if (!cur.walked) {
-      for (const edge of walkAdj[cur.st] || []) {
-        if (blockedNodes && edge.to !== toId && blockedNodes.has(edge.to)) continue;
-        const nextCost = cur.cost + edge.cost;
-        const nextKey = `${edge.to}|`;
+      const walkNextPhase = cur.phase === 0 && cur.line !== "" ? 1 : cur.phase;
+      const pushWalk = (toSid, meters, cost) => {
+        if (toSid === cur.st) return;
+        if (blockedNodes && toSid !== toId && blockedNodes.has(toSid)) return;
+        const nextCost = cur.cost + cost;
+        const nextKey = `${toSid}|||${walkNextPhase}`;
         if (nextCost < (dist.get(nextKey) ?? Infinity)) {
           dist.set(nextKey, nextCost);
           prev.set(nextKey, {
             fromKey: cur.key,
             type: "walk",
             from: cur.st,
-            to: edge.to,
-            meters: edge.meters,
-            minutes: Math.max(1, Math.round(edge.meters / 75)),
+            to: toSid,
+            meters,
+            minutes: Math.max(1, Math.round(meters / 75)),
           });
-          pq.push({ key: nextKey, st: edge.to, line: "", walked: true, cost: nextCost });
+          pq.push({
+            key: nextKey,
+            st: toSid,
+            line: "",
+            dir: "",
+            phase: walkNextPhase,
+            walked: true,
+            cost: nextCost,
+          });
         }
+      };
+
+      if (cur.phase !== 2) {
+        for (const edge of walkAdj[cur.st] || []) {
+          pushWalk(edge.to, edge.meters, edge.cost);
+        }
+        // Dari titik awal, izinkan jalan kaki <= 600 m menuju plang feeder terdekat
+        if (cur.st === fromId && cur.phase === 0 && cur.line === "") {
+          for (const [sid, meters] of nearStartStops) {
+            if (sid === fromId || meters <= 0) continue;
+            pushWalk(sid, meters, meters / 75 + WALK_PENALTY_MIN);
+          }
+        }
+      }
+      // Di sekitar tujuan (<= 600 m), izinkan jalan kaki akhir menuju toId
+      const destMeters = nearDestStops.get(cur.st);
+      if (destMeters !== undefined && cur.st !== toId) {
+        pushWalk(toId, destMeters, destMeters / 75 + WALK_PENALTY_MIN);
       }
     }
   }
@@ -3008,7 +3475,7 @@ export function findRouteOptions(data, fromId, toId, departInfo = null) {
 
     const loopBlockedLines = new Set([
       ...(isAirportTrip ? [] : ["krl-A"]),
-      ...(data.lines || []).filter((l) => l.mode === "tj" || l.mode === "tjb" || l.mode === "royaltrans" || l.mode === "bsd").map((l) => l.id),
+      ...(data.lines || []).filter((l) => isBusMode(l.mode)).map((l) => l.id),
     ]);
     for (const { blocked, expectSide } of blockSets) {
       const alt = runDijkstra(graph, fromId, toId, blocked, loopBlockedLines);
@@ -4338,6 +4805,60 @@ export const FARE_INFO = {
     cards: ["e-Money", "Flazz", "Brizzi", "TapCash", "JakCard / JakLingko"],
     note: "Wajib 1 kartu untuk 1 penumpang serta tap-in & tap-out agar kartu tidak terblokir.",
   },
+  "tj-lintas": {
+    id: "tj-lintas",
+    label: "BRT Lintas Koridor",
+    fareSummary: "Rp 3.500 (Rp 2.000 pagi)",
+    fareDetail: "Tarif BRT TransJakarta Rp 3.500 reguler (07.01–04.59 WIB) · Rp 2.000 tarif pagi (05.00–07.00 WIB). Transit di dalam halte BRT tanpa bayar ulang.",
+    minFare: 2000,
+    maxFare: 3500,
+    isFree: false,
+    tapPolicy: "prepaid",
+    requiresCardTap: true,
+    tapLabel: "Tap-in & tap-out gate halte BRT",
+    minBalance: 5000,
+    minBalanceLabel: "Rp 5.000",
+    roundTripFareSummary: "Rp 7.000",
+    roundTripSafeBalanceLabel: "Rp 8.500",
+    cards: ["e-Money", "Flazz", "Brizzi", "TapCash", "JakCard / JakLingko"],
+    note: "Singgah di halte BRT TransJakarta; wajib tap-in & tap-out di gate halte.",
+  },
+  nonbrt: {
+    id: "nonbrt",
+    label: "Non-BRT Reguler",
+    fareSummary: "Rp 3.500 (wajib tap)",
+    fareDetail: "Tarif Non-BRT Reguler Rp 3.500 (Rp 2.000 pukul 05.00–07.00 WIB). Wajib tap-in & tap-out kartu uang elektronik pada mesin TOB di bus.",
+    minFare: 2000,
+    maxFare: 3500,
+    isFree: false,
+    tapPolicy: "prepaid",
+    requiresCardTap: true,
+    tapLabel: "Tap-in & tap-out di mesin TOB bus",
+    minBalance: 5000,
+    minBalanceLabel: "Rp 5.000",
+    roundTripFareSummary: "Rp 7.000",
+    roundTripSafeBalanceLabel: "Rp 8.500",
+    cards: ["e-Money", "Flazz", "Brizzi", "TapCash", "JakCard / JakLingko"],
+    note: "Wajib 1 kartu untuk 1 penumpang serta tap-in & tap-out di mesin Tap-On-Bus (TOB) agar kartu tidak terblokir.",
+  },
+  mikrotrans: {
+    id: "mikrotrans",
+    label: "Mikrotrans",
+    fareSummary: "Gratis (Rp 0 · wajib tap)",
+    fareDetail: "Tarif Mikrotrans JakLingko Rp 0 (gratis), wajib tap-in & tap-out kartu uang elektronik / JakLingko saat naik dan turun.",
+    minFare: 0,
+    maxFare: 0,
+    isFree: true,
+    tapPolicy: "prepaid",
+    requiresCardTap: true,
+    tapLabel: "Wajib tap-in & tap-out di mesin TOB (Rp 0)",
+    minBalance: 0,
+    minBalanceLabel: "Rp 0 (wajib tap kartu)",
+    roundTripFareSummary: "Gratis (Rp 0 · wajib tap)",
+    roundTripSafeBalanceLabel: "Rp 0 (wajib tap kartu)",
+    cards: ["JakLingko", "e-Money", "Flazz", "Brizzi", "TapCash", "JakCard"],
+    note: "Meskipun tarif Rp 0, penumpang tetap wajib melakukan tap-in & tap-out pada mesin TOB di dalam armada Mikrotrans.",
+  },
   tjb: {
     id: "tjb",
     label: "TransJabodetabek",
@@ -4431,6 +4952,9 @@ export function getLineFareInfo(lineOrId, fallbackMode = null) {
   if (id.startsWith("bsd-")) return FARE_INFO.bsd;
   if (id.startsWith("tjb-")) return FARE_INFO.tjb;
   if (id.startsWith("rt-")) return FARE_INFO.royaltrans;
+  if (id.startsWith("tjx-")) return FARE_INFO["tj-lintas"];
+  if (id.startsWith("nbrt-")) return FARE_INFO.nonbrt;
+  if (id.startsWith("mikro-")) return FARE_INFO.mikrotrans;
   if (id.startsWith("tj-")) return FARE_INFO.tj;
   return FARE_INFO.krl;
 }
@@ -4529,7 +5053,7 @@ export function estimateLegFare(leg, departInfo = null) {
       fare: 0,
       exact: true,
       info,
-      fareLabel: "Rp 0 (Gratis)",
+      fareLabel: info.id === "mikrotrans" ? "Rp 0 · Gratis" : "Rp 0 (Gratis)",
       periodTag: null,
     };
   }
@@ -4602,7 +5126,7 @@ export function estimateLegFare(leg, departInfo = null) {
     };
   }
 
-  if (info.id === "tj" || info.id === "tjb") {
+  if (info.id === "tj" || info.id === "tjb" || info.id === "tj-lintas" || info.id === "nonbrt") {
     const refSec = leg.departSec ?? departInfo?.sec ?? nowWIB().sec;
     const h = Math.floor(((refSec % 86400) + 86400) % 86400 / 3600);
     const isMorning = h >= 5 && h < 7;
@@ -5798,12 +6322,12 @@ export function getOfficialCrossModePartners(
   if (!station || !isStationOperational(station)) return [];
   if (!Number.isFinite(station.lat) || !Number.isFinite(station.lng)) return [];
   if (!Array.isArray(allStations) || allStations.length === 0) return [];
-  if (station.mode === "tj" || station.mode === "tjb" || station.mode === "royaltrans" || station.mode === "bsd") return [];
+  if (isBusMode(station.mode)) return [];
 
   const partners = [];
   for (const st of allStations) {
     if (!st || st.id === station.id || !isStationOperational(st)) continue;
-    if (st.mode === "tj" || st.mode === "tjb" || st.mode === "royaltrans" || st.mode === "bsd" || st.mode === station.mode) continue;
+    if (isBusMode(st.mode) || st.mode === station.mode) continue;
     if (!Number.isFinite(st.lat) || !Number.isFinite(st.lng)) continue;
     const meters = Math.round(haversineMeters(station, st));
     if (meters <= maxMeters) {
@@ -7908,7 +8432,7 @@ export function findQuickOnboardStation(
   const ranked = [];
   for (const s of stations || []) {
     if (!isStationOperational(s)) continue;
-    if (s.mode === "tj" || s.mode === "tjb" || s.mode === "royaltrans" || s.mode === "bsd") continue;
+    if (isBusMode(s.mode)) continue;
     if (!Number.isFinite(s.lat) || !Number.isFinite(s.lng)) continue;
     ranked.push({
       station: s,
@@ -8421,7 +8945,7 @@ export function findNearbyRadarStations(
   const ranked = [];
   for (const s of stations || []) {
     if (operationalOnly && !isStationOperational(s)) continue;
-    if (s.mode === "tj" || s.mode === "tjb" || s.mode === "royaltrans" || s.mode === "bsd") continue;
+    if (isBusMode(s.mode)) continue;
     if (!Number.isFinite(s?.lat) || !Number.isFinite(s?.lng)) continue;
     if (activeMode) {
       const sModes = [s.mode, ...(s.modes || [])];
@@ -8578,8 +9102,8 @@ export function getNearestStationRadar(
     return {
       ok: false,
       reason:
-        mode === "tj" || mode === "tjb" || mode === "royaltrans"
-          ? "Radar keberangkatan hanya tersedia untuk stasiun rel & Kalayang (bus TransJakarta, TransJabodetabek & Royaltrans berbasis headway)."
+        isBusMode(mode)
+          ? "Radar keberangkatan hanya tersedia untuk stasiun rel & Kalayang (bus TransJakarta, Non-BRT, Mikrotrans, TransJabodetabek & Royaltrans berbasis headway)."
           : "Stasiun operasional terdekat tidak ditemukan.",
       primary: null,
       secondary: null,

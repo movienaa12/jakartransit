@@ -103,6 +103,7 @@ function StopRing({ line, stop, size = "xs" }) {
   return (
     <span
       aria-hidden="true"
+      style={vis.varName ? { borderColor: `var(${vis.varName})` } : undefined}
       className={`size-3 shrink-0 rounded-full border-2 bg-card ${vis.borderClass}`}
     />
   );
@@ -163,10 +164,12 @@ function RouteLegItem({ leg, legFare, onSelectStation, onSelectLine }) {
         <ModeRingBadge mode={leg.line.mode} line={leg.line} size="sm" />
         <span
           aria-hidden="true"
+          style={vis.varName ? { backgroundColor: `var(${vis.varName})` } : undefined}
           className={`my-1.5 w-[3px] flex-1 rounded-full opacity-70 ${vis.bgClass}`}
         />
         <span
           aria-hidden="true"
+          style={vis.varName ? { borderColor: `var(${vis.varName})` } : undefined}
           className={`mb-0.5 size-3 shrink-0 rounded-full border-2 bg-card ${vis.borderClass}`}
         />
       </div>
@@ -2020,7 +2023,9 @@ export default function RoutePlanner({
                                         size="xs"
                                       />
                                       <span className="max-w-[140px] truncate">
-                                        {getLineDisplayName(leg.line).replace("Commuter Line ", "")}
+                                        {leg.line.mode === "mikrotrans"
+                                          ? "Mikrotrans"
+                                          : getLineDisplayName(leg.line).replace("Commuter Line ", "")}
                                       </span>
                                     </span>
                                   )}

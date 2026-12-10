@@ -31,6 +31,7 @@ import {
   getDepartureTripStops,
   getDisplayLineStations,
   getHubTransitGroups,
+  getLineDirections,
   getLineDisplayName,
   getLineFareInfo,
   getLineVisual,
@@ -61,7 +62,9 @@ import {
   HUB_TRANSIT_PREVIEW_MAX_STOPS,
   isSchedulePeriod,
   isStationOperational,
+  loadLazyTransitMode,
   matchesSchedulePeriod,
+  mergeLazyTransitData,
   MODE_META,
   MODE_ORDER,
   pickNearestTransitDeparture,
@@ -77,6 +80,7 @@ import {
   sampleSimulationTrack,
   serializeTrackingSnapshot,
   snapPointToPolylines,
+  sortLines,
   TRACKING_SNAPSHOT_MAX_AGE_MS,
   updateTrackingDestination,
 } from "./transit.js";
@@ -141,8 +145,20 @@ test("search index filters stations vs lines and finds nearest station", () => {
   assert.ok(nearest && nearest.meters < 500);
 });
 
-test("filterTransitData includes 14 main TransJakarta corridors, 16 TransJabodetabek, and 10 Royaltrans routes, hides cross-corridors and BSD Link, renames KRL to Commuter, separates LRT Jabodebek & Jakarta, includes Kalayang, and scrubs cross-mode refs", () => {
-  assert.deepEqual(MODE_ORDER, ["mrt", "krl", "lrt-jabodebek", "lrt-jakarta", "kalayang", "tj", "tjb", "royaltrans"]);
+test("filterTransitData includes 14 main TransJakarta corridors, 17 Lintas Koridor, 16 TransJabodetabek, and 10 Royaltrans routes, hides BSD Link, renames KRL to Commuter, separates LRT Jabodebek & Jakarta, includes Kalayang, and scrubs cross-mode refs", () => {
+  assert.deepEqual(MODE_ORDER, [
+    "mrt",
+    "krl",
+    "lrt-jabodebek",
+    "lrt-jakarta",
+    "kalayang",
+    "tj",
+    "tj-lintas",
+    "nonbrt",
+    "mikrotrans",
+    "tjb",
+    "royaltrans",
+  ]);
   assert.equal(MODE_META.krl.short, "Commuter");
   assert.equal(MODE_META.krl.label, "Commuter Line");
   assert.equal(MODE_META["lrt-jabodebek"].label, "LRT Jabodebek");
@@ -4740,7 +4756,7 @@ test("TransJabodetabek loads 16 separate routes with Wikipedia NBRT styling, no 
     assert.ok(line.stations.length >= 2, `tjb-${code} missing stops`);
     const vis = getLineVisual(line, "tjb");
     assert.equal(vis.code, code);
-    assert.equal(vis.shape, "square");
+    assert.equal(vis.shape, "circle");
     assert.equal(vis.filled, true);
     assert.match(vis.bgClass, /^bg-line-tjb-/);
   }
@@ -4873,4 +4889,251 @@ test("Royaltrans loads 10 canonical premium routes with Wikipedia NBRT roundel s
   const rtHits = runSearch(idx, "royaltrans", { type: "line" });
   assert.equal(rtHits.length, 8); // default limit 8
   assert.ok(runSearch(idx, "B13", { type: "line" }).some((h) => h.id === "rt-B13"));
+});
+
+test("BRT Lintas Koridor (17), Non-BRT Reguler (64), and Mikrotrans (98) load, sort cleanly, share BRT halts without duplication, and keep global search prioritizing Rail/BRT", async () => {
+  // 1. 17 BRT Lintas Koridor langsung tersedia di core bundle tanpa menambah node halte baru
+  const lintasLines = data.lines.filter((l) => l.mode === "tj-lintas").sort(sortLines);
+  assert.equal(lintasLines.length, 17);
+  assert.deepEqual(
+    lintasLines.map((l) => l.ref),
+    ["2A", "3F", "3H", "4D", "5C", "6A", "6B", "6V", "7F", "9A", "9C", "9N", "9ST", "10H", "13B", "13E", "L13E"]
+  );
+  // Tidak ada simpul baru dengan mode "tj-lintas"; seluruh pemberhentian menumpang pada halte BRT existing
+  assert.equal(data.stations.some((s) => s.mode === "tj-lintas"), false);
+  const baseStationById = Object.fromEntries(data.stations.map((s) => [s.id, s]));
+  for (const l of lintasLines) {
+    assert.ok(l.stations.length >= 2, `${l.id} should have BRT stops`);
+    assert.ok(
+      l.stations.every((sid) => baseStationById[sid]?.mode === "tj"),
+      `${l.id} stops must all resolve to existing mode === "tj" BRT halts`
+    );
+  }
+
+  // Visual badge Lintas Koridor: lingkaran warna resmi transjakarta.co.id/rute
+  const vis3F = getLineVisual(lineById["tjx-3F"], "tj-lintas");
+  assert.equal(vis3F.shape, "circle");
+  assert.equal(vis3F.filled, true);
+  assert.equal(vis3F.varName, "--line-tjx-3f");
+  const vis6A = getLineVisual(lineById["tjx-6A"], "tj-lintas");
+  assert.equal(vis6A.shape, "circle");
+  assert.equal(vis6A.varName, "--line-tjx-6a");
+
+  // 2. Lazy-load Non-BRT Reguler (64 rute) & Mikrotrans (98 rute) dan gabungkan ke data utama
+  const baseBrtCount = data.stations.filter((s) => s.mode === "tj").length;
+  const nonbrtChunk = await loadLazyTransitMode("nonbrt");
+  const mikroChunk = await loadLazyTransitMode("mikrotrans");
+  assert.ok(nonbrtChunk && mikroChunk);
+
+  const merged = mergeLazyTransitData(data, [nonbrtChunk, mikroChunk]);
+  const nonbrtLines = merged.lines.filter((l) => l.mode === "nonbrt").sort(sortLines);
+  const mikroLines = merged.lines.filter((l) => l.mode === "mikrotrans").sort(sortLines);
+  assert.equal(nonbrtLines.length, 64);
+  assert.equal(mikroLines.length, 98);
+
+  // Urutan kode rute konsisten (numerik + sufiks)
+  assert.equal(nonbrtLines[0].ref, "1A");
+  assert.equal(nonbrtLines.at(-1).ref, "51ST");
+  assert.equal(mikroLines[0].ref, "JAK.01");
+  assert.ok(
+    mikroLines.findIndex((l) => l.ref === "JAK.02") < mikroLines.findIndex((l) => l.ref === "JAK.10")
+  );
+  assert.ok(
+    mikroLines.findIndex((l) => l.ref === "JAK.78A") < mikroLines.findIndex((l) => l.ref === "JAK.78B")
+  );
+  assert.ok(
+    mikroLines.findIndex((l) => l.ref === "JAK.99") < mikroLines.findIndex((l) => l.ref === "JAK.100")
+  );
+
+  // Halte BRT bersama tidak terduplikasi setelah merge Non-BRT & Mikrotrans
+  assert.equal(merged.stations.filter((s) => s.mode === "tj").length, baseBrtCount);
+  const mergedStationIds = merged.stations.map((s) => s.id);
+  assert.equal(new Set(mergedStationIds).size, mergedStationIds.length, "no duplicate station IDs");
+  // Halte BRT yang disinggahi Non-BRT harus menerima ID rute nbrt-* di station.lines
+  const brtWithNonBrt = merged.stations.filter(
+    (s) => s.mode === "tj" && (s.lines || []).some((id) => id.startsWith("nbrt-"))
+  );
+  assert.ok(brtWithNonBrt.length > 20, `expected >20 shared BRT halts with Non-BRT routes, got ${brtWithNonBrt.length}`);
+  // Stasiun rel tidak boleh ditempeli rute tjx-/nbrt-/mikro-
+  assert.equal(
+    merged.stations.some(
+      (s) =>
+        s.mode !== "tj" &&
+        s.mode !== "nonbrt" &&
+        s.mode !== "mikrotrans" &&
+        (s.lines || []).some((id) => id.startsWith("tjx-") || id.startsWith("nbrt-") || id.startsWith("mikro-"))
+    ),
+    false
+  );
+
+  // Bentuk badge & info tarif Non-BRT vs Mikrotrans (mengikuti transjakarta.co.id/rute: lingkaran penuh + tanpa prefiks Non-BRT)
+  const line6H = nonbrtLines.find((l) => l.ref === "6H");
+  assert.ok(line6H);
+  assert.equal(getLineDisplayName(line6H), "6H");
+  assert.equal(getLineDisplayName(nonbrtLines[0]), "1A");
+  const vis6H = getLineVisual(line6H, "nonbrt");
+  assert.equal(vis6H.shape, "circle");
+  assert.equal(vis6H.filled, true);
+  assert.equal(vis6H.varName, "--line-nbrt-6h");
+  assert.equal(getLineFareInfo(line6H, "nonbrt").fareSummary, "Rp 3.500 (wajib tap)");
+
+  const lineJak01 = mikroLines.find((l) => l.ref === "JAK.01");
+  assert.ok(lineJak01);
+  const visJak01 = getLineVisual(lineJak01, "mikrotrans");
+  assert.equal(visJak01.shape, "circle");
+  assert.equal(visJak01.filled, true);
+  assert.equal(visJak01.varName, "--line-mikrotrans");
+  assert.equal(getLineFareInfo(lineJak01, "mikrotrans").fareSummary, "Gratis (Rp 0 · wajib tap)");
+
+  // 3. Pencarian global tetap memprioritaskan Stasiun Rel & Halte BRT di atas plang Non-BRT/Mikrotrans
+  const fullIdx = buildSearchIndex(merged);
+  const globalHits = runSearch(fullIdx, "blok m", { type: "station", limit: 10 });
+  assert.ok(globalHits.length > 0);
+  assert.equal(globalHits[0].isPlang, false);
+  assert.ok(["mrt", "krl", "lrt-jabodebek", "lrt-jakarta", "tj"].includes(globalHits[0].mode));
+
+  const manggaraiHits = runSearch(fullIdx, "manggarai", { type: "station", limit: 10 });
+  assert.ok(manggaraiHits.length > 0);
+  assert.equal(manggaraiHits[0].mode, "krl");
+  assert.equal(manggaraiHits[0].isPlang, false);
+
+  // Saat filter moda Non-BRT / Mikrotrans aktif, kecocokan plang tampil penuh
+  const mikroOnly = runSearch(fullIdx, "pasar", { type: "station", mode: "mikrotrans", limit: 10 });
+  assert.ok(mikroOnly.length > 0 && mikroOnly.every((h) => h.mode === "mikrotrans" && h.isPlang));
+  const nonbrtOnly = runSearch(fullIdx, "blok m", { type: "station", mode: "nonbrt", limit: 10 });
+  assert.ok(nonbrtOnly.length > 0 && nonbrtOnly.every((h) => h.mode === "nonbrt"));
+
+  // Pencarian kode rute baru
+  assert.ok(runSearch(fullIdx, "JAK.01", { type: "line" }).some((h) => h.id === "mikro-JAK.01"));
+  assert.ok(runSearch(fullIdx, "3F", { type: "line" }).some((h) => h.id === "tjx-3F"));
+  assert.ok(runSearch(fullIdx, "6H", { type: "line" }).some((h) => h.id === "nbrt-6H"));
+});
+
+test("scoped feeder routing supports door-to-door JAK -> KRL -> Non-BRT, prevents 3+ feeder chains, allows BRT Lintas Koridor, and stays fast", async () => {
+  const nonbrtChunk = await loadLazyTransitMode("nonbrt");
+  const mikroChunk = await loadLazyTransitMode("mikrotrans");
+  const merged = mergeLazyTransitData(data, [nonbrtChunk, mikroChunk]);
+
+  // 1. Skenario door-to-door: plang JAK.01 (Simpang Warakas III) -> KRL -> plang Non-BRT (Taman Ismail Marzuki)
+  const fromPlang = "mikro-B05214P";
+  const toPlang = "nbrt-B05597P";
+  const route = findRoute(merged, fromPlang, toPlang);
+  assert.ok(route && !route.sameStation, "expected door-to-door route");
+  const rideLegs = route.legs.filter((l) => l.type === "ride");
+  const walkLegs = route.legs.filter((l) => l.type === "walk");
+
+  assert.equal(rideLegs[0].line.mode, "mikrotrans", "first leg should be Mikrotrans feeder");
+  assert.ok(
+    rideLegs.some((l) => l.line.mode === "krl" || l.line.mode === "mrt" || l.line.mode === "tj"),
+    "middle backbone should use Rail/BRT"
+  );
+  assert.equal(rideLegs.at(-1).line.mode, "nonbrt", "final leg should be Non-BRT feeder");
+  assert.ok(walkLegs.every((w) => w.meters <= 600), "all walk transfers must stay <= 600 m");
+
+  // Tarif leg Mikrotrans (Rp 0 · Gratis) & Non-BRT (Rp 3.500 di luar tarif pagi)
+  const fare = estimateRouteFare(route, { sec: 10 * 3600, dow: 2 });
+  assert.ok(fare);
+  const mikroIdx = route.legs.findIndex((l) => l.type === "ride" && l.line.mode === "mikrotrans");
+  const nonbrtIdx = route.legs.findIndex((l) => l.type === "ride" && l.line.mode === "nonbrt");
+  assert.equal(fare.legFareByIndex.get(mikroIdx)?.fare, 0);
+  assert.equal(fare.legFareByIndex.get(mikroIdx)?.fareLabel, "Rp 0 · Gratis");
+  assert.equal(fare.legFareByIndex.get(nonbrtIdx)?.fare, 3500);
+  assert.equal(fare.legFareByIndex.get(nonbrtIdx)?.fareLabel, "Rp 3.500");
+
+  // Setiap leg ride (termasuk Mikrotrans & Non-BRT) punya polyline peta yang valid
+  for (const leg of rideLegs) {
+    const pts = extractLegPath(leg.line, leg.stops);
+    assert.ok(pts.length >= 2, `expected valid map polyline for ${leg.line.id}`);
+  }
+
+  // 2. Anti-rantai 3+ Mikrotrans/Non-BRT & benchmark ringan (warm query < 100 ms pada 7.000+ simpul)
+  const jak01 = merged.lines.find((l) => l.ref === "JAK.01");
+  const jak10 = merged.lines.find((l) => l.ref === "JAK.10");
+  const jak28 = merged.lines.find((l) => l.ref === "JAK.28");
+  const pairs = [
+    [fromPlang, toPlang],
+    [jak01.stations[2], jak28.stations[Math.floor(jak28.stations.length / 2)]],
+    [jak10.stations[1], jak28.stations[2]],
+  ];
+  for (const [a, b] of pairs) {
+    const t0 = performance.now();
+    const res = findRoute(merged, a, b);
+    const dt = performance.now() - t0;
+    assert.ok(dt < 100, `warm findRoute took ${dt.toFixed(1)}ms, expected < 100ms`);
+    if (res && !res.sameStation) {
+      const feederLegs = res.legs.filter(
+        (l) => l.type === "ride" && (l.line.mode === "mikrotrans" || l.line.mode === "nonbrt")
+      );
+      assert.ok(
+        feederLegs.length <= 2,
+        `must never chain 3+ Mikrotrans/Non-BRT legs (got ${feederLegs.length}: ${feederLegs.map((l) => l.line.id).join(", ")})`
+      );
+    }
+  }
+
+  // 3. BRT Lintas Koridor aktif penuh di graf BRT (contoh: Tanjung Priok -> Bundaran Senayan via 10H tanpa transit)
+  const line10H = merged.lines.find((l) => l.id === "tjx-10H");
+  assert.ok(line10H && line10H.stations.length >= 5);
+  const brtLintasRoute = findRoute(merged, line10H.stations[0], line10H.stations.at(-1));
+  assert.ok(brtLintasRoute && brtLintasRoute.transfers === 0);
+  assert.equal(brtLintasRoute.legs.find((l) => l.type === "ride")?.line.mode, "tj-lintas");
+});
+
+test("Mikrotrans (JAK.41) and Non-BRT (6H) separate outbound & return directions cleanly and keep one-way graph consistency", async () => {
+  const nonbrtChunk = await loadLazyTransitMode("nonbrt");
+  const mikroChunk = await loadLazyTransitMode("mikrotrans");
+  const merged = mergeLazyTransitData(data, [nonbrtChunk, mikroChunk]);
+  const stById = Object.fromEntries(merged.stations.map((s) => [s.id, s]));
+
+  // JAK.41 punya 2 arah terpisah: Arah Pulo Gadung vs Arah Kp. Melayu
+  const jak41 = merged.lines.find((l) => l.id === "mikro-JAK.41");
+  assert.ok(jak41);
+  const jDirs = getLineDirections(jak41);
+  assert.equal(jDirs.length, 2);
+  assert.match(jDirs[0].label, /Pulo Gadung/i);
+  assert.match(jDirs[1].label, /Melayu/i);
+  assert.notEqual(jDirs[0].pathIdx, jDirs[1].pathIdx);
+
+  const jOut = getDisplayLineStations(jak41, stById, 0);
+  const jRet = getDisplayLineStations(jak41, stById, 1);
+  assert.ok(jOut.length >= 20 && jRet.length >= 20);
+  assert.notEqual(jOut[0].id, jRet[0].id, "outbound and return origins should differ");
+  assert.equal(jOut[0].name, jRet.at(-1).name, "outbound origin matches return terminus");
+  assert.equal(jOut.at(-1).name, jRet[0].name, "outbound terminus matches return origin");
+
+  // Non-BRT 6H punya 2 arah terpisah (bukan loop gabungan 90 titik)
+  const line6H = merged.lines.find((l) => l.id === "nbrt-6H");
+  assert.ok(line6H);
+  const nbDirs = getLineDirections(line6H);
+  assert.equal(nbDirs.length, 2);
+  assert.match(nbDirs[0].label, /Lebak Bulus/i);
+  assert.match(nbDirs[1].label, /Senen/i);
+  const nbOut = getDisplayLineStations(line6H, stById, 0);
+  const nbRet = getDisplayLineStations(line6H, stById, 1);
+  assert.ok(nbOut.length < 70 && nbRet.length < 70, "should pick one-way patterns, not 90-stop combined loop");
+  assert.notEqual(nbOut[0].id, nbRet[0].id);
+
+  // Rute satu arah / melingkar hanya memiliki 1 entri directions (tanpa toggle kosong)
+  const oneWayRoutes = merged.lines.filter(
+    (l) => (l.mode === "mikrotrans" || l.mode === "nonbrt") && getLineDirections(l).length === 1
+  );
+  assert.ok(oneWayRoutes.length > 0);
+  assert.ok(getDisplayLineStations(oneWayRoutes[0], stById, 0).length >= 2);
+
+  // Konsistensi graf searah: maju di JAK.41 dir 0 (stop 2 -> stop 6) memakai 1 leg JAK.41 langsung,
+  // sedangkan arah balik (stop 6 -> stop 2) TIDAK boleh membalik sisi searah dir 0
+  const forward = findRoute(merged, jOut[2].id, jOut[6].id);
+  assert.ok(forward && forward.transfers === 0);
+  assert.equal(forward.legs[0].line.id, "mikro-JAK.41");
+  assert.deepEqual(
+    forward.legs[0].stops.map((s) => s.id),
+    jOut.slice(2, 7).map((s) => s.id)
+  );
+  const reverse = findRoute(merged, jOut[6].id, jOut[2].id);
+  if (reverse) {
+    const revJakLeg = reverse.legs.find(
+      (l) => l.type === "ride" && l.line.id === "mikro-JAK.41" && l.stops[0].id === jOut[6].id && l.stops[1].id === jOut[5].id
+    );
+    assert.equal(revJakLeg, undefined, "must not traverse one-way JAK.41 dir 0 in reverse");
+  }
 });

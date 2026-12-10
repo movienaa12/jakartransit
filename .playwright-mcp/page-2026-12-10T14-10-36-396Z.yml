@@ -1,0 +1,127 @@
+- generic [active] [ref=e1]:
+  - banner [ref=e2]:
+    - navigation [ref=e4]:
+      - link [ref=e5] [cursor=pointer]:
+        - /url: https://transjakarta.co.id
+      - list [ref=e7]:
+        - listitem [ref=e8]:
+          - link "Beranda" [ref=e9] [cursor=pointer]:
+            - /url: https://transjakarta.co.id
+        - listitem
+        - listitem [ref=e10]:
+          - link "Layanan" [ref=e11] [cursor=pointer]:
+            - /url: https://transjakarta.co.id/layanan
+        - listitem
+        - listitem [ref=e12]:
+          - link "Rute" [ref=e13] [cursor=pointer]:
+            - /url: https://transjakarta.co.id/rute
+        - listitem
+        - listitem [ref=e14]:
+          - link "Berita" [ref=e15] [cursor=pointer]:
+            - /url: https://transjakarta.co.id/berita
+        - listitem
+        - listitem [ref=e16]:
+          - link "Keberlanjutan" [ref=e17] [cursor=pointer]:
+            - /url: https://transjakarta.co.id/keberlanjutan
+        - listitem
+        - listitem [ref=e18]:
+          - link "Komersial" [ref=e19] [cursor=pointer]:
+            - /url: https://transjakarta.co.id/komersial
+        - listitem
+        - listitem [ref=e20]:
+          - link "Tentang" [ref=e22] [cursor=pointer]:
+            - /url: https://transjakarta.co.id
+  - main [ref=e23]:
+    - generic [ref=e25]:
+      - generic [ref=e26]:
+        - generic [ref=e27]: 
+        - strong [ref=e28]: Rute
+      - generic [ref=e29]:
+        - heading [level=2] [ref=e31]:
+          - button "Peta Integrasi" [ref=e32] [cursor=pointer]
+        - heading [level=2] [ref=e34]:
+          - button "BRT" [ref=e35] [cursor=pointer]
+        - heading [level=2] [ref=e37]:
+          - button "Angkutan Pengumpan" [ref=e38] [cursor=pointer]
+        - heading [level=2] [ref=e40]:
+          - button "Royaltrans" [ref=e41] [cursor=pointer]
+        - heading [level=2] [ref=e43]:
+          - button "Khusus" [ref=e44] [cursor=pointer]
+        - heading [level=2] [ref=e46]:
+          - button "Wisata" [ref=e47] [cursor=pointer]
+        - heading [level=2] [ref=e49]:
+          - button "Mikrotrans" [ref=e50] [cursor=pointer]
+        - heading [level=2] [ref=e52]:
+          - button "Rumah Susun" [ref=e53] [cursor=pointer]
+        - heading [level=2] [ref=e55]:
+          - button "Transjabodetabek" [ref=e56] [cursor=pointer]
+        - heading [level=2] [ref=e58]:
+          - button "Layanan AMARI" [ref=e59] [cursor=pointer]
+  - contentinfo [ref=e60]:
+    - generic [ref=e61]:
+      - generic [ref=e62]:
+        - generic [ref=e63]:
+          - link [ref=e64] [cursor=pointer]:
+            - /url: https://transjakarta.co.id
+          - generic [ref=e65]: PT Transportasi Jakarta
+          - generic [ref=e66]: Jalan Mayjen Soetoyo Nomor 1 Jakarta Timur 13650
+        - generic [ref=e68]:
+          - generic [ref=e69]: Aplikasi
+          - generic [ref=e70]:
+            - generic [ref=e71]: 
+            - link "TJ:Transjakarta" [ref=e72] [cursor=pointer]:
+              - /url: https://apps.apple.com/id/app/tj-transjakarta/id6502437836?uo=2
+          - generic [ref=e73]:
+            - generic [ref=e74]: 
+            - link "TJ:Transjakarta" [ref=e75] [cursor=pointer]:
+              - /url: https://play.google.com/store/apps/details?id=com.transjakmobile
+          - generic [ref=e76]: Kontak
+          - generic [ref=e77]: Layanan
+          - generic [ref=e78]:
+            - generic [ref=e79]: 
+            - text: "1500102"
+          - generic [ref=e80]:
+            - generic [ref=e81]: 
+            - link "081804500102" [ref=e82] [cursor=pointer]:
+              - /url: https://wa.me/+6281804500102
+          - generic [ref=e83]:
+            - generic [ref=e84]: 
+            - link "naektije@transjakarta.co.id" [ref=e85] [cursor=pointer]:
+              - /url: mailto:naektije@transjakarta.co.id
+          - generic [ref=e86]: Komersial
+          - generic [ref=e87]:
+            - generic [ref=e88]: 
+            - link "marketing@transjakarta.co.id" [ref=e89] [cursor=pointer]:
+              - /url: mailto:marketing@transjakarta.co.id
+        - generic [ref=e91]:
+          - generic [ref=e92]: Media Sosial
+          - generic [ref=e93]:
+            - generic [ref=e94]: 
+            - link "PT. Transportasi Jakarta" [ref=e95] [cursor=pointer]:
+              - /url: https://id-id.facebook.com/Transjakarta
+          - generic [ref=e96]:
+            - generic [ref=e97]: 
+            - link "@pt_transjakarta" [ref=e98] [cursor=pointer]:
+              - /url: https://x.com/pt_transjakarta
+          - generic [ref=e99]:
+            - generic [ref=e100]: 
+            - link "@pt_transjakarta" [ref=e101] [cursor=pointer]:
+              - /url: https://www.instagram.com/pt_transjakarta
+          - generic [ref=e102]:
+            - generic [ref=e103]: 
+            - link "@infotije" [ref=e104] [cursor=pointer]:
+              - /url: https://www.instagram.com/infotije
+          - generic [ref=e105]:
+            - generic [ref=e106]: 
+            - link "@TransportasiJakarta" [ref=e107] [cursor=pointer]:
+              - /url: https://www.youtube.com/@TransportasiJakarta
+          - generic [ref=e108]:
+            - generic [ref=e109]: 
+            - link "Transjakarta" [ref=e110] [cursor=pointer]:
+              - /url: https://id.linkedin.com/company/pt.-transportasi-jakarta-transjakarta-
+      - generic [ref=e111]:
+        - link " Kebijakan Privasi" [ref=e113] [cursor=pointer]:
+          - /url: https://transjakarta.co.id/kebijakan-privasi
+          - generic [ref=e114]: 
+          - text: Kebijakan Privasi
+        - generic [ref=e115]: Hak Cipta © 2024 PT Transportasi JakartaDilindungi Undang-Undang

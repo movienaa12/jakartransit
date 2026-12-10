@@ -1,0 +1,13 @@
+[     971ms] [LOG] ResponsiveVoice r1.8.4 @ https://code.responsivevoice.org/responsivevoice.js?key=8Gti4R2J:25
+[     972ms] [LOG] isHidden: false @ https://code.responsivevoice.org/responsivevoice.js?key=8Gti4R2J:332
+[     972ms] [LOG] Prerender: false @ https://code.responsivevoice.org/responsivevoice.js?key=8Gti4R2J:333
+[    1384ms] Uncaught Error: ResponsiveVoice Website Agent is already running
+    at <anonymous> (https://code.responsivevoice.org/responsivevoice.js?key=null:2:11)
+[    1494ms] [LOG] RV: Voice support ready @ https://code.responsivevoice.org/responsivevoice.js?key=8Gti4R2J:135
+[    2535ms] [LOG] Configuring @ https://code.responsivevoice.org/responsivevoice.js?key=8Gti4R2J:394
+[    4041ms] [LOG] Launching welcome message @ https://code.responsivevoice.org/responsivevoice.js?key=8Gti4R2J:460
+[    4050ms] [LOG] [Transjakarta Menghubungkan Kehidupan Jakarta] @ https://code.responsivevoice.org/responsivevoice.js?key=8Gti4R2J:141
+[    4051ms] [LOG] Voice picked: undefined @ https://code.responsivevoice.org/responsivevoice.js?key=8Gti4R2J:134
+[    4052ms] [LOG] Service used: 1 @ https://code.responsivevoice.org/responsivevoice.js?key=8Gti4R2J:134
+[    4382ms] [LOG] Speech start @ https://code.responsivevoice.org/responsivevoice.js?key=8Gti4R2J:134
+[    7692ms] [LOG] on end fired @ https://code.responsivevoice.org/responsivevoice.js?key=8Gti4R2J:134
