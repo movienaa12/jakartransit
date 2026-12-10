@@ -7,7 +7,9 @@ import {
   buildHubTransitPreview,
   buildNearbyDepartureRoute,
   buildQuickOnboardRoute,
+  buildRideSimulationSteps,
   buildSearchIndex,
+  buildSimulationTrack,
   confirmTransitHandoff,
   createTrackingSession,
   estimateGpsSpeed,
@@ -71,6 +73,7 @@ import {
   restoreTrackingSnapshot,
   resyncTrackingAfterResume,
   runSearch,
+  sampleSimulationTrack,
   serializeTrackingSnapshot,
   snapPointToPolylines,
   TRACKING_SNAPSHOT_MAX_AGE_MS,
@@ -4561,4 +4564,64 @@ test("groupQuickOnboardByCorridor collapses Bekasi/Cikarang into 1 corridor, fla
     8 * 3600 + 37 * 60
   );
   assert.equal(pAtBkst.shortTurnWarning, null);
+});
+
+test("buildRideSimulationSteps generates step-by-step commuter guidance for Cisauk -> Karawang and walking transfers", () => {
+  const loadWin = (rel, marker) => {
+    const txt = fs.readFileSync(new URL(rel, import.meta.url), "utf8");
+    const i = txt.lastIndexOf(marker);
+    const b = txt.indexOf("{", i);
+    return JSON.parse(txt.slice(b, txt.lastIndexOf("}") + 1));
+  };
+
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    TRANSIT_DATA: data,
+    TRANSIT_GAPEKA: loadWin("../../js/gapeka.js", "window.TRANSIT_GAPEKA"),
+    TRANSIT_RELASI: loadWin("../../js/relasi.js", "window.TRANSIT_RELASI"),
+    TRANSIT_TIMETABLES: loadWin("../../js/timetables.js", "window.TRANSIT_TIMETABLES"),
+    TRANSIT_PLATFORMS: loadWin("../../js/platforms.js", "window.TRANSIT_PLATFORMS"),
+  };
+  try {
+    // 1. Cisauk -> Karawang: KRL Rangkasbitung -> transit tanpa tap-out Tanah Abang -> KRL Cikarang -> tap-out & tiket Access by KAI Cikarang -> tiba Karawang
+    const opts = findRouteOptions(data, byName("Cisauk").id, byName("Karawang").id, { sec: 8 * 3600, dow: 2 });
+    assert.ok(opts.length > 0);
+    const steps = buildRideSimulationSteps(opts[0]);
+    assert.equal(steps[0].kind, "board");
+    assert.match(steps[0].title, /Cisauk/);
+    assert.ok(steps[0].tips.some((t) => /Access by KAI/i.test(t)), "expected early reminder for KA Lokal ticket");
+
+    const tanahAbangTransfer = steps.find((s) => s.kind === "transfer" && /Tanah Abang/.test(s.title));
+    assert.ok(tanahAbangTransfer, "expected transfer step at Tanah Abang");
+    assert.match(tanahAbangTransfer.instruction, /tidak perlu tap-out/i);
+
+    const cikarangTransfer = steps.find((s) => s.kind === "transfer" && /Cikarang/.test(s.title));
+    assert.ok(cikarangTransfer, "expected transfer step at Cikarang");
+    assert.match(cikarangTransfer.instruction, /Tap-out/i);
+    assert.ok(cikarangTransfer.tips.some((t) => /Access by KAI/i.test(t)));
+
+    const last = steps.at(-1);
+    assert.equal(last.kind, "arrive");
+    assert.match(last.title, /Karawang/);
+    assert.ok(steps.every((s) => s.focusPoint && Number.isFinite(s.focusPoint.lat)));
+
+    // 2. Rute lintas moda dengan jalan kaki (Blok M -> Manggarai) menghasilkan langkah walk
+    const walkRoute = findRoute(data, byName("Blok M").id, byName("Manggarai").id);
+    const walkSteps = buildRideSimulationSteps(walkRoute);
+    assert.ok(walkSteps.some((s) => s.kind === "walk"), "expected walk step for cross-mode transfer");
+    assert.equal(buildRideSimulationSteps(null).length, 0);
+
+    // 3. Track kontinu Cisauk -> Karawang menginterpolasi koordinat halus & ganti panduan otomatis
+    const track = buildSimulationTrack(opts[0]);
+    assert.ok(track && track.points.length > 50 && track.totalMeters > 50000);
+    const s0 = sampleSimulationTrack(track, 0);
+    const sMid = sampleSimulationTrack(track, 0.5);
+    const sEnd = sampleSimulationTrack(track, 1);
+    assert.equal(s0.guidance.kind, "board");
+    assert.ok(sMid.simClockSec > s0.simClockSec && sMid.simClockSec < sEnd.simClockSec);
+    assert.equal(sEnd.guidance.kind, "arrive");
+    assert.ok(Math.abs(sEnd.lat - byName("Karawang").lat) < 0.01);
+  } finally {
+    globalThis.window = prevWindow;
+  }
 });

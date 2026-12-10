@@ -69,6 +69,7 @@ import {
   buildNearbyDepartureRoute,
   buildQuickOnboardRoute,
   buildSearchIndex,
+  buildSimulationTrack,
   clockOf,
   confirmTransitHandoff,
   createTrackingSession,
@@ -107,6 +108,7 @@ import {
   resolveTransitLookupNow,
   restoreTrackingSnapshot,
   resyncTrackingAfterResume,
+  sampleSimulationTrack,
   serializeTrackingSnapshot,
   snapPointToPolylines,
   sortLines,
@@ -290,6 +292,15 @@ export default function App() {
   const [activeTrackingSession, setActiveTrackingSession] = useState(null);
   const [trackingProgress, setTrackingProgress] = useState(null);
   const [trackingCompletedSummary, setTrackingCompletedSummary] = useState(null);
+  const [simState, setSimState] = useState({
+    active: false,
+    playing: false,
+    speed: 30,
+    progress: 0,
+    guidance: null,
+  });
+  const simTrackRef = useRef(null);
+  const simProgressRef = useRef(0);
   const [showHudDetails, setShowHudDetails] = useState(false);
   const [trainSwitchOpen, setTrainSwitchOpen] = useState(false);
   const [hubTransitPreview, setHubTransitPreview] = useState(null);
@@ -345,7 +356,7 @@ export default function App() {
 
   // Refresh ETA tracking terkunci secara berkala tanpa menyentuh scheduleTimeFilter atau pencarian rute
   useEffect(() => {
-    if (!activeTrackingSession) return;
+    if (!activeTrackingSession || activeTrackingSession.isSimulation) return;
     const id = setInterval(() => {
       const session = trackingSessionRef.current;
       if (!session) return;
@@ -367,7 +378,7 @@ export default function App() {
   }, []);
 
   const persistTrackingSnapshot = useCallback((session, progress, { force = false } = {}) => {
-    if (!session) return;
+    if (!session || session.isSimulation) return;
     const nowMs = Date.now();
     if (!force && nowMs - lastSnapshotSaveRef.current < TRACKING_SNAPSHOT_THROTTLE_MS) return;
     const snap = serializeTrackingSnapshot(session, progress, { savedAt: nowMs });
@@ -1135,6 +1146,141 @@ export default function App() {
     [beginTrackingForRoute, showToast, scheduleTimeFilter, activeDateIso, todayIso, dayDepartures, data, transferBuffers]
   );
 
+  const applySimulationSample = useCallback(
+    (progressRatio, { moveDuration = 140 } = {}) => {
+      const track = simTrackRef.current;
+      const session = trackingSessionRef.current;
+      if (!track || !session || !session.isSimulation) return null;
+      const sample = sampleSimulationTrack(track, progressRatio);
+      if (!sample) return null;
+      simProgressRef.current = sample.progress;
+
+      const fix = {
+        lat: sample.lat,
+        lng: sample.lng,
+        accuracy: 12,
+        speed: sample.speedMps,
+        timestamp: Date.now(),
+      };
+      lastGpsFixRef.current = fix;
+      mapApiRef.current?.showUserLocation(sample.lat, sample.lng, 12, {
+        follow: session.isFollowingMap,
+        lowAccuracy: false,
+        snapped: true,
+        duration: moveDuration,
+      });
+
+      const nextProg = evaluateTrackingProgress(
+        session,
+        fix,
+        trackingProgressRef.current,
+        sample.simClockSec,
+        { allStations: data?.stations }
+      );
+      trackingProgressRef.current = nextProg;
+      setTrackingProgress(nextProg);
+      setSimState((prev) => ({
+        ...prev,
+        progress: sample.progress,
+        guidance: sample.guidance,
+      }));
+      return sample;
+    },
+    [data]
+  );
+
+  const handleStartSimulation = useCallback(
+    (targetRoute) => {
+      if (!targetRoute || targetRoute.sameStation) return;
+      if (watchIdRef.current !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+        watchIdRef.current = null;
+      }
+      const track = buildSimulationTrack(targetRoute);
+      if (!track) {
+        showToast("Jalur rute belum lengkap untuk disimulasikan");
+        return;
+      }
+      const baseSession = createTrackingSession(targetRoute, {
+        startedAt: Date.now(),
+        isFollowingMap: true,
+      });
+      if (!baseSession) return;
+      const session = { ...baseSession, isSimulation: true };
+
+      simTrackRef.current = track;
+      simProgressRef.current = 0;
+      lastGpsFixRef.current = null;
+      trackingSessionRef.current = session;
+      trackingProgressRef.current = null;
+      clearTrackingSnapshot();
+      setTrackingCompletedSummary(null);
+      setShowHudDetails(false);
+      setTrainSwitchOpen(false);
+      setHubTransitPreview(null);
+      setActiveTrackingSession(session);
+      mapApiRef.current?.highlightRoute(session.route);
+
+      const initialSample = sampleSimulationTrack(track, 0);
+      setSimState({
+        active: true,
+        playing: true,
+        speed: 30,
+        progress: 0,
+        guidance: initialSample?.guidance || null,
+      });
+      applySimulationSample(0, { moveDuration: 450 });
+      showToast("Simulasi perjalanan dimulai · peta mengikuti posisi virtual", 3200);
+    },
+    [showToast, clearTrackingSnapshot, applySimulationSample]
+  );
+
+  const handleToggleSimPlay = useCallback(() => {
+    setSimState((prev) => {
+      if (!prev.active) return prev;
+      if (!prev.playing && prev.progress >= 0.999) {
+        simProgressRef.current = 0;
+        trackingProgressRef.current = null;
+        applySimulationSample(0, { moveDuration: 350 });
+        return { ...prev, playing: true, progress: 0 };
+      }
+      return { ...prev, playing: !prev.playing };
+    });
+  }, [applySimulationSample]);
+
+  const handleChangeSimSpeed = useCallback((speed) => {
+    setSimState((prev) => (prev.active ? { ...prev, speed } : prev));
+  }, []);
+
+  const handleSkipSimStop = useCallback(() => {
+    const track = simTrackRef.current;
+    if (!track?.stopRatios?.length) return;
+    const cur = simProgressRef.current;
+    const nextRatio = track.stopRatios.find((r) => r > cur + 0.008) ?? 1;
+    applySimulationSample(nextRatio, { moveDuration: 350 });
+    if (nextRatio >= 1) {
+      setSimState((prev) => ({ ...prev, playing: false, progress: 1 }));
+    }
+  }, [applySimulationSample]);
+
+  useEffect(() => {
+    if (!simState.active || !simState.playing) return undefined;
+    const TICK_MS = 150;
+    const id = setInterval(() => {
+      const track = simTrackRef.current;
+      if (!track) return;
+      const stepDelta = ((TICK_MS / 1000) * simState.speed) / track.totalSimSec;
+      const next = Math.min(1, simProgressRef.current + stepDelta);
+      applySimulationSample(next, { moveDuration: TICK_MS });
+      if (next >= 1) {
+        setSimState((prev) => ({ ...prev, playing: false, progress: 1 }));
+        const destName = trackingSessionRef.current?.route?.to?.name || "tujuan";
+        showToast(`Simulasi tiba di ${destName}`, 3200);
+      }
+    }, TICK_MS);
+    return () => clearInterval(id);
+  }, [simState.active, simState.playing, simState.speed, applySimulationSample, showToast]);
+
   const handleOpenQuickOnboard = useCallback(() => {
     if (!data) return;
     setNearbyRadar((prev) => (prev.open ? { ...prev, open: false } : prev));
@@ -1599,10 +1745,15 @@ export default function App() {
   );
 
   const handleStopTracking = useCallback(() => {
+    const wasSim = Boolean(trackingSessionRef.current?.isSimulation);
     if (watchIdRef.current !== null && navigator.geolocation) {
       navigator.geolocation.clearWatch(watchIdRef.current);
       watchIdRef.current = null;
     }
+    simTrackRef.current = null;
+    simProgressRef.current = 0;
+    setSimState({ active: false, playing: false, speed: 30, progress: 0, guidance: null });
+    if (wasSim) mapApiRef.current?.clearUserLocation();
     lastGpsFixRef.current = null;
     lastHiddenAtRef.current = null;
     trackingSessionRef.current = null;
@@ -1612,7 +1763,7 @@ export default function App() {
     setHubTransitPreview(null);
     setActiveTrackingSession(null);
     setTrackingProgress(null);
-    showToast("Live tracking dihentikan · kembali ke filter jadwal");
+    showToast(wasSim ? "Simulasi perjalanan dihentikan" : "Live tracking dihentikan · kembali ke filter jadwal");
   }, [showToast, clearTrackingSnapshot, releaseWakeLock]);
 
   const handleToggleFollowMap = useCallback(() => {
@@ -2374,6 +2525,11 @@ export default function App() {
                     onStartTracking={handleStartTracking}
                     onStopTracking={handleStopTracking}
                     onToggleFollowMap={handleToggleFollowMap}
+                    simState={simState}
+                    onStartSimulation={handleStartSimulation}
+                    onToggleSimPlay={handleToggleSimPlay}
+                    onChangeSimSpeed={handleChangeSimSpeed}
+                    onSkipSimStop={handleSkipSimStop}
                     onSetOrigin={setOriginId}
                     onSetDest={setDestId}
                     onSelectRouteIdx={(idx) => {

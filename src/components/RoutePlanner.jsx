@@ -14,9 +14,12 @@ import {
   Footprints,
   LocateFixed,
   Navigation,
+  Pause,
+  Play,
   Radio,
   Repeat,
   RotateCcw,
+  SkipForward,
   SlidersHorizontal,
   Square,
   Ticket,
@@ -592,6 +595,11 @@ export default function RoutePlanner({
   onStartTracking,
   onStopTracking,
   onToggleFollowMap,
+  simState = null,
+  onStartSimulation,
+  onToggleSimPlay,
+  onChangeSimSpeed,
+  onSkipSimStop,
   onSetOrigin,
   onSetDest,
   onSelectRouteIdx,
@@ -956,13 +964,19 @@ export default function RoutePlanner({
                   >
                     <span
                       className={`size-2 shrink-0 rounded-full ${
-                        isLowGps
-                          ? "bg-status-warn"
-                          : "bg-status-live animate-pulse motion-reduce:animate-none"
+                        activeTrackingSession.isSimulation
+                          ? simState?.playing
+                            ? "bg-primary animate-pulse motion-reduce:animate-none"
+                            : "bg-muted-foreground"
+                          : isLowGps
+                            ? "bg-status-warn"
+                            : "bg-status-live animate-pulse motion-reduce:animate-none"
                       }`}
                       aria-hidden="true"
                     />
-                    <span className="shrink-0 font-bold text-foreground">Live</span>
+                    <span className="shrink-0 font-bold text-foreground">
+                      {activeTrackingSession.isSimulation ? "Simulasi" : "Live"}
+                    </span>
                     {activeTrackingSession.trainId && (
                       <span className="shrink-0 whitespace-nowrap tabular-nums">
                         · KA {activeTrackingSession.trainId}
@@ -1013,6 +1027,122 @@ export default function RoutePlanner({
                   Selesai
                 </Button>
               </div>
+
+              {/* Panduan & kontrol khusus mode Simulasi Perjalanan */}
+              {activeTrackingSession.isSimulation && simState?.active && (
+                <div className="mt-2.5 space-y-2 border-t border-border/60 pt-2.5">
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted" aria-hidden="true">
+                    <div
+                      className="h-full rounded-full bg-primary transition-[width] duration-150"
+                      style={{ width: `${Math.round((simState.progress || 0) * 100)}%` }}
+                    />
+                  </div>
+
+                  {simState.guidance && (
+                    <div
+                      role="status"
+                      aria-live="polite"
+                      aria-atomic="true"
+                      className="rounded-2xl border border-primary/25 bg-card p-2.5 shadow-2xs"
+                    >
+                      <div className="flex items-start gap-2.5">
+                        {simState.guidance.line ? (
+                          <ModeRingBadge
+                            mode={simState.guidance.line.mode}
+                            line={simState.guidance.line}
+                            size="xs"
+                          />
+                        ) : (
+                          <span
+                            aria-hidden="true"
+                            className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary"
+                          >
+                            {simState.guidance.kind === "arrive" ? (
+                              <CheckCircle2 className="size-3.5" />
+                            ) : (
+                              <Footprints className="size-3.5" />
+                            )}
+                          </span>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <span className="block text-[10px] font-bold tracking-wide text-primary uppercase">
+                            {simState.guidance.badge}
+                          </span>
+                          <p className="text-xs font-extrabold leading-snug text-foreground">
+                            {simState.guidance.title}
+                          </p>
+                          <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+                            {simState.guidance.instruction}
+                          </p>
+                          {simState.guidance.tips?.[0] && (
+                            <p className="mt-1 text-[11px] font-medium text-foreground/85">
+                              {simState.guidance.tips[0]}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        variant="default"
+                        size="sm"
+                        onClick={onToggleSimPlay}
+                        className="h-9 cursor-pointer rounded-full px-3 text-xs font-bold md:h-8"
+                      >
+                        {simState.playing ? (
+                          <>
+                            <Pause className="size-3.5" aria-hidden="true" />
+                            Jeda
+                          </>
+                        ) : (
+                          <>
+                            <Play className="size-3.5" aria-hidden="true" />
+                            {simState.progress >= 0.999 ? "Ulang" : "Lanjut"}
+                          </>
+                        )}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={simState.progress >= 0.999}
+                        onClick={onSkipSimStop}
+                        aria-label="Lompat ke stasiun berikutnya"
+                        className="h-9 cursor-pointer rounded-full px-2.5 text-xs font-semibold md:h-8"
+                      >
+                        <SkipForward className="size-3.5" aria-hidden="true" />
+                        Lompat
+                      </Button>
+                    </div>
+
+                    <div
+                      role="group"
+                      aria-label="Kecepatan simulasi"
+                      className="inline-flex items-center rounded-full bg-muted p-0.5"
+                    >
+                      {[10, 30, 60].map((spd) => (
+                        <button
+                          key={spd}
+                          type="button"
+                          aria-pressed={simState.speed === spd}
+                          onClick={() => onChangeSimSpeed?.(spd)}
+                          className={`h-7 cursor-pointer rounded-full px-2 text-[11px] font-bold tabular-nums transition-colors ${
+                            simState.speed === spd
+                              ? "bg-card text-foreground shadow-2xs"
+                              : "text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          {spd}×
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {showTrackingDetails && (
                 <div className="mt-2 space-y-1.5 rounded-2xl bg-card/80 px-3 py-2 text-[11px] text-muted-foreground">
@@ -1948,7 +2078,7 @@ export default function RoutePlanner({
                 className="gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card py-0 shadow-sm ring-0"
               >
                 <div className="bg-primary px-4 pt-4 pb-4 text-primary-foreground dark:bg-accent dark:text-accent-foreground">
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="space-y-3">
                     <div className="min-w-0">
                       <p className="text-[11px] font-bold tracking-wider text-primary-foreground/90 uppercase dark:text-muted-foreground">
                         {route.viaLabel || "Estimasi perjalanan"}
@@ -1998,18 +2128,18 @@ export default function RoutePlanner({
                       ) : null}
                     </div>
 
-                    <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:shrink-0 sm:items-center">
-                      {isTrackingThisTrip ? (
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {isTrackingThisTrip && !activeTrackingSession?.isSimulation ? (
                         <Button
                           type="button"
                           variant="secondary"
                           size="sm"
                           aria-pressed={true}
                           onClick={onStopTracking}
-                          className="h-11 w-full cursor-pointer rounded-full bg-primary-foreground text-primary px-3.5 text-xs font-bold hover:bg-primary-foreground/90 dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/90 sm:w-auto md:h-9"
+                          className="h-10 w-full cursor-pointer rounded-full bg-primary-foreground px-2.5 text-xs font-bold text-primary hover:bg-primary-foreground/90 dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/90 md:h-9"
                         >
-                          <Square className="size-3" aria-hidden="true" />
-                          Hentikan GPS
+                          <Square className="size-3 shrink-0" aria-hidden="true" />
+                          <span className="truncate">Stop GPS</span>
                         </Button>
                       ) : (
                         <Button
@@ -2019,21 +2149,47 @@ export default function RoutePlanner({
                           disabled={!canTrackRoute}
                           title={!canTrackRoute ? trackingEligibility?.reason : undefined}
                           onClick={() => onStartTracking?.(route)}
-                          className="h-11 w-full cursor-pointer rounded-full bg-primary-foreground text-primary px-3.5 text-xs font-bold hover:bg-primary-foreground/90 disabled:cursor-not-allowed disabled:opacity-55 dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/90 sm:w-auto md:h-9"
+                          className="h-10 w-full cursor-pointer rounded-full bg-primary-foreground px-2.5 text-xs font-bold text-primary hover:bg-primary-foreground/90 disabled:cursor-not-allowed disabled:opacity-55 dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/90 md:h-9"
                         >
-                          <Radio className="size-3.5" aria-hidden="true" />
-                          {activeTrackingSession ? "Ganti tracking" : "Lacak GPS"}
+                          <Radio className="size-3.5 shrink-0" aria-hidden="true" />
+                          <span className="truncate">Lacak GPS</span>
                         </Button>
                       )}
                       <Button
                         type="button"
                         variant="secondary"
                         size="sm"
-                        onClick={onFocusRoute}
-                        className="h-11 w-full cursor-pointer rounded-full bg-primary-foreground/15 px-3.5 text-xs font-bold text-primary-foreground hover:bg-primary-foreground/25 dark:bg-card dark:text-foreground dark:hover:bg-muted sm:w-auto md:h-9"
+                        aria-pressed={Boolean(activeTrackingSession?.isSimulation)}
+                        onClick={() => {
+                          if (activeTrackingSession?.isSimulation) {
+                            onStopTracking?.();
+                          } else {
+                            onStartSimulation?.(route);
+                          }
+                        }}
+                        className="h-10 w-full cursor-pointer rounded-full bg-primary-foreground/20 px-2.5 text-xs font-bold text-primary-foreground hover:bg-primary-foreground/30 dark:bg-card dark:text-foreground dark:hover:bg-muted md:h-9"
                       >
-                        <Navigation className="size-3.5" aria-hidden="true" />
-                        Fokus
+                        {activeTrackingSession?.isSimulation ? (
+                          <>
+                            <Square className="size-3 shrink-0" aria-hidden="true" />
+                            <span className="truncate">Stop Sim</span>
+                          </>
+                        ) : (
+                          <>
+                            <Play className="size-3.5 shrink-0" aria-hidden="true" />
+                            <span className="truncate">Simulasi</span>
+                          </>
+                        )}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={onFocusRoute}
+                        className="h-10 w-full cursor-pointer rounded-full bg-primary-foreground/15 px-2.5 text-xs font-bold text-primary-foreground hover:bg-primary-foreground/25 dark:bg-card dark:text-foreground dark:hover:bg-muted md:h-9"
+                      >
+                        <Navigation className="size-3.5 shrink-0" aria-hidden="true" />
+                        <span className="truncate">Fokus</span>
                       </Button>
                     </div>
                   </div>

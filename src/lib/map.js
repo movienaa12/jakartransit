@@ -1331,7 +1331,7 @@ export function createTransitMap(container, data, callbacks = {}) {
     lat,
     lng,
     accuracy,
-    { follow = true, lowAccuracy = false, snapped = false } = {}
+    { follow = true, lowAccuracy = false, snapped = false, duration = 600 } = {}
   ) {
     userLocState = { lat, lng, accuracy, lowAccuracy, snapped };
     syncUserLocationSource();
@@ -1340,9 +1340,14 @@ export function createTransitMap(container, data, callbacks = {}) {
       map.easeTo({
         center: [lng, lat],
         zoom: Math.max(map.getZoom(), 14),
-        duration: animMs(600),
+        duration: animMs(duration),
       });
     }
+  }
+
+  function clearUserLocation() {
+    userLocState = null;
+    syncUserLocationSource();
   }
 
   function fitAll() {
@@ -1378,6 +1383,7 @@ export function createTransitMap(container, data, callbacks = {}) {
     highlightRoute,
     clearHighlights,
     showUserLocation,
+    clearUserLocation,
     fitAll,
     set3D,
     resetBearing,
