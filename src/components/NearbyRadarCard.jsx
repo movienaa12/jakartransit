@@ -15,7 +15,13 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ModeRingBadge, StationRingCluster } from "@/components/DetailPanels.jsx";
-import { getLineVisual, getStationCodes } from "@/lib/transit.js";
+import {
+  getLineVisual,
+  getStationCodes,
+  isBusMode,
+  isPlangMode,
+  MODE_META,
+} from "@/lib/transit.js";
 
 function formatDistanceLabel(meters) {
   if (!Number.isFinite(meters)) return "";
@@ -23,6 +29,12 @@ function formatDistanceLabel(meters) {
     return `~${(meters / 1000).toFixed(1).replace(".", ",")} km`;
   }
   return `~${meters} m`;
+}
+
+function formatWalkLabel(meters) {
+  if (!Number.isFinite(meters)) return "";
+  const mins = Math.max(1, Math.round(meters / 75));
+  return `${formatDistanceLabel(meters)} · ~${mins} mnt`;
 }
 
 function formatMinutesBadge(minutesLeft, isNow) {
@@ -52,10 +64,14 @@ function NearbyStationSlide({
   item,
   slideRef,
   onStartDepartureTracking,
+  onSelectLine,
   onSetOrigin,
   onOpenStationDetail,
 }) {
   const station = item.station;
+  const isBus = item.kind === "bus" || isBusMode(station.mode);
+  const isPlang = Boolean(station.isPlang || isPlangMode(station.mode));
+  const busRoutes = item.routes || [];
   const directionGroups = useMemo(
     () => groupDeparturesByDirection(item.departures),
     [item.departures]
@@ -74,6 +90,76 @@ function NearbyStationSlide({
   const activeDir =
     directionGroups.find((g) => g.key === selectedDirKey) || directionGroups[0] || null;
   const visibleDepartures = activeDir ? activeDir.items.slice(0, 2) : [];
+
+  if (isBus) {
+    const visibleRoutes = busRoutes.slice(0, 4);
+    const extraRoutes = Math.max(0, busRoutes.length - visibleRoutes.length);
+    return (
+      <div ref={slideRef} className="w-full shrink-0 snap-start snap-always space-y-2.5 px-3.5 py-3">
+        {visibleRoutes.length > 0 ? (
+          <ul className="space-y-1.5" aria-label={`Rute yang melintas di ${station.name}`}>
+            {visibleRoutes.map((r) => (
+              <li key={r.id}>
+                <button
+                  type="button"
+                  onClick={() => onSelectLine?.(r.id)}
+                  className="flex min-h-11 w-full cursor-pointer touch-manipulation items-center gap-2.5 rounded-xl border border-border/70 bg-background/70 px-2.5 py-2 text-left transition-colors hover:bg-muted/60 active:bg-muted"
+                >
+                  <ModeRingBadge mode={r.mode} line={r.line} size="xs" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-bold text-foreground">{r.name}</p>
+                    {r.routeLabel && (
+                      <p className="truncate text-[11px] text-muted-foreground">{r.routeLabel}</p>
+                    )}
+                  </div>
+                  {r.fareSummary && (
+                    <Badge
+                      variant="secondary"
+                      className="h-5 shrink-0 px-1.5 text-[10px] font-bold tabular-nums"
+                    >
+                      {r.mode === "mikrotrans" ? "Gratis" : r.fareSummary.split(" ")[0] === "Rp" ? r.fareSummary.slice(0, 8).trim() : r.fareSummary}
+                    </Badge>
+                  )}
+                  <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div className="rounded-xl border border-border/70 bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground">
+            {MODE_META[station.mode]?.label || "Bus"} melintas di titik ini.
+          </div>
+        )}
+
+        <p className="px-0.5 text-[11px] text-muted-foreground">
+          Berjalan berkala tanpa jadwal jam tetap
+          {extraRoutes > 0 ? ` · +${extraRoutes} rute lainnya` : ""}
+        </p>
+
+        <div className="flex items-center gap-2 pt-0.5">
+          <Button
+            type="button"
+            size="sm"
+            variant="default"
+            onClick={() => onSetOrigin(station.id)}
+            className="h-11 flex-1 cursor-pointer touch-manipulation gap-1.5 rounded-xl text-xs font-bold md:h-9"
+          >
+            <Compass className="size-3.5" aria-hidden="true" />
+            Jadikan asal
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => onOpenStationDetail(station.id)}
+            className="h-11 flex-1 cursor-pointer touch-manipulation rounded-xl text-xs font-bold md:h-9"
+          >
+            {isPlang ? "Detail plang" : "Detail halte"}
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div ref={slideRef} className="w-full shrink-0 snap-start snap-always space-y-2.5 px-3.5 py-3">
@@ -204,6 +290,8 @@ export default function NearbyRadarCard({
   radar,
   onClose,
   onRefresh,
+  onShowAllModes,
+  onSelectLine,
   onStartDepartureTracking,
   onSetOrigin,
   onOpenStationDetail,
@@ -290,7 +378,7 @@ export default function NearbyRadarCard({
     <Card
       size="sm"
       role="region"
-      aria-label="Stasiun terdekat"
+      aria-label="Transportasi terdekat"
       className={`gap-0 overflow-hidden border border-border/80 bg-card py-0 ring-0 ${
         floating
           ? "rounded-3xl bg-card/95 shadow-lg backdrop-blur-md"
@@ -303,7 +391,12 @@ export default function NearbyRadarCard({
             stationCodes.length > 0 ? (
               <StationRingCluster station={activeStation} codes={stationCodes} size="sm" />
             ) : (
-              <ModeRingBadge mode={activeStation.mode} size="sm" />
+              <ModeRingBadge
+                mode={activeStation.mode}
+                line={currentSlide?.routes?.[0]?.line}
+                lineId={activeStation.lines?.[0] || null}
+                size="sm"
+              />
             )
           ) : (
             <span
@@ -315,14 +408,14 @@ export default function NearbyRadarCard({
           )}
           <div className="min-w-0">
             <CardTitle className="truncate text-[13px] font-extrabold text-foreground">
-              {activeStation ? activeStation.name : "Stasiun Terdekat"}
+              {activeStation ? activeStation.name : "Transportasi Terdekat"}
             </CardTitle>
             <p className="truncate text-[11px] font-medium tabular-nums text-muted-foreground">
               {radar.locating
                 ? "Mengunci lokasi GPS…"
                 : currentSlide
-                  ? `Jalan kaki ${formatDistanceLabel(currentSlide.meters)}`
-                  : "Keberangkatan berikutnya"}
+                  ? `${MODE_META[activeStation?.mode]?.short || ""} · Jalan kaki ${formatWalkLabel(currentSlide.meters)}`
+                  : "Dari jarak paling dekat"}
             </p>
           </div>
         </div>
@@ -332,8 +425,8 @@ export default function NearbyRadarCard({
             type="button"
             variant="ghost"
             size="icon-sm"
-            aria-label="Perbarui stasiun terdekat"
-            title="Perbarui lokasi & jadwal"
+            aria-label="Perbarui transportasi terdekat"
+            title="Perbarui lokasi & rute terdekat"
             disabled={radar.locating}
             onClick={onRefresh}
             className="size-11 cursor-pointer touch-manipulation rounded-full text-muted-foreground hover:text-foreground md:size-8"
@@ -347,7 +440,7 @@ export default function NearbyRadarCard({
             type="button"
             variant="ghost"
             size="icon-sm"
-            aria-label="Tutup kartu stasiun terdekat"
+            aria-label="Tutup kartu transportasi terdekat"
             onClick={onClose}
             className="size-11 cursor-pointer touch-manipulation rounded-full text-muted-foreground hover:text-foreground md:size-8"
           >
@@ -369,22 +462,42 @@ export default function NearbyRadarCard({
           <div
             role="status"
             aria-live="polite"
-            className="flex flex-col gap-2.5 rounded-xl border border-destructive/25 bg-destructive/5 p-3"
+            className={`flex flex-col gap-2.5 rounded-xl border p-3 ${
+              radar.isEmptyState
+                ? "border-border/80 bg-muted/45"
+                : "border-destructive/25 bg-destructive/5"
+            }`}
           >
             <div className="flex items-start gap-2 text-xs text-foreground">
-              <AlertCircle className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />
+              {radar.isEmptyState ? (
+                <Radar className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              ) : (
+                <AlertCircle className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />
+              )}
               <p className="leading-relaxed">{radar.error}</p>
             </div>
             <div className="flex items-center justify-end gap-2">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={onRefresh}
-                className="h-9 cursor-pointer rounded-xl px-3 text-xs font-bold"
-              >
-                Coba lagi
-              </Button>
+              {radar.canShowAllModes && onShowAllModes ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="default"
+                  onClick={onShowAllModes}
+                  className="h-9 cursor-pointer rounded-xl px-3 text-xs font-bold"
+                >
+                  Lihat semua moda
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={onRefresh}
+                  className="h-9 cursor-pointer rounded-xl px-3 text-xs font-bold"
+                >
+                  Coba lagi
+                </Button>
+              )}
             </div>
           </div>
         </CardContent>
@@ -404,6 +517,7 @@ export default function NearbyRadarCard({
                   slideRefs.current[idx] = node;
                 }}
                 onStartDepartureTracking={onStartDepartureTracking}
+                onSelectLine={onSelectLine}
                 onSetOrigin={onSetOrigin}
                 onOpenStationDetail={onOpenStationDetail}
               />

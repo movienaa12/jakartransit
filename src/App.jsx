@@ -26,7 +26,6 @@ import {
   Search,
   SkipForward,
   Sun,
-  TrainFront,
   Waypoints,
   WifiOff,
   X,
@@ -256,29 +255,41 @@ export default function App() {
   const rawData = typeof window !== "undefined" ? window.TRANSIT_DATA : null;
   const baseData = useMemo(() => filterTransitData(rawData), [rawData]);
   const [lazyChunks, setLazyChunks] = useState({ nonbrt: null, mikrotrans: null });
+  const lazyChunksRef = useRef({ nonbrt: null, mikrotrans: null });
   const [lazyLoading, setLazyLoading] = useState({ nonbrt: false, mikrotrans: false });
-  const lazyReqRef = useRef({ nonbrt: false, mikrotrans: false });
+  const lazyReqRef = useRef({ nonbrt: null, mikrotrans: null });
 
   const ensureLazyMode = useCallback((modeId) => {
     if (modeId !== "nonbrt" && modeId !== "mikrotrans") return Promise.resolve(null);
-    if (lazyReqRef.current[modeId]) return Promise.resolve(null);
-    lazyReqRef.current[modeId] = true;
+    if (lazyChunksRef.current[modeId]) return Promise.resolve(lazyChunksRef.current[modeId]);
+    if (lazyReqRef.current[modeId]) return lazyReqRef.current[modeId];
     setLazyLoading((prev) => ({ ...prev, [modeId]: true }));
-    return loadLazyTransitMode(modeId)
+    const p = loadLazyTransitMode(modeId)
       .then((chunk) => {
         if (chunk) {
+          lazyChunksRef.current = { ...lazyChunksRef.current, [modeId]: chunk };
           setLazyChunks((prev) => ({ ...prev, [modeId]: chunk }));
         }
         return chunk;
       })
       .catch(() => {
-        lazyReqRef.current[modeId] = false;
+        lazyReqRef.current[modeId] = null;
         return null;
       })
       .finally(() => {
         setLazyLoading((prev) => ({ ...prev, [modeId]: false }));
       });
+    lazyReqRef.current[modeId] = p;
+    return p;
   }, []);
+
+  const ensureAllLazyData = useCallback(async () => {
+    const [nb, mk] = await Promise.all([
+      ensureLazyMode("nonbrt"),
+      ensureLazyMode("mikrotrans"),
+    ]);
+    return mergeLazyTransitData(baseData, [nb, mk].filter(Boolean));
+  }, [baseData, ensureLazyMode]);
 
   const data = useMemo(
     () => mergeLazyTransitData(baseData, [lazyChunks.nonbrt, lazyChunks.mikrotrans]),
@@ -1462,18 +1473,21 @@ export default function App() {
     });
 
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
+      async (pos) => {
         const { latitude: lat, longitude: lng, accuracy } = pos.coords;
         mapApiRef.current?.showUserLocation(lat, lng, accuracy, { follow: true });
         const userCoords = { lat, lng };
+        const fullData = (await ensureAllLazyData()) || data;
+        const fullStationById = Object.fromEntries((fullData.stations || []).map((s) => [s.id, s]));
+        const fullLineById = Object.fromEntries((fullData.lines || []).map((l) => [l.id, l]));
 
         // Context-Aware Boarding Anchor: bila pengguna sudah merencanakan rute aktif dan GPS
         // berada di salah satu stasiun rute (termasuk stasiun tengah), jadikan stasiun itu sebagai titik berangkat aktual.
         if (route && !route.sameStation && route.legs?.length > 0) {
           const anchor = resolveRouteBoardingAnchor(route, userCoords, {
             now: nowWIB(),
-            stationById,
-            lineById,
+            stationById: fullStationById,
+            lineById: fullLineById,
           });
           if (anchor.anchored && anchor.route) {
             const started = beginTrackingForRoute(
@@ -1495,7 +1509,7 @@ export default function App() {
           }
         }
 
-        const detected = findQuickOnboardStation(data.stations, lat, lng);
+        const detected = findQuickOnboardStation(fullData.stations, lat, lng);
         if (!detected.ok) {
           setQuickOnboard({
             open: true,
@@ -1518,8 +1532,8 @@ export default function App() {
         const slides = candidateList.map((item) => ({
           ...item,
           options: getQuickOnboardOptions(item.station, {
-            stationById,
-            lineById,
+            stationById: fullStationById,
+            lineById: fullLineById,
             now,
             userCoords,
             distanceMeters: item.meters,
@@ -1544,8 +1558,8 @@ export default function App() {
       (err) => {
         const reason =
           err.code === 1
-            ? "Izin lokasi ditolak. Pilih stasiun saat ini secara manual."
-            : "Sinyal GPS gagal terdeteksi. Pilih stasiun saat ini secara manual.";
+            ? "Izin lokasi ditolak. Pilih titik transit saat ini secara manual."
+            : "Sinyal GPS gagal terdeteksi. Pilih titik transit saat ini secara manual.";
         setQuickOnboard({
           open: true,
           locating: false,
@@ -1559,7 +1573,7 @@ export default function App() {
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
     );
-  }, [data, route, stationById, lineById, beginTrackingForRoute]);
+  }, [data, route, ensureAllLazyData, beginTrackingForRoute]);
 
   const handleToggleQuickOnboard = useCallback(() => {
     if (quickOnboard.open && !quickOnboard.locating) {
@@ -1671,21 +1685,30 @@ export default function App() {
     if (!activeTrackingSession || trackingProgress?.isArrived) return null;
     if (trackingProgress?.transitHandoff) return null;
     if (trackingProgress?.quickHubTransit?.station) {
+      const qht = trackingProgress.quickHubTransit;
       return {
-        station: trackingProgress.quickHubTransit.station,
-        partnerStations: trackingProgress.quickHubTransit.partnerStations || [],
+        station: qht.station,
+        partnerStations: qht.partnerStations || [],
         arrivalSec: null,
         isAtHub: true,
+        isBusToRail: Boolean(qht.isBusToRail),
+        walkMinutes: qht.walkMinutes || null,
+        alightStopName: qht.alightStopName || null,
       };
     }
     if (trackingProgress?.upcomingTransitPreview?.kind === "hub_option") {
-      const station = trackingProgress.upcomingTransitPreview.transitStation || null;
+      const prev = trackingProgress.upcomingTransitPreview;
+      const station = prev.transitStation || null;
       if (!station) return null;
       return {
         station,
-        partnerStations: trackingProgress.upcomingTransitPreview.partnerStations || [],
-        arrivalSec: trackingProgress.upcomingTransitPreview.arrivalSec ?? null,
+        partnerStations: prev.partnerStations || [],
+        arrivalSec: prev.arrivalSec ?? null,
+        arrivalTime: prev.arrivalTime || null,
         isAtHub: false,
+        isBusToRail: Boolean(prev.isBusToRail),
+        walkMinutes: prev.walkMinutes || null,
+        alightStopName: prev.alightStopName || null,
       };
     }
     return null;
@@ -1710,12 +1733,17 @@ export default function App() {
 
   const hubTransitGroups = useMemo(() => {
     if (!activeTrackingSession || !hubTransitMeta?.station) return [];
-    const currentLineId =
-      activeTrackingSession.route?.legs?.find((l) => l.type === "ride")?.line?.id || null;
-    const lookupNow = resolveTransitLookupNow(
-      nowWIB(),
-      hubTransitMeta.isAtHub ? null : hubTransitMeta.arrivalSec
-    );
+    const currentLineId = hubTransitMeta.isBusToRail
+      ? null
+      : activeTrackingSession.route?.legs?.find((l) => l.type === "ride")?.line?.id || null;
+    const nowBase = nowWIB();
+    const walkAnchorSec =
+      hubTransitMeta.isAtHub && hubTransitMeta.isBusToRail && hubTransitMeta.walkMinutes
+        ? nowBase.sec + hubTransitMeta.walkMinutes * 60
+        : hubTransitMeta.isAtHub
+          ? null
+          : hubTransitMeta.arrivalSec;
+    const lookupNow = resolveTransitLookupNow(nowBase, walkAnchorSec);
     return getHubTransitGroups(hubTransitMeta.station, {
       partnerStations: hubTransitMeta.partnerStations,
       currentLineId,
@@ -2105,32 +2133,50 @@ export default function App() {
 
   const handleModeChange = (nextMode) => {
     setMode(nextMode);
-    if (isPlangMode(nextMode)) {
-      ensureLazyMode(nextMode);
-    }
+    const lazyPromise = isPlangMode(nextMode) ? ensureLazyMode(nextMode) : null;
     mapApiRef.current?.setMode(nextMode, { fit: nextMode !== "all" && !isPlangMode(nextMode) });
     if (nearbyRadar.open && nearbyRadar.userCoords && data) {
       const { lat, lng } = nearbyRadar.userCoords;
-      const result = getNearestStationRadar(data, lat, lng, {
-        lineById,
-        now: nowWIB(),
-        limit: 16,
-        mode: nextMode,
-      });
-      if (result.ok) {
-        setNearbyRadar((prev) => ({
-          ...prev,
-          primary: result.primary,
-          secondary: result.secondary,
-          stations: result.stations,
-          active: result.active,
-          departures: result.departures,
-          isOperationalEnded: result.isOperationalEnded,
-          dateLabel: result.dateLabel,
-          error: "",
-        }));
-      } else if (isBusMode(nextMode)) {
-        setNearbyRadar((prev) => ({ ...prev, open: false }));
+      const applyRadar = (targetData) => {
+        const targetLines = Object.fromEntries((targetData?.lines || []).map((l) => [l.id, l]));
+        const result = getNearestStationRadar(targetData, lat, lng, {
+          lineById: targetLines,
+          now: nowWIB(),
+          limit: 16,
+          mode: nextMode,
+        });
+        if (result.ok) {
+          setNearbyRadar((prev) => ({
+            ...prev,
+            primary: result.primary,
+            secondary: result.secondary,
+            stations: result.stations,
+            active: result.active,
+            departures: result.departures,
+            isOperationalEnded: result.isOperationalEnded,
+            dateLabel: result.dateLabel,
+            isEmptyState: false,
+            canShowAllModes: false,
+            error: "",
+          }));
+        } else {
+          setNearbyRadar((prev) => ({
+            ...prev,
+            primary: null,
+            secondary: null,
+            stations: [],
+            active: null,
+            departures: [],
+            isEmptyState: Boolean(result.isEmptyState),
+            canShowAllModes: Boolean(result.canShowAllModes),
+            error: result.reason || "Titik transportasi terdekat tidak ditemukan.",
+          }));
+        }
+      };
+      if (lazyPromise) {
+        lazyPromise.then(() => ensureAllLazyData().then(applyRadar));
+      } else {
+        applyRadar(data);
       }
     }
     if (selectedLineId && nextMode !== "all" && lineById[selectedLineId]?.mode !== nextMode) {
@@ -2158,7 +2204,9 @@ export default function App() {
           ...prev,
           open: true,
           locating: false,
-          error: "Perangkat ini belum mendukung GPS untuk mendeteksi stasiun terdekat.",
+          isEmptyState: false,
+          canShowAllModes: false,
+          error: "Perangkat ini belum mendukung GPS untuk mendeteksi transportasi terdekat.",
         }));
         return;
       }
@@ -2166,16 +2214,21 @@ export default function App() {
         ...prev,
         open: true,
         locating: true,
+        isEmptyState: false,
+        canShowAllModes: false,
         error: "",
       }));
 
       navigator.geolocation.getCurrentPosition(
-        (pos) => {
+        async (pos) => {
           const { latitude: lat, longitude: lng, accuracy } = pos.coords;
           mapApiRef.current?.showUserLocation(lat, lng, accuracy, { follow: true });
           if (trackingSessionRef.current) return;
-          const result = getNearestStationRadar(data, lat, lng, {
-            lineById,
+          const fullData = (await ensureAllLazyData()) || data;
+          const fullLineById = Object.fromEntries((fullData.lines || []).map((l) => [l.id, l]));
+          if (trackingSessionRef.current) return;
+          const result = getNearestStationRadar(fullData, lat, lng, {
+            lineById: fullLineById,
             now: nowWIB(),
             limit: 16,
             mode: modeFilter,
@@ -2187,7 +2240,14 @@ export default function App() {
               open: true,
               locating: false,
               userCoords: { lat, lng },
-              error: result.reason || "Stasiun operasional terdekat tidak ditemukan.",
+              primary: null,
+              secondary: null,
+              stations: [],
+              active: null,
+              departures: [],
+              isEmptyState: Boolean(result.isEmptyState),
+              canShowAllModes: Boolean(result.canShowAllModes),
+              error: result.reason || "Titik transportasi terdekat tidak ditemukan.",
             }));
             return;
           }
@@ -2202,13 +2262,15 @@ export default function App() {
             departures: result.departures,
             isOperationalEnded: result.isOperationalEnded,
             dateLabel: result.dateLabel,
+            isEmptyState: false,
+            canShowAllModes: false,
             error: "",
           });
         },
         (err) => {
           const msg =
             err.code === 1
-              ? "Izin lokasi ditolak. Aktifkan izin GPS browser untuk melihat stasiun terdekat."
+              ? "Izin lokasi ditolak. Aktifkan izin GPS browser untuk melihat transportasi terdekat."
               : err.code === 2
                 ? "Lokasi belum terkunci. Pastikan GPS aktif lalu coba lagi."
                 : "Waktu pencarian lokasi habis. Coba lagi saat sinyal GPS stabil.";
@@ -2216,13 +2278,15 @@ export default function App() {
             ...prev,
             open: true,
             locating: false,
+            isEmptyState: false,
+            canShowAllModes: false,
             error: msg,
           }));
         },
         { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
       );
     },
-    [data, lineById, mode]
+    [data, ensureAllLazyData, mode]
   );
 
   const handleLocate = (forOrigin = false) => {
@@ -3597,6 +3661,14 @@ export default function App() {
                   <HubTransitSwipeCard
                     station={hubTransitStation}
                     arrivalTime={!trackingProgress.quickHubTransit ? hudPreview?.arrivalTime || null : null}
+                    arrivalLabel={
+                      hubTransitMeta?.isBusToRail
+                        ? hubTransitMeta.isAtHub
+                          ? `jalan ~${hubTransitMeta.walkMinutes || 3} mnt`
+                          : `siap ~${hubTransitMeta.arrivalTime || hudPreview?.arrivalTime || ""} · jalan ~${hubTransitMeta.walkMinutes || 3} mnt`
+                        : null
+                    }
+                    showCatchStatus={Boolean(hubTransitMeta?.isBusToRail)}
                     groups={hubTransitGroups}
                     onSelectOption={handlePreviewHubTransitOption}
                     onOpenMore={handleOpenHubTransit}
@@ -3621,7 +3693,7 @@ export default function App() {
           </div>
         )}
 
-        {/* Kartu Bawah Stasiun Terdekat (Pre-Boarding, dipicu tombol lokasi ⊕ saat tidak sedang live tracking) */}
+        {/* Kartu Bawah Transportasi Terdekat (Pre-Boarding, dipicu tombol lokasi ⊕ saat tidak sedang live tracking) */}
         {!activeTrackingSession && nearbyRadar.open && (!isMobile || !sheetOpen) && (
           <div className="absolute right-16 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-3 z-20 max-w-sm md:top-3 md:right-auto md:bottom-auto md:left-3">
             <NearbyRadarCard
@@ -3633,6 +3705,11 @@ export default function App() {
                   preferredStationId: nearbyRadar.active?.station?.id || null,
                 })
               }
+              onShowAllModes={() => handleModeChange("all")}
+              onSelectLine={(id) => {
+                setNearbyRadar((prev) => ({ ...prev, open: false }));
+                handleSelectLine(id, { keepOpen: true });
+              }}
               onSelectStationOption={handleSelectNearbyRadarStation}
               onStartDepartureTracking={handleStartNearbyDepartureTracking}
               onSetOrigin={(id) => {
@@ -3687,14 +3764,14 @@ export default function App() {
           className="absolute right-3 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] z-20 flex flex-col gap-2 [@media(max-height:520px)]:flex-row [@media(max-height:520px)]:items-end md:top-3 md:bottom-auto md:flex-col"
           aria-label="Kontrol peta"
         >
-          {/* Sudah di kereta (mode cepat di peta, terpisah dari Perencana Rute) */}
+          {/* Sudah di transportasi (mode cepat di peta, terpisah dari Perencana Rute) */}
           {!activeTrackingSession && (
             <Button
               type="button"
               variant="ghost"
               size="icon"
-              title="Sudah di kereta"
-              aria-label="Sudah di kereta"
+              title="Sudah di transportasi"
+              aria-label="Sudah di transportasi"
               aria-pressed={quickOnboard.open}
               disabled={quickOnboard.locating}
               onClick={handleToggleQuickOnboard}
@@ -3703,20 +3780,20 @@ export default function App() {
                   : "border-border/80 bg-card/95 text-foreground hover:bg-muted dark:hover:bg-muted"
                 }`}
             >
-              <TrainFront
+              <ModeIcon
+                mode="all"
                 className={`size-4 ${quickOnboard.locating ? "animate-pulse" : ""}`}
-                aria-hidden="true"
               />
             </Button>
           )}
 
-          {/* Lokasi saya (pre-boarding: pusatkan + buka kartu stasiun terdekat; in-transit: pusatkan ke kereta) */}
+          {/* Lokasi saya (pre-boarding: pusatkan + buka kartu transportasi terdekat; in-transit: pusatkan ke posisi) */}
           <Button
             type="button"
             variant="ghost"
             size="icon"
-            title={activeTrackingSession ? "Pusatkan ke posisi kereta" : "Lokasi saya & stasiun terdekat"}
-            aria-label={activeTrackingSession ? "Pusatkan peta ke posisi kereta" : "Lokasi saya dan stasiun terdekat"}
+            title={activeTrackingSession ? "Pusatkan ke posisi saat ini" : "Lokasi saya & transportasi terdekat"}
+            aria-label={activeTrackingSession ? "Pusatkan peta ke posisi saat ini" : "Lokasi saya dan transportasi terdekat"}
             aria-pressed={!activeTrackingSession && nearbyRadar.open}
             disabled={locating || (!activeTrackingSession && nearbyRadar.locating)}
             onClick={() => handleLocate(false)}

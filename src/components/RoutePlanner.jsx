@@ -377,6 +377,8 @@ function formatPlanDate(iso, todayIso, tomorrowIso) {
 export function HubTransitSwipeCard({
   station,
   arrivalTime = null,
+  arrivalLabel = null,
+  showCatchStatus = false,
   groups = [],
   onSelectOption,
   onOpenMore,
@@ -442,7 +444,7 @@ export function HubTransitSwipeCard({
           {!compact && <Repeat className="size-3.5 shrink-0 text-primary" aria-hidden="true" />}
           <span className="truncate">
             Lanjutan · {station.name}
-            {arrivalTime ? ` · tiba ~${arrivalTime}` : ""}
+            {arrivalLabel ? ` · ${arrivalLabel}` : arrivalTime ? ` · tiba ~${arrivalTime}` : ""}
           </span>
         </span>
         <button
@@ -534,8 +536,21 @@ export function HubTransitSwipeCard({
                         </span>
                       )}
                     </span>
-                    <span className="shrink-0 font-bold tabular-nums text-primary">
-                      {opt.departureTime}
+                    <span className="flex shrink-0 items-center gap-1.5 tabular-nums">
+                      {showCatchStatus && Number.isFinite(opt.deltaMinutes) && opt.deltaMinutes >= 0 && (
+                        <span
+                          className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                            opt.deltaMinutes <= 4
+                              ? "bg-status-warn/15 text-status-warn"
+                              : "bg-status-live/15 text-status-live"
+                          }`}
+                        >
+                          {opt.deltaMinutes <= 4
+                            ? `Mepet +${opt.deltaMinutes}m`
+                            : `Aman +${opt.deltaMinutes}m`}
+                        </span>
+                      )}
+                      <span className="font-bold text-primary">{opt.departureTime}</span>
                     </span>
                   </button>
                 ))}

@@ -7525,12 +7525,31 @@ export function evaluateTrackingProgress(
     // Hanya evaluasi stasiun pada rute aktif (stasiun saat ini / berikutnya) dan simpul integrasi resmi (<= 450m),
     // bukan kedekatan koordinat mentah saat kereta sedang aktif melaju di petak antar-stasiun.
     if (!isArrived && session.isQuickOnboard && (session.transfers?.length || 0) === 0) {
-      const currentLineId = session.route?.legs?.find((l) => l.type === "ride")?.line?.id || null;
+      const currentRideLeg = session.route?.legs?.find((l) => l.type === "ride") || null;
+      const currentLineId = currentRideLeg?.line?.id || null;
+      const currentIsBus = isBusMode(currentRideLeg?.line?.mode);
       const allStationsPool = Array.isArray(options.allStations) ? options.allStations : [];
       const currRouteSt = stops[passedStopIndex]?.station || null;
       const nextRouteSt = passedStopIndex < lastIdx ? stops[passedStopIndex + 1]?.station : null;
       const isActivelyCruising =
         Number.isFinite(speedKmh) && speedKmh >= GPS_HUB_CRUISE_SPEED_KMH && !isStopped;
+
+      const findNearestRailForBusStop = (busSt, maxMeters = 600) => {
+        if (!busSt || !Number.isFinite(busSt.lat) || !Number.isFinite(busSt.lng)) return null;
+        let best = null;
+        let bestDist = Infinity;
+        for (const cand of allStationsPool) {
+          if (!cand || cand.id === busSt.id || !isStationOperational(cand)) continue;
+          if (isBusMode(cand.mode)) continue;
+          if (!Number.isFinite(cand.lat) || !Number.isFinite(cand.lng)) continue;
+          const d = haversineMeters(busSt, cand);
+          if (d <= maxMeters && d < bestDist) {
+            bestDist = d;
+            best = { station: cand, meters: Math.round(d) };
+          }
+        }
+        return best;
+      };
 
       const routeHubCandidates = [];
       if (currRouteSt && isStationOperational(currRouteSt) && Number.isFinite(currRouteSt.lat) && Number.isFinite(currRouteSt.lng)) {
@@ -7554,6 +7573,24 @@ export function evaluateTrackingProgress(
       routeHubCandidates.sort((a, b) => a.dist - b.dist);
       for (const cand of routeHubCandidates) {
         const st = cand.station;
+        if (currentIsBus) {
+          const nearRail = findNearestRailForBusStop(st, 600);
+          if (!nearRail) continue;
+          const walkMinutes = Math.max(2, Math.ceil(nearRail.meters / 75) + 2);
+          quickHubTransit = {
+            station: nearRail.station,
+            stationId: nearRail.station.id,
+            stationName: nearRail.station.name,
+            distanceMeters: Math.round(cand.dist),
+            partnerStations: [],
+            isBusToRail: true,
+            walkMeters: nearRail.meters,
+            walkMinutes,
+            alightStopName: st.name,
+            promptText: `Dekat ${nearRail.station.name} (jalan ~${walkMinutes} mnt). Cek kereta lanjutan.`,
+          };
+          break;
+        }
         const hasOtherCorridor = (st.lines || []).some((id) => id !== currentLineId);
         const partnerStations = getOfficialCrossModePartners(st, allStationsPool);
         if (!hasOtherCorridor && partnerStations.length === 0) continue;
@@ -7746,16 +7783,65 @@ export function evaluateTrackingProgress(
         phase: transitHandoff?.phase || "upcoming",
       };
     } else if (session.isQuickOnboard && (session.transfers?.length || 0) === 0 && !quickHubTransit) {
-      const currentLineId = session.route?.legs?.find((l) => l.type === "ride")?.line?.id || null;
+      const currentRideLeg = session.route?.legs?.find((l) => l.type === "ride") || null;
+      const currentLineId = currentRideLeg?.line?.id || null;
+      const currentIsBus = isBusMode(currentRideLeg?.line?.mode);
       const allStationsPool = Array.isArray(options.allStations) ? options.allStations : [];
-      // Hysteresis jarak stasiun: tampilkan pratinjau hub secara stabil ketika sudah <= 2 stasiun menjelang hub
-      // (tidak bergantung pada fluktuasi kecepatan sesaat agar kartu bawah tidak berkedip).
-      const maxScanIdx = Math.min(stops.length - 1, passedStopIndex + HUB_TRANSIT_PREVIEW_MAX_STOPS);
+      // Hysteresis jarak stasiun: untuk rel scan <= 2 stasiun di depan; untuk bus/Mikrotrans scan <= 4 pemberhentian
+      // agar jadwal stasiun rel di depan (mis. Stasiun Jatinegara) muncul cukup awal untuk cek "keburu gak ya?".
+      const lookaheadStops = currentIsBus ? 4 : HUB_TRANSIT_PREVIEW_MAX_STOPS;
+      const maxScanIdx = Math.min(stops.length - 1, passedStopIndex + lookaheadStops);
 
       for (let i = passedStopIndex + 1; i <= maxScanIdx; i++) {
         const candidateStop = stops[i];
         const st = candidateStop?.station;
         if (!st || !isStationOperational(st)) continue;
+
+        if (currentIsBus) {
+          let bestRail = null;
+          let bestRailDist = Infinity;
+          for (const cand of allStationsPool) {
+            if (!cand || cand.id === st.id || !isStationOperational(cand) || isBusMode(cand.mode)) continue;
+            if (!Number.isFinite(cand.lat) || !Number.isFinite(cand.lng)) continue;
+            const d = haversineMeters(st, cand);
+            if (d <= 600 && d < bestRailDist) {
+              bestRailDist = d;
+              bestRail = { station: cand, meters: Math.round(d) };
+            }
+          }
+          if (!bestRail) continue;
+          const walkMinutes = Math.max(2, Math.ceil(bestRail.meters / 75) + 2);
+          const estBusSec = Number.isFinite(candidateStop.relSec)
+            ? candidateStop.relSec + (hasDelayCalibration ? delayOffsetSec : 0)
+            : null;
+          const readyAtRailSec = Number.isFinite(estBusSec) ? estBusSec + walkMinutes * 60 : null;
+          const readyAtRailTime = Number.isFinite(readyAtRailSec)
+            ? safeClockOf(readyAtRailSec)
+            : candidateStop.time || null;
+          upcomingTransitPreview = {
+            kind: "hub_option",
+            transferIndex: null,
+            transitStation: bestRail.station,
+            transitStationName: bestRail.station.name,
+            partnerStations: [],
+            isBusToRail: true,
+            walkMeters: bestRail.meters,
+            walkMinutes,
+            alightStopName: st.name,
+            lineName: null,
+            shortLineName: null,
+            dest: null,
+            nextLegLabel: null,
+            departTime: readyAtRailTime,
+            arrivalSec: readyAtRailSec,
+            arrivalTime: readyAtRailTime,
+            stopsUntilTransit: i - passedStopIndex,
+            otherLineCount: (bestRail.station.lines || []).length,
+            phase: "upcoming",
+          };
+          break;
+        }
+
         const otherLines = (st.lines || []).filter((id) => id !== currentLineId);
         const partnerStations = getOfficialCrossModePartners(st, allStationsPool);
         if (otherLines.length === 0 && partnerStations.length === 0) continue;
@@ -8343,12 +8429,12 @@ export function resolveTrackableRoute(
   };
 }
 
-/* ───────────────── Quick Onboard ("Udah di kereta") ───────────────── */
+/* ───────────────── Quick Onboard ("Sudah di transportasi") ───────────────── */
 
 export const QUICK_ONBOARD_MAX_STATION_METERS = 1500;
 export const QUICK_ONBOARD_CLUSTER_RADIUS_METERS = 600;
 export const QUICK_ONBOARD_CLUSTER_DELTA_METERS = 350;
-export const QUICK_ONBOARD_CLUSTER_MAX_STATIONS = 4;
+export const QUICK_ONBOARD_CLUSTER_MAX_STATIONS = 6;
 export const QUICK_ONBOARD_WINDOW_MINUTES = 15;
 export const QUICK_ONBOARD_RECENT_PAST_MINUTES = 12;
 export const QUICK_ONBOARD_FALLBACK_MINUTES = 60;
@@ -8432,7 +8518,6 @@ export function findQuickOnboardStation(
   const ranked = [];
   for (const s of stations || []) {
     if (!isStationOperational(s)) continue;
-    if (isBusMode(s.mode)) continue;
     if (!Number.isFinite(s.lat) || !Number.isFinite(s.lng)) continue;
     ranked.push({
       station: s,
@@ -8447,7 +8532,7 @@ export function findQuickOnboardStation(
     return {
       ok: false,
       tooFar: false,
-      reason: "Tidak ada stasiun operasional ditemukan.",
+      reason: "Tidak ada stasiun atau halte operasional ditemukan.",
       station: null,
       meters: null,
       nearbyStations: [],
@@ -8458,30 +8543,71 @@ export function findQuickOnboardStation(
     return {
       ok: false,
       tooFar: true,
-      reason: `Jarak ke stasiun terdekat (${nearest.station.name}) terlalu jauh (~${km} km). Pilih stasiun saat ini secara manual.`,
+      reason: `Jarak ke titik transit terdekat (${nearest.station.name}) terlalu jauh (~${km} km). Pilih titik secara manual.`,
       station: nearest.station,
       meters: nearest.meters,
       nearbyStations: [],
     };
   }
 
-  const nearbyStations = ranked
-    .filter(
-      (item, idx) =>
-        idx === 0 ||
-        item.meters <= clusterRadiusMeters ||
-        item.meters - nearest.meters <= clusterDeltaMeters ||
-        (item.meters <= maxMeters &&
-          haversineMeters(nearest.station, item.station) <= clusterRadiusMeters)
-    )
-    .slice(0, maxClusterStations);
+  // Pilih klaster beragam moda: titik terdekat dulu, lalu 1 wakil terdekat per moda
+  // (prioritaskan rel agar TOD Sudirman/Manggarai tidak tertutup halte bus pinggir jalan),
+  // lalu isi slot sisa dengan deduplikasi set rute bus/Mikrotrans.
+  const busRouteKey = (st) =>
+    isBusMode(st.mode) ? `${st.mode}|${(st.lines || []).slice().sort().join(",")}` : null;
+
+  const nearbyStations = [nearest];
+  const pickedIds = new Set([nearest.station.id]);
+  const seenModes = new Set([nearest.station.mode]);
+  const seenBusKey = new Set();
+  const nearestBusKey = busRouteKey(nearest.station);
+  if (nearestBusKey) seenBusKey.add(nearestBusKey);
+
+  const isInCluster = (item) =>
+    item.meters <= clusterRadiusMeters ||
+    item.meters - nearest.meters <= clusterDeltaMeters ||
+    (item.meters <= maxMeters &&
+      nearbyStations.some((p) => haversineMeters(p.station, item.station) <= clusterRadiusMeters));
+
+  // Pass 1: 1 wakil terdekat per moda dalam klaster (rel dulu, lalu bus/Mikrotrans)
+  for (const onlyRail of [true, false]) {
+    for (let idx = 1; idx < ranked.length && nearbyStations.length < maxClusterStations; idx++) {
+      const item = ranked[idx];
+      if (pickedIds.has(item.station.id) || seenModes.has(item.station.mode)) continue;
+      const isRail = MODE_META[item.station.mode]?.kind === "rail";
+      if (onlyRail && !isRail) continue;
+      if (!isInCluster(item)) continue;
+      const bKey = busRouteKey(item.station);
+      if (bKey && seenBusKey.has(bKey)) continue;
+      nearbyStations.push(item);
+      pickedIds.add(item.station.id);
+      seenModes.add(item.station.mode);
+      if (bKey) seenBusKey.add(bKey);
+    }
+  }
+
+  // Pass 2: isi slot tersisa dalam radius klaster (tetap deduplikasi rute bus sama)
+  for (let idx = 1; idx < ranked.length && nearbyStations.length < maxClusterStations; idx++) {
+    const item = ranked[idx];
+    if (pickedIds.has(item.station.id)) continue;
+    if (!isInCluster(item)) continue;
+    const bKey = busRouteKey(item.station);
+    if (bKey && seenBusKey.has(bKey)) continue;
+    nearbyStations.push(item);
+    pickedIds.add(item.station.id);
+    if (bKey) seenBusKey.add(bKey);
+  }
+
+  nearbyStations.sort(
+    (a, b) => a.meters - b.meters || a.station.name.localeCompare(b.station.name, "id")
+  );
 
   return {
     ok: true,
     tooFar: false,
     reason: "",
-    station: nearest.station,
-    meters: nearest.meters,
+    station: nearbyStations[0].station,
+    meters: nearbyStations[0].meters,
     nearbyStations,
   };
 }
@@ -8499,9 +8625,6 @@ export function getQuickOnboardOptions(
   } = {}
 ) {
   if (!station || !isStationOperational(station)) return [];
-  const board = getStationBoard(station, lineById, now);
-  const groups = board?.allItems || board?.items || [];
-  if (!groups.length) return [];
 
   const hasUserCoords = Boolean(
     userCoords &&
@@ -8517,6 +8640,123 @@ export function getQuickOnboardOptions(
       : null;
 
   const nowSec = Number.isFinite(now?.sec) ? now.sec : nowWIB().sec;
+
+  // Untuk halte/plang bus (BRT, Lintas Koridor, Non-BRT, Mikrotrans, TransJabodetabek, Royaltrans),
+  // bangun opsi tracking per rute & arah perjalanan menggunakan estimasi waktu tempuh berbasis jarak.
+  if (isBusMode(station.mode)) {
+    const busOptions = [];
+    const lines = (station.lines || [])
+      .map((id) => lineById[id])
+      .filter(Boolean)
+      .slice()
+      .sort(sortLines);
+
+    const buildBusOption = (line, stopList, dirLabel, dirKey) => {
+      if (!stopList || stopList.length < 2) return null;
+      const defaultDestStation = stopList[stopList.length - 1];
+      if (!defaultDestStation || defaultDestStation.id === station.id) return null;
+      const timedStops = [];
+      let curSec = nowSec;
+      for (let i = 0; i < stopList.length; i++) {
+        if (i > 0) {
+          const m = haversineMeters(stopList[i - 1], stopList[i]);
+          curSec += Math.round(hopMinutes(line.mode, m) * 60);
+        }
+        timedStops.push({
+          station: stopList[i],
+          sec: curSec,
+          time: safeClockOf(curSec),
+          exact: false,
+        });
+      }
+      const nextStopStation = stopList[1] || null;
+      let movedTowardNextStop = false;
+      if (
+        hasUserCoords &&
+        nextStopStation &&
+        Number.isFinite(nextStopStation.lat) &&
+        Number.isFinite(nextStopStation.lng) &&
+        Number.isFinite(distFromOrigin) &&
+        distFromOrigin >= 80
+      ) {
+        const segLen = haversineMeters(station, nextStopStation);
+        const distToNext = haversineMeters(userCoords, nextStopStation);
+        const cosLat = Math.cos((station.lat * Math.PI) / 180);
+        const dx = (userCoords.lng - station.lng) * cosLat;
+        const dy = userCoords.lat - station.lat;
+        const nx = (nextStopStation.lng - station.lng) * cosLat;
+        const ny = nextStopStation.lat - station.lat;
+        const dMag = Math.hypot(dx, dy);
+        const nMag = Math.hypot(nx, ny);
+        const cosAngle = dMag > 0 && nMag > 0 ? (dx * nx + dy * ny) / (dMag * nMag) : -1;
+        movedTowardNextStop = segLen > 0 && distToNext < segLen && cosAngle >= 0.45;
+      }
+      const destText = dirLabel || defaultDestStation.name;
+      return {
+        id: `${line.id}|${dirKey}|${defaultDestStation.id}`,
+        lineId: line.id,
+        line,
+        lineName: getLineDisplayName(line) || line.id,
+        dest: destText,
+        terminusName: destText,
+        viaLabel: "Langsung",
+        departureTime: safeClockOf(nowSec),
+        departSec: nowSec,
+        deltaMinutes: 0,
+        timeStatus: "Estimasi GPS",
+        timeStatusKind: "now",
+        hasPassedStation: movedTowardNextStop,
+        movedTowardNextStop,
+        trainId: "",
+        isWithinWindow: true,
+        isBusOption: true,
+        stops: timedStops,
+        defaultDestStation,
+      };
+    };
+
+    for (const line of lines) {
+      const dirs = getLineDirections(line);
+      if (dirs.length > 0) {
+        for (const d of dirs) {
+          const stopObjs = (d.stations || [])
+            .map((sid) => stationById[sid])
+            .filter((s) => s && isStationOperational(s));
+          const idx = stopObjs.findIndex((s) => s.id === station.id);
+          if (idx >= 0 && idx < stopObjs.length - 1) {
+            const opt = buildBusOption(line, stopObjs.slice(idx), d.headsign || stopObjs.at(-1).name, `d${d.id}`);
+            if (opt) busOptions.push(opt);
+          }
+        }
+      } else {
+        const stopObjs = getDisplayLineStations(line, stationById).filter((s) => isStationOperational(s));
+        const idx = stopObjs.findIndex((s) => s.id === station.id);
+        if (idx >= 0) {
+          if (idx < stopObjs.length - 1) {
+            const fwd = stopObjs.slice(idx);
+            const opt = buildBusOption(line, fwd, fwd.at(-1).name, "fwd");
+            if (opt) busOptions.push(opt);
+          }
+          if (idx > 0) {
+            const rev = stopObjs.slice(0, idx + 1).reverse();
+            const opt = buildBusOption(line, rev, rev.at(-1).name, "rev");
+            if (opt) busOptions.push(opt);
+          }
+        }
+      }
+    }
+
+    busOptions.sort((a, b) => {
+      if (a.movedTowardNextStop !== b.movedTowardNextStop) return a.movedTowardNextStop ? -1 : 1;
+      return sortLines(a.line, b.line) || a.dest.localeCompare(b.dest, "id");
+    });
+    return busOptions;
+  }
+
+  const board = getStationBoard(station, lineById, now);
+  const groups = board?.allItems || board?.items || [];
+  if (!groups.length) return [];
+
   const nowOpSec = nowSec < 4 * 3600 ? nowSec + 86400 : nowSec;
   const bucketMap = new Map();
 
@@ -8899,7 +9139,7 @@ export function buildQuickOnboardRoute(option, destStationId = null) {
     totalStops: slice.length - 1,
     transfers: 0,
     waitMinutes: 0,
-    hasRealSchedule: true,
+    hasRealSchedule: !option.isBusOption,
     legs: [
       {
         type: "ride",
@@ -8936,7 +9176,7 @@ export function findNearbyRadarStations(
     operationalOnly = true,
     secondaryMaxMeters = NEARBY_RADAR_SECONDARY_MAX_METERS,
     crossModeMaxMeters = NEARBY_RADAR_MULTIMODE_MAX_METERS,
-    maxStations = 3,
+    maxStations = 5,
     mode = "all",
   } = {}
 ) {
@@ -8945,9 +9185,10 @@ export function findNearbyRadarStations(
   const ranked = [];
   for (const s of stations || []) {
     if (operationalOnly && !isStationOperational(s)) continue;
-    if (isBusMode(s.mode)) continue;
     if (!Number.isFinite(s?.lat) || !Number.isFinite(s?.lng)) continue;
-    if (activeMode) {
+    if (activeMode === "tj-lintas") {
+      if (!(s.lines || []).some((id) => id.startsWith("tjx-"))) continue;
+    } else if (activeMode) {
       const sModes = [s.mode, ...(s.modes || [])];
       if (!sModes.includes(activeMode)) continue;
     }
@@ -8959,40 +9200,54 @@ export function findNearbyRadarStations(
   if (!ranked.length) return null;
   ranked.sort((a, b) => a.meters - b.meters || a.station.name.localeCompare(b.station.name, "id"));
 
+  const busRouteKey = (st) =>
+    isBusMode(st.mode) ? `${st.mode}|${(st.lines || []).slice().sort().join(",")}` : null;
+
   const primary = ranked[0];
   const picked = [primary];
   const pickedIds = new Set([primary.station.id]);
   const seenModes = new Set([primary.station.mode]);
+  const seenBusKeys = new Set();
+  const primaryBusKey = busRouteKey(primary.station);
+  if (primaryBusKey) seenBusKeys.add(primaryBusKey);
 
   if (maxStations > 1 && ranked.length > 1) {
-    // 1) Prioritaskan stasiun rel terdekat dari moda berbeda dalam radius akses (<= 2 km), lalu halte bus
+    // 1) Sertakan moda berbeda terdekat dalam radius akses (<= 2 km), prioritaskan rel dulu lalu bus/Mikrotrans
     for (const onlyRail of [true, false]) {
       for (let i = 1; i < ranked.length && picked.length < maxStations; i++) {
         const cand = ranked[i];
         if (pickedIds.has(cand.station.id) || seenModes.has(cand.station.mode)) continue;
         const isRail = MODE_META[cand.station.mode]?.kind === "rail";
         if (onlyRail && !isRail) continue;
+        const bKey = busRouteKey(cand.station);
+        if (bKey && seenBusKeys.has(bKey)) continue;
         const gapFromUser = cand.meters - primary.meters;
         if (cand.meters <= crossModeMaxMeters || gapFromUser <= secondaryMaxMeters) {
           picked.push(cand);
           pickedIds.add(cand.station.id);
           seenModes.add(cand.station.mode);
+          if (bKey) seenBusKeys.add(bKey);
         }
       }
     }
 
-    // 2) Bila slot masih tersisa, tambahkan stasiun terdekat lain di klaster sangat dekat (< 600 m)
+    // 2) Isi slot tersisa dengan titik terdekat lain (klaster < 600 m atau rute berbeda saat filter moda aktif)
     for (let i = 1; i < ranked.length && picked.length < maxStations; i++) {
       const cand = ranked[i];
       if (pickedIds.has(cand.station.id)) continue;
+      const bKey = busRouteKey(cand.station);
+      if (bKey && seenBusKeys.has(bKey)) continue;
       const gapFromUser = cand.meters - primary.meters;
       const distBetween = haversineMeters(primary.station, cand.station);
+      const allowMoreInMode = Boolean(activeMode && cand.meters <= crossModeMaxMeters);
       if (
+        allowMoreInMode ||
         cand.meters < secondaryMaxMeters ||
         (gapFromUser < secondaryMaxMeters && distBetween < secondaryMaxMeters)
       ) {
         picked.push(cand);
         pickedIds.add(cand.station.id);
+        if (bKey) seenBusKeys.add(bKey);
       }
     }
   }
@@ -9087,7 +9342,7 @@ export function getNearestStationRadar(
     limit = NEARBY_RADAR_DEFAULT_LIMIT,
     secondaryMaxMeters = NEARBY_RADAR_SECONDARY_MAX_METERS,
     crossModeMaxMeters = NEARBY_RADAR_MULTIMODE_MAX_METERS,
-    maxStations = 3,
+    maxStations = 5,
     mode = "all",
     stationId = null,
   } = {}
@@ -9099,12 +9354,14 @@ export function getNearestStationRadar(
     mode,
   });
   if (!nearby) {
+    const modeLabel = mode && mode !== "all" ? MODE_META[mode]?.label || mode : null;
     return {
       ok: false,
-      reason:
-        isBusMode(mode)
-          ? "Radar keberangkatan hanya tersedia untuk stasiun rel & Kalayang (bus TransJakarta, Non-BRT, Mikrotrans, TransJabodetabek & Royaltrans berbasis headway)."
-          : "Stasiun operasional terdekat tidak ditemukan.",
+      isEmptyState: true,
+      canShowAllModes: Boolean(modeLabel),
+      reason: modeLabel
+        ? `Belum ada titik ${modeLabel} yang ditemukan di sekitar lokasi ini.`
+        : "Titik transportasi terdekat tidak ditemukan.",
       primary: null,
       secondary: null,
       stations: [],
@@ -9118,6 +9375,31 @@ export function getNearestStationRadar(
   const resolvedLineById =
     lineById || Object.fromEntries((data?.lines || []).map((l) => [l.id, l]));
   const enrichedStations = nearby.stations.map((item) => {
+    if (isBusMode(item.station.mode)) {
+      const lines = (item.station.lines || [])
+        .map((id) => resolvedLineById[id])
+        .filter((l) => Boolean(l) && (mode === "all" || mode === "tj-lintas" ? true : l.mode === mode || item.station.mode === mode))
+        .slice()
+        .sort(sortLines);
+      const routes = lines.map((l) => ({
+        id: l.id,
+        line: l,
+        mode: l.mode,
+        name: getLineDisplayName(l),
+        routeLabel: getLineRouteLabel(l),
+        fareSummary: getLineFareInfo(l, l.mode)?.fareSummary || "",
+      }));
+      return {
+        ...item,
+        kind: "bus",
+        routes,
+        departures: [],
+        totalUpcoming: 0,
+        hasData: routes.length > 0,
+        isOperationalEnded: false,
+        dateLabel: "",
+      };
+    }
     const info = getNearbyStationDepartures(item.station, {
       lineById: resolvedLineById,
       now,
@@ -9125,6 +9407,8 @@ export function getNearestStationRadar(
     });
     return {
       ...item,
+      kind: "rail",
+      routes: [],
       ...info,
     };
   });
@@ -9134,12 +9418,15 @@ export function getNearestStationRadar(
 
   return {
     ok: true,
+    isEmptyState: false,
+    canShowAllModes: false,
     reason: "",
     primary: enrichedStations[0],
     secondary: enrichedStations[1] || null,
     stations: enrichedStations,
     active,
     departures: active.departures,
+    routes: active.routes || [],
     totalUpcoming: active.totalUpcoming,
     hasData: active.hasData,
     isOperationalEnded: active.isOperationalEnded,

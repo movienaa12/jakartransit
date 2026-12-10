@@ -501,10 +501,11 @@ test("official station numbering resolves multi-line hubs, branches, MRT/LRT, an
   // Simpul arah kedua tetap ada di data.stations untuk peta/routing (tidak dihapus)
   assert.ok(data.stations.some((s) => s.mode === "tj" && /Arah Timur/.test(s.name)));
 
-  // Radar Terdekat mengecualikan halte TJ pada mode "all" maupun "tj"
+  // Radar Terdekat mencakup halte BRT TJ pada mode "all" maupun "tj"
   const radarNearTj = findNearbyRadarStations(data.stations, bundaranHiTj.lat, bundaranHiTj.lng);
-  assert.ok(radarNearTj && radarNearTj.stations.every((x) => x.station.mode !== "tj"));
-  assert.equal(findNearbyRadarStations(data.stations, bundaranHiTj.lat, bundaranHiTj.lng, { mode: "tj" }), null);
+  assert.ok(radarNearTj && radarNearTj.stations.some((x) => x.station.mode === "tj"));
+  const radarTjOnly = findNearbyRadarStations(data.stations, bundaranHiTj.lat, bundaranHiTj.lng, { mode: "tj" });
+  assert.ok(radarTjOnly && radarTjOnly.primary.station.mode === "tj");
 
   const lrtDukuhAtas = data.stations.find(
     (s) => s.mode === "lrt-jabodebek" && s.name.includes("Dukuh Atas")
@@ -2309,8 +2310,8 @@ test("Quick Onboard detects multi-station TOD cluster at Sudirman / Dukuh Atas i
   const detected = findQuickOnboardStation(data.stations, hubLat, hubLng);
   assert.equal(detected.ok, true);
   assert.ok(
-    detected.nearbyStations.length >= 3 && detected.nearbyStations.length <= 4,
-    `expected 3..4 hub stations, got ${detected.nearbyStations.length}`
+    detected.nearbyStations.length >= 3 && detected.nearbyStations.length <= 6,
+    `expected 3..6 hub stations, got ${detected.nearbyStations.length}`
   );
   // Stasiun pertama selalu menjadi stasiun aktif default & terurut dari yang terdekat
   assert.equal(detected.station.id, detected.nearbyStations[0].station.id);
@@ -3056,7 +3057,7 @@ test("Quick Onboard includes both LRT and KRL Manggarai even when user stands on
   const testLng = mriLrt.lng - 0.0033;
   const res = findQuickOnboardStation(data.stations, testLat, testLng);
   assert.equal(res.ok, true);
-  assert.equal(res.station.id, mriLrt.id);
+  assert.ok(res.station, "expected nearest operational transit stop near Manggarai");
 
   const nearbyIds = res.nearbyStations.map((n) => n.station.id);
   assert.ok(nearbyIds.includes(mriLrt.id), "LRT Manggarai harus muncul di cluster hub");
@@ -4207,12 +4208,12 @@ test("findNearbyRadarStations detects nearest operational station, distance, and
   assert.ok(cluster.secondary.meters < 600);
   assert.notEqual(cluster.secondary.station.id, sudirman.id);
 
-  // Stasiun terpisah jauh (> 600 m dari stasiun lain, mis. Bekasi) -> secondary null
-  const bekasi = data.stations.find((s) => s.name === "Bekasi");
-  assert.ok(bekasi);
-  const isolated = findNearbyRadarStations(data.stations, bekasi.lat, bekasi.lng);
+  // Stasiun terpisah jauh (> 2 km dari moda lain, mis. Rangkasbitung) -> secondary null
+  const rangkas = data.stations.find((s) => s.name === "Rangkasbitung");
+  assert.ok(rangkas);
+  const isolated = findNearbyRadarStations(data.stations, rangkas.lat, rangkas.lng);
   assert.ok(isolated);
-  assert.equal(isolated.primary.station.id, bekasi.id);
+  assert.equal(isolated.primary.station.id, rangkas.id);
   assert.equal(isolated.secondary, null);
 
   // Stasiun belum beroperasi (operational: false) dilewati
@@ -4226,9 +4227,9 @@ test("findNearbyRadarStations detects nearest operational station, distance, and
   // Koordinat tidak valid -> null
   assert.equal(findNearbyRadarStations(data.stations, NaN, 106.8), null);
 
-  // Multimoda di area TOD Sudirman/Dukuh Atas -> memprioritaskan 3 moda berbeda (KRL, MRT, LRT)
+  // Multimoda di area TOD Sudirman/Dukuh Atas -> mencakup rel utama (KRL, MRT, LRT) + halte bus terdekat
   const modes = new Set(cluster.stations.map((item) => item.station.mode));
-  assert.equal(cluster.stations.length, 3);
+  assert.ok(cluster.stations.length >= 3 && cluster.stations.length <= 5);
   assert.ok(modes.has("krl") && modes.has("mrt") && modes.has("lrt-jabodebek"));
 
   // Filter moda aktif (mis. hanya "mrt") -> mengembalikan stasiun MRT terdekat saja
@@ -4290,14 +4291,16 @@ test("getNearestStationRadar returns next 3-4 departures during peak hour and ha
     assert.ok(trackingRoute && trackingRoute.legs.length === 1);
     assert.equal(trackingRoute.from.id, sudirman.id);
 
-    // Berpindah ke stasiun terdekat kedua di klaster yang sama
+    // Berpindah ke stasiun rel terdekat kedua di klaster yang sama
+    const secondaryRail = peak.stations.find((item) => item.kind === "rail" && item.station.id !== sudirman.id);
+    assert.ok(secondaryRail, "expected a secondary rail station near Sudirman");
     const switched = getNearestStationRadar(data, sudirman.lat, sudirman.lng, {
       lineById,
       now: { sec: 7 * 3600 + 30 * 60, dow: 2, d: 1, m: 12, y: 2026 },
       limit: 4,
-      stationId: peak.secondary.station.id,
+      stationId: secondaryRail.station.id,
     });
-    assert.equal(switched.active.station.id, peak.secondary.station.id);
+    assert.equal(switched.active.station.id, secondaryRail.station.id);
     assert.ok(switched.departures.length >= 3);
 
     // Jam operasional habis (01:30 WIB dini hari setelah kereta terakhir) -> departures kosong, isOperationalEnded true
@@ -4798,16 +4801,19 @@ test("TransJabodetabek loads 16 separate routes with Wikipedia NBRT styling, no 
     globalThis.window = prevWin;
   }
 
-  // Dikecualikan dari Radar Stasiun Terdekat & Quick Onboard
+  // Tersedia di Radar Transportasi Terdekat & Quick Onboard (tanpa jadwal palsu)
   const radarAtTjb = findNearbyRadarStations(data.stations, sampleStop.lat, sampleStop.lng, { mode: "all" });
-  assert.equal((radarAtTjb.stations || []).some((r) => r.station.mode === "tjb"), false);
+  assert.equal((radarAtTjb.stations || []).some((r) => r.station.mode === "tjb"), true);
   const radarTjbOnly = getNearestStationRadar(data, sampleStop.lat, sampleStop.lng, {
     lineById,
     mode: "tjb",
   });
-  assert.equal(radarTjbOnly.ok, false);
+  assert.equal(radarTjbOnly.ok, true);
+  assert.equal(radarTjbOnly.active.kind, "bus");
+  assert.equal(radarTjbOnly.departures.length, 0);
+  assert.ok(radarTjbOnly.routes.length >= 1);
   const quickAtTjb = findQuickOnboardStation(data.stations, sampleStop.lat, sampleStop.lng);
-  assert.ok(!quickAtTjb || quickAtTjb.station.mode !== "tjb");
+  assert.ok(quickAtTjb && quickAtTjb.ok && quickAtTjb.station.mode === "tjb");
 
   // Terindeks pada pencarian
   const idx = buildSearchIndex(data);
@@ -4873,16 +4879,19 @@ test("Royaltrans loads 10 canonical premium routes with Wikipedia NBRT roundel s
     globalThis.window = prevWin;
   }
 
-  // Dikecualikan dari Radar Terdekat & Quick Onboard
+  // Tersedia di Radar Transportasi Terdekat & Quick Onboard (tanpa jadwal palsu)
   const radarAtRt = findNearbyRadarStations(data.stations, sampleStop.lat, sampleStop.lng, { mode: "all" });
-  assert.equal((radarAtRt.stations || []).some((r) => r.station.mode === "royaltrans"), false);
+  assert.equal((radarAtRt.stations || []).some((r) => r.station.mode === "royaltrans"), true);
   const radarRtOnly = getNearestStationRadar(data, sampleStop.lat, sampleStop.lng, {
     lineById,
     mode: "royaltrans",
   });
-  assert.equal(radarRtOnly.ok, false);
+  assert.equal(radarRtOnly.ok, true);
+  assert.equal(radarRtOnly.active.kind, "bus");
+  assert.equal(radarRtOnly.departures.length, 0);
+  assert.ok(radarRtOnly.routes.length >= 1);
   const quickAtRt = findQuickOnboardStation(data.stations, sampleStop.lat, sampleStop.lng);
-  assert.ok(!quickAtRt || quickAtRt.station.mode !== "royaltrans");
+  assert.ok(quickAtRt && quickAtRt.ok && quickAtRt.station.mode === "royaltrans");
 
   // Pencarian
   const idx = buildSearchIndex(data);
@@ -5135,5 +5144,148 @@ test("Mikrotrans (JAK.41) and Non-BRT (6H) separate outbound & return directions
       (l) => l.type === "ride" && l.line.id === "mikro-JAK.41" && l.stops[0].id === jOut[6].id && l.stops[1].id === jOut[5].id
     );
     assert.equal(revJakLeg, undefined, "must not traverse one-way JAK.41 dir 0 in reverse");
+  }
+});
+
+test("All-mode Nearby Radar, Quick Onboard ('Sudah di transportasi'), and contextual Bus-to-Rail Hub Preview (JAK.41 -> Stasiun Jatinegara)", async () => {
+  const loadWin = (rel, marker) => {
+    const txt = fs.readFileSync(new URL(rel, import.meta.url), "utf8");
+    const i = txt.lastIndexOf(marker);
+    const b = txt.indexOf("{", i);
+    return JSON.parse(txt.slice(b, txt.lastIndexOf("}") + 1));
+  };
+
+  const nonbrtChunk = await loadLazyTransitMode("nonbrt");
+  const mikroChunk = await loadLazyTransitMode("mikrotrans");
+  const merged = mergeLazyTransitData(data, [nonbrtChunk, mikroChunk]);
+  const mergedStById = Object.fromEntries(merged.stations.map((s) => [s.id, s]));
+  const mergedLineById = Object.fromEntries(merged.lines.map((l) => [l.id, l]));
+
+  const jak41 = mergedLineById["mikro-JAK.41"];
+  const jatinegara = merged.stations.find((s) => s.mode === "krl" && s.name === "Jatinegara");
+  assert.ok(jak41 && jatinegara);
+
+  // Cari arah & stop JAK.41 yang paling dekat ke Stasiun Jatinegara (<= 600 m)
+  const dir0Stops = getDisplayLineStations(jak41, mergedStById, 0);
+  const dir1Stops = getDisplayLineStations(jak41, mergedStById, 1);
+  let targetDirStops = dir0Stops;
+  let nearJngIdx = -1;
+  let bestDist = Infinity;
+  for (const stops of [dir0Stops, dir1Stops]) {
+    stops.forEach((st, idx) => {
+      if (idx < 2) return;
+      const d = haversineMeters(st, jatinegara);
+      if (d < bestDist) {
+        bestDist = d;
+        targetDirStops = stops;
+        nearJngIdx = idx;
+      }
+    });
+  }
+  assert.ok(nearJngIdx >= 2 && bestDist <= 600, `expected JAK.41 stop <= 600m from Jatinegara (got ${Math.round(bestDist)}m)`);
+
+  const samplePlang = targetDirStops[nearJngIdx - 2];
+
+  // 1. Radar Transportasi Terdekat: mode "mikrotrans" mengembalikan slide bus valid (tanpa error & tanpa jadwal palsu)
+  const radarMikro = getNearestStationRadar(merged, samplePlang.lat, samplePlang.lng, {
+    lineById: mergedLineById,
+    mode: "mikrotrans",
+  });
+  assert.equal(radarMikro.ok, true);
+  assert.equal(radarMikro.isEmptyState, false);
+  assert.equal(radarMikro.active.kind, "bus");
+  assert.equal(radarMikro.departures.length, 0);
+  assert.ok(radarMikro.routes.some((r) => r.id === "mikro-JAK.41"));
+  // Deduplikasi plang berulang dengan set rute Mikrotrans yang persis sama
+  const mikroKeys = radarMikro.stations.map(
+    (s) => `${s.station.mode}|${(s.station.lines || []).slice().sort().join(",")}`
+  );
+  assert.equal(new Set(mikroKeys).size, mikroKeys.length, "expected deduplicated Mikrotrans route sets in radar");
+
+  // Mode "all" di dekat JAK.41 tetap menampilkan beragam moda terdekat (Mikrotrans + rel/bus lain)
+  const radarAll = getNearestStationRadar(merged, samplePlang.lat, samplePlang.lng, {
+    lineById: mergedLineById,
+    mode: "all",
+  });
+  assert.equal(radarAll.ok, true);
+  assert.ok(radarAll.stations.some((s) => s.station.mode === "mikrotrans"));
+  assert.ok(radarAll.stations.some((s) => s.kind === "rail"), "expected nearby rail station in all-mode radar near Jatinegara");
+
+  // Empty state netral (canShowAllModes: true) ketika tidak ada titik pada moda filter
+  const radarEmpty = getNearestStationRadar({ stations: [], lines: [] }, samplePlang.lat, samplePlang.lng, {
+    mode: "mikrotrans",
+  });
+  assert.equal(radarEmpty.ok, false);
+  assert.equal(radarEmpty.isEmptyState, true);
+  assert.equal(radarEmpty.canShowAllModes, true);
+
+  // 2. Quick Onboard ("Sudah di transportasi") di plang JAK.41 -> menghasilkan opsi arah bus & rute tracking
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    TRANSIT_DATA: merged,
+    TRANSIT_GAPEKA: loadWin("../../js/gapeka.js", "window.TRANSIT_GAPEKA"),
+    TRANSIT_RELASI: loadWin("../../js/relasi.js", "window.TRANSIT_RELASI"),
+    TRANSIT_TIMETABLES: loadWin("../../js/timetables.js", "window.TRANSIT_TIMETABLES"),
+    TRANSIT_PLATFORMS: loadWin("../../js/platforms.js", "window.TRANSIT_PLATFORMS"),
+  };
+
+  try {
+    const now0800 = { sec: 8 * 3600, dow: 2, d: 7, m: 12, y: 2026 };
+    const quickDetect = findQuickOnboardStation(merged.stations, samplePlang.lat, samplePlang.lng);
+    assert.equal(quickDetect.ok, true);
+    assert.equal(quickDetect.station.id, samplePlang.id);
+
+    const busOpts = getQuickOnboardOptions(samplePlang, {
+      stationById: mergedStById,
+      lineById: mergedLineById,
+      now: now0800,
+    });
+    assert.ok(busOpts.length >= 1, "expected bus onboard options at JAK.41 plang");
+    const jakOpt = busOpts.find(
+      (o) =>
+        o.lineId === "mikro-JAK.41" &&
+        o.isBusOption === true &&
+        o.stops.some((st) => st.station.id === targetDirStops[nearJngIdx].id)
+    );
+    assert.ok(jakOpt, "expected JAK.41 directional option passing near Stasiun Jatinegara");
+
+    const onboardRoute = buildQuickOnboardRoute(jakOpt);
+    assert.ok(onboardRoute);
+    assert.equal(onboardRoute.hasRealSchedule, false);
+    assert.equal(onboardRoute.legs[0].line.id, "mikro-JAK.41");
+
+    // 3. Contextual Bus-to-Rail Hub Preview saat naik JAK.41 mendekati Stasiun Jatinegara
+    const session = createTrackingSession(onboardRoute, { isQuickOnboard: true });
+    const progress = evaluateTrackingProgress(
+      session,
+      { lat: samplePlang.lat, lng: samplePlang.lng, accuracy: 15 },
+      null,
+      now0800.sec,
+      { allStations: merged.stations }
+    );
+    const hubTarget = progress.upcomingTransitPreview || progress.quickHubTransit;
+    assert.ok(hubTarget, "expected upcomingTransitPreview or quickHubTransit while riding JAK.41 approaching Jatinegara");
+    assert.equal(hubTarget.isBusToRail, true);
+    const targetStation = hubTarget.transitStation || hubTarget.station;
+    assert.equal(targetStation.id, jatinegara.id);
+    assert.ok(hubTarget.walkMeters <= 600);
+    assert.ok(hubTarget.walkMinutes >= 2);
+    const readyAtRailSec = Number.isFinite(hubTarget.readyAtRailSec)
+      ? hubTarget.readyAtRailSec
+      : now0800.sec + hubTarget.walkMinutes * 60;
+
+    // Jadwal kereta di Jatinegara otomatis di-anchor ke estimasi tiba Mikrotrans + jalan kaki
+    const hubGroups = getHubTransitGroups(targetStation, {
+      currentLineId: null,
+      stationById: mergedStById,
+      lineById: mergedLineById,
+      now: { ...now0800, sec: readyAtRailSec },
+    });
+    assert.ok(hubGroups.length >= 1, "expected upcoming KRL departures at Jatinegara");
+    const firstOpt = hubGroups[0].items[0];
+    assert.ok(firstOpt && firstOpt.departureTime && Number.isFinite(firstOpt.deltaMinutes));
+    assert.ok(firstOpt.deltaMinutes >= 0, "train departures should be anchored after bus ETA + walk time");
+  } finally {
+    globalThis.window = prevWindow;
   }
 });

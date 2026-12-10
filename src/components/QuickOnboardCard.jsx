@@ -5,7 +5,6 @@ import {
   ChevronRight,
   Radio,
   Search,
-  TrainFront,
   X,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -13,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ModeRingBadge, StationRingCluster } from "@/components/DetailPanels.jsx";
+import { ModeIcon, ModeRingBadge, StationRingCluster } from "@/components/DetailPanels.jsx";
 import TransitSearchBox from "@/components/TransitSearchBox.jsx";
 import {
   getStationCodes,
@@ -226,7 +225,7 @@ export default function QuickOnboardCard({
     <Card
       size="sm"
       role="region"
-      aria-label="Sudah di kereta"
+      aria-label="Sudah di transportasi"
       className="gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card/95 py-0 shadow-lg ring-0 backdrop-blur-md"
     >
       <CardHeader className="flex flex-row items-center justify-between gap-2 bg-muted/40 px-3.5 py-2.5">
@@ -235,34 +234,39 @@ export default function QuickOnboardCard({
             stationCodes.length > 0 ? (
               <StationRingCluster station={activeStation} codes={stationCodes} size="sm" />
             ) : (
-              <ModeRingBadge mode={activeStation.mode} size="sm" />
+              <ModeRingBadge
+                mode={activeStation.mode}
+                lineId={activeStation.lines?.[0] || null}
+                size="sm"
+              />
             )
           ) : (
             <span
               aria-hidden="true"
               className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/12 text-primary"
             >
-              <TrainFront
+              <ModeIcon
+                mode="all"
                 className={`size-4 ${quickOnboard.locating ? "animate-pulse" : ""}`}
               />
             </span>
           )}
           <div className="min-w-0">
             <CardTitle className="truncate text-[13px] font-extrabold text-foreground">
-              {activeStation ? activeStation.name : "Sudah di kereta"}
+              {activeStation ? activeStation.name : "Sudah di transportasi"}
             </CardTitle>
             <p className="truncate text-[11px] font-medium tabular-nums text-muted-foreground">
               {quickOnboard.locating
-                ? "Mendeteksi stasiun terdekat…"
+                ? "Mendeteksi titik transit terdekat…"
                 : quickOnboard.transitStationName
                   ? `Transit · pilih arah lanjutan`
                   : currentSlide
-                    ? `Sudah di kereta${
+                    ? `Sudah di transportasi${
                         Number.isFinite(currentSlide.meters)
                           ? ` · ${formatDistanceLabel(currentSlide.meters)}`
                           : ""
                       }`
-                    : "Pilih stasiun saat ini"}
+                    : "Pilih stasiun, halte, atau plang saat ini"}
             </p>
           </div>
         </div>
@@ -273,9 +277,9 @@ export default function QuickOnboardCard({
               type="button"
               variant="ghost"
               size="icon-sm"
-              aria-label="Ganti stasiun manual"
+              aria-label="Ganti titik transit manual"
               aria-pressed={showManualStation}
-              title="Ganti stasiun"
+              title="Ganti stasiun / halte"
               onClick={() => setShowManualStation((v) => !v)}
               className={`size-11 cursor-pointer touch-manipulation rounded-full md:size-8 ${
                 showManualStation
@@ -290,7 +294,7 @@ export default function QuickOnboardCard({
             type="button"
             variant="ghost"
             size="icon-sm"
-            aria-label="Tutup panel sudah di kereta"
+            aria-label="Tutup panel sudah di transportasi"
             onClick={onClose}
             className="size-11 cursor-pointer touch-manipulation rounded-full text-muted-foreground hover:text-foreground md:size-8"
           >
@@ -321,8 +325,8 @@ export default function QuickOnboardCard({
             <div className="border-b border-border/50 px-3.5 py-2.5">
               <TransitSearchBox
                 id="quickOnboardStationInput"
-                label="Pilih stasiun saat ini"
-                placeholder="Ketik nama atau kode stasiun…"
+                label="Pilih titik transit saat ini"
+                placeholder="Ketik nama stasiun, halte, atau plang…"
                 filterType="station"
                 operationalOnly
                 limit={6}
