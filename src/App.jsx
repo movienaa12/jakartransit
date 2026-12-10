@@ -3133,14 +3133,11 @@ export default function App() {
                   <p className="text-xs font-extrabold leading-snug text-foreground">
                     {simState.guidance.title}
                   </p>
-                  <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-muted-foreground">
-                    {simState.guidance.instruction}
+                  <p className="mt-0.5 line-clamp-1 text-[11px] leading-snug text-muted-foreground">
+                    {simState.guidance.kind === "ride"
+                      ? simState.guidance.tips?.[0] || simState.guidance.instruction
+                      : simState.guidance.instruction}
                   </p>
-                  {simState.guidance.tips?.[0] && (
-                    <p className="mt-1 line-clamp-1 text-[11px] font-semibold text-foreground/85">
-                      {simState.guidance.tips[0]}
-                    </p>
-                  )}
                 </div>
               </div>
               <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-muted" aria-hidden="true">
@@ -3186,6 +3183,100 @@ export default function App() {
               ? `KA ${activeTrackingSession.trainId} · Jadwal ${activeTrackingSession.departureTime}`
               : `Jadwal ${activeTrackingSession.departureTime}`;
 
+            if (activeTrackingSession.isSimulation && simState.active) {
+              const nextName =
+                trackingProgress.nextStop?.stationName ||
+                trackingProgress.currentStop?.stationName ||
+                hudDestName;
+              const remCount = Number.isFinite(trackingProgress.remainingStops)
+                ? trackingProgress.remainingStops
+                : null;
+              const cycleSpeed = () => {
+                const order = [1, 2, 0.5];
+                const nextSpd = order[(order.indexOf(simState.speed) + 1) % order.length];
+                handleChangeSimSpeed(nextSpd);
+              };
+              return (
+                <div
+                  role="region"
+                  aria-label="Kontrol simulasi perjalanan"
+                  className="absolute right-16 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-3 z-20 max-w-sm space-y-2 rounded-2xl border border-border/80 bg-card/95 px-3 py-2.5 shadow-lg backdrop-blur-md md:top-3 md:right-auto md:bottom-auto md:left-3"
+                >
+                  <div className="flex items-baseline justify-between gap-2">
+                    <p className="min-w-0 truncate text-xs font-extrabold text-foreground">
+                      {simState.progress >= 0.999 ? (
+                        <>Tiba · {hudDestName}</>
+                      ) : (
+                        <>
+                          <span className="font-semibold text-muted-foreground">Berikutnya </span>
+                          {nextName}
+                        </>
+                      )}
+                    </p>
+                    <span className="shrink-0 text-[11px] font-semibold tabular-nums text-muted-foreground">
+                      {remCount !== null && remCount > 0 ? `${remCount} st · ` : ""}
+                      {trackingProgress.etaTime ? `~${trackingProgress.etaTime}` : activeTrackingSession.arriveTime}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-1.5">
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        variant="default"
+                        size="icon"
+                        aria-label={
+                          simState.playing
+                            ? "Jeda simulasi"
+                            : simState.progress >= 0.999
+                              ? "Putar ulang simulasi"
+                              : "Lanjutkan simulasi"
+                        }
+                        onClick={handleToggleSimPlay}
+                        className="size-9 cursor-pointer touch-manipulation rounded-full md:size-8"
+                      >
+                        {simState.playing ? (
+                          <Pause className="size-3.5" aria-hidden="true" />
+                        ) : (
+                          <Play className="size-3.5" aria-hidden="true" />
+                        )}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon"
+                        disabled={simState.progress >= 0.999}
+                        onClick={handleSkipSimStop}
+                        aria-label="Lompat ke stasiun berikutnya"
+                        className="size-9 cursor-pointer touch-manipulation rounded-full md:size-8"
+                      >
+                        <SkipForward className="size-3.5" aria-hidden="true" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        onClick={cycleSpeed}
+                        aria-label={`Kecepatan simulasi ${simState.speed} kali, ketuk untuk ubah`}
+                        className="h-9 min-w-11 cursor-pointer touch-manipulation rounded-full px-2.5 text-xs font-bold tabular-nums md:h-8"
+                      >
+                        {simState.speed}×
+                      </Button>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="xs"
+                      onClick={handleStopTracking}
+                      className="h-9 shrink-0 cursor-pointer touch-manipulation rounded-full px-3.5 text-xs font-bold md:h-8"
+                    >
+                      Selesai
+                    </Button>
+                  </div>
+                </div>
+              );
+            }
+
             return (
               <div
                 role="region"
@@ -3207,19 +3298,13 @@ export default function App() {
                   >
                     <span
                       className={`size-2 shrink-0 rounded-full ${
-                        activeTrackingSession.isSimulation
-                          ? simState.playing
-                            ? "bg-primary animate-pulse motion-reduce:animate-none"
-                            : "bg-muted-foreground"
-                          : isLowGps
-                            ? "bg-status-warn"
-                            : "bg-status-live animate-pulse motion-reduce:animate-none"
+                        isLowGps
+                          ? "bg-status-warn"
+                          : "bg-status-live animate-pulse motion-reduce:animate-none"
                       }`}
                       aria-hidden="true"
                     />
-                    <span className="shrink-0 font-bold text-foreground">
-                      {activeTrackingSession.isSimulation ? "Simulasi" : "Live"}
-                    </span>
+                    <span className="shrink-0 font-bold text-foreground">Live</span>
                     <span className="truncate tabular-nums">· {scheduleIdentity}</span>
                     {showHudDetails ? (
                       <ChevronUp className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -3228,7 +3313,7 @@ export default function App() {
                     )}
                   </button>
                   <div className="flex shrink-0 items-center gap-2">
-                    {!activeTrackingSession.isSimulation && !trackingProgress.isArrived && (
+                    {!trackingProgress.isArrived && (
                       <Button
                         type="button"
                         variant="outline"
@@ -3252,66 +3337,6 @@ export default function App() {
                     </Button>
                   </div>
                 </div>
-
-                {/* Kontrol cepat Simulasi di HUD mengambang peta */}
-                {activeTrackingSession.isSimulation && simState.active && (
-                  <div className="mt-2 flex items-center justify-between gap-1.5 border-t border-border/60 pt-2">
-                    <div className="flex items-center gap-1.5">
-                      <Button
-                        type="button"
-                        variant="default"
-                        size="xs"
-                        onClick={handleToggleSimPlay}
-                        className="h-8 cursor-pointer touch-manipulation rounded-full px-2.5 text-[11px] font-bold"
-                      >
-                        {simState.playing ? (
-                          <>
-                            <Pause className="size-3" aria-hidden="true" />
-                            <span>Jeda</span>
-                          </>
-                        ) : (
-                          <>
-                            <Play className="size-3" aria-hidden="true" />
-                            <span>{simState.progress >= 0.999 ? "Ulang" : "Lanjut"}</span>
-                          </>
-                        )}
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="xs"
-                        disabled={simState.progress >= 0.999}
-                        onClick={handleSkipSimStop}
-                        aria-label="Lompat ke stasiun berikutnya"
-                        className="h-8 cursor-pointer touch-manipulation rounded-full px-2.5 text-[11px] font-semibold"
-                      >
-                        <SkipForward className="size-3" aria-hidden="true" />
-                        <span>Lompat</span>
-                      </Button>
-                    </div>
-                    <div
-                      role="group"
-                      aria-label="Kecepatan simulasi"
-                      className="inline-flex items-center rounded-full bg-muted p-0.5"
-                    >
-                      {[0.5, 1, 2].map((spd) => (
-                        <button
-                          key={spd}
-                          type="button"
-                          aria-pressed={simState.speed === spd}
-                          onClick={() => handleChangeSimSpeed(spd)}
-                          className={`h-6 cursor-pointer rounded-full px-2 text-[10.5px] font-bold tabular-nums transition-colors ${
-                            simState.speed === spd
-                              ? "bg-card text-foreground shadow-2xs"
-                              : "text-muted-foreground hover:text-foreground"
-                          }`}
-                        >
-                          {spd}×
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
 
                 {trackingProgress.delayStatusLabel ? (
                   <p
