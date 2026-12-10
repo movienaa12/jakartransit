@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowLeftRight,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
   ChevronUp,
@@ -9,6 +10,7 @@ import {
   Compass,
   Crosshair,
   ExternalLink,
+  Footprints,
   Info,
   Layers,
   Lightbulb,
@@ -17,9 +19,12 @@ import {
   Maximize2,
   Minus,
   Moon,
+  Pause,
+  Play,
   Plus,
   RotateCcw,
   Search,
+  SkipForward,
   Sun,
   TrainFront,
   Waypoints,
@@ -1270,6 +1275,7 @@ export default function App() {
       setHubTransitPreview(null);
       setActiveTrackingSession(session);
       setIs3D(true);
+      if (isMobile) setSheetOpen(false);
       mapApiRef.current?.highlightRoute(session.route);
 
       const initialSample = sampleSimulationTrack(track, 0);
@@ -1284,7 +1290,7 @@ export default function App() {
       applySimulationSample(0, { moveDuration: 600, forceHud: true });
       showToast("Simulasi 3D dimulai (~40 dtk) · jeda otomatis di tiap transit", 3200);
     },
-    [is3D, showToast, clearTrackingSnapshot, applySimulationSample]
+    [is3D, isMobile, showToast, clearTrackingSnapshot, applySimulationSample]
   );
 
   const handleToggleSimPlay = useCallback(() => {
@@ -3083,6 +3089,68 @@ export default function App() {
               <ModeFilterPills mode={mode} onChange={handleModeChange} elevated />
             </div>
           )}
+
+          {/* Banner Panduan Simulasi Turn-by-Turn di bawah Search Bar (khusus mobile saat peta tampil penuh) */}
+          {activeTrackingSession?.isSimulation && simState.active && simState.guidance && (
+            <div
+              role="status"
+              aria-live="polite"
+              aria-atomic="true"
+              className={`rounded-2xl border border-primary/30 bg-card/95 p-3 shadow-lg backdrop-blur-md ${
+                sheetOpen ? "pointer-events-none" : "pointer-events-auto"
+              }`}
+            >
+              <div className="flex items-start gap-2.5">
+                {simState.guidance.line ? (
+                  <ModeRingBadge
+                    mode={simState.guidance.line.mode}
+                    line={simState.guidance.line}
+                    size="xs"
+                  />
+                ) : (
+                  <span
+                    aria-hidden="true"
+                    className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary"
+                  >
+                    {simState.guidance.kind === "arrive" ? (
+                      <CheckCircle2 className="size-3.5" />
+                    ) : (
+                      <Footprints className="size-3.5" />
+                    )}
+                  </span>
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[10px] font-bold tracking-wide text-primary uppercase">
+                      {simState.guidance.badge}
+                    </span>
+                    {simState.dwelling && (
+                      <span className="rounded-full bg-primary/12 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                        Jeda baca
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs font-extrabold leading-snug text-foreground">
+                    {simState.guidance.title}
+                  </p>
+                  <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-muted-foreground">
+                    {simState.guidance.instruction}
+                  </p>
+                  {simState.guidance.tips?.[0] && (
+                    <p className="mt-1 line-clamp-1 text-[11px] font-semibold text-foreground/85">
+                      {simState.guidance.tips[0]}
+                    </p>
+                  )}
+                </div>
+              </div>
+              <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-muted" aria-hidden="true">
+                <div
+                  className="h-full rounded-full bg-primary transition-[width] duration-150"
+                  style={{ width: `${Math.round((simState.progress || 0) * 100)}%` }}
+                />
+              </div>
+            </div>
+          )}
         </div>
 
         {/* HUD Live GPS Tracking di Peta (di desktop hanya tampil bila sidebar tidak sedang menampilkan kartu GPS di tab Rute) */}
@@ -3139,13 +3207,19 @@ export default function App() {
                   >
                     <span
                       className={`size-2 shrink-0 rounded-full ${
-                        isLowGps
-                          ? "bg-status-warn"
-                          : "bg-status-live animate-pulse motion-reduce:animate-none"
+                        activeTrackingSession.isSimulation
+                          ? simState.playing
+                            ? "bg-primary animate-pulse motion-reduce:animate-none"
+                            : "bg-muted-foreground"
+                          : isLowGps
+                            ? "bg-status-warn"
+                            : "bg-status-live animate-pulse motion-reduce:animate-none"
                       }`}
                       aria-hidden="true"
                     />
-                    <span className="shrink-0 font-bold text-foreground">Live</span>
+                    <span className="shrink-0 font-bold text-foreground">
+                      {activeTrackingSession.isSimulation ? "Simulasi" : "Live"}
+                    </span>
                     <span className="truncate tabular-nums">· {scheduleIdentity}</span>
                     {showHudDetails ? (
                       <ChevronUp className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -3154,7 +3228,7 @@ export default function App() {
                     )}
                   </button>
                   <div className="flex shrink-0 items-center gap-2">
-                    {!trackingProgress.isArrived && (
+                    {!activeTrackingSession.isSimulation && !trackingProgress.isArrived && (
                       <Button
                         type="button"
                         variant="outline"
@@ -3178,6 +3252,66 @@ export default function App() {
                     </Button>
                   </div>
                 </div>
+
+                {/* Kontrol cepat Simulasi di HUD mengambang peta */}
+                {activeTrackingSession.isSimulation && simState.active && (
+                  <div className="mt-2 flex items-center justify-between gap-1.5 border-t border-border/60 pt-2">
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        variant="default"
+                        size="xs"
+                        onClick={handleToggleSimPlay}
+                        className="h-8 cursor-pointer touch-manipulation rounded-full px-2.5 text-[11px] font-bold"
+                      >
+                        {simState.playing ? (
+                          <>
+                            <Pause className="size-3" aria-hidden="true" />
+                            <span>Jeda</span>
+                          </>
+                        ) : (
+                          <>
+                            <Play className="size-3" aria-hidden="true" />
+                            <span>{simState.progress >= 0.999 ? "Ulang" : "Lanjut"}</span>
+                          </>
+                        )}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        disabled={simState.progress >= 0.999}
+                        onClick={handleSkipSimStop}
+                        aria-label="Lompat ke stasiun berikutnya"
+                        className="h-8 cursor-pointer touch-manipulation rounded-full px-2.5 text-[11px] font-semibold"
+                      >
+                        <SkipForward className="size-3" aria-hidden="true" />
+                        <span>Lompat</span>
+                      </Button>
+                    </div>
+                    <div
+                      role="group"
+                      aria-label="Kecepatan simulasi"
+                      className="inline-flex items-center rounded-full bg-muted p-0.5"
+                    >
+                      {[0.5, 1, 2].map((spd) => (
+                        <button
+                          key={spd}
+                          type="button"
+                          aria-pressed={simState.speed === spd}
+                          onClick={() => handleChangeSimSpeed(spd)}
+                          className={`h-6 cursor-pointer rounded-full px-2 text-[10.5px] font-bold tabular-nums transition-colors ${
+                            simState.speed === spd
+                              ? "bg-card text-foreground shadow-2xs"
+                              : "text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          {spd}×
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {trackingProgress.delayStatusLabel ? (
                   <p
