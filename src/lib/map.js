@@ -833,22 +833,35 @@ export function createTransitMap(container, data, callbacks = {}) {
     } else if (!isOperational) {
       zOff = 5;
       markerHtml = `<div class="ptj-stn ptj-stn--inactive"></div>`;
-    } else if (topo.isTransit) {
-      const dots = topo.dots.slice(0, 3);
-      const dotsHtml = dots
-        .map((d) => `<span class="ptj-stn-dot" style="background:var(${d.varName})"></span>`)
-        .join("");
-      zOff = 30;
-      markerHtml = `<div class="ptj-stn ptj-stn--transit${
-        topo.isTerminus ? " ptj-stn--terminus-hub" : ""
-      }">${dotsHtml}</div>`;
-    } else if (topo.isTerminus) {
-      zOff = 20;
-      const termLine = lineById[st.lines?.[0]];
-      const termCode = escapeHtml(String(getLineVisual(termLine || st.lines?.[0], st.mode).code || "").slice(0, 2));
-      markerHtml = `<div class="ptj-stn ptj-stn--terminus" style="--ptj-marker-color:var(${topo.primaryVar})"><span class="ptj-stn-code">${termCode}</span></div>`;
     } else {
-      markerHtml = `<div class="ptj-stn ptj-stn--regular" style="--ptj-marker-color:var(${topo.primaryVar})"></div>`;
+      const codes = getStationCodes(st).slice(0, 3);
+      const renderCodeBadge = (c) => {
+        const sq = c.visual?.shape === "square" ? " ptj-stn-badge--square" : "";
+        const pre = escapeHtml(c.prefix || "");
+        const num = escapeHtml(c.number || "");
+        return `<span class="ptj-stn-badge${sq}" style="--ptj-badge-color:var(${c.visual?.varName || topo.primaryVar})"><span class="ptj-stn-prefix">${pre}</span><span class="ptj-stn-num">${num}</span></span>`;
+      };
+
+      if (codes.length >= 2) {
+        zOff = 30;
+        markerHtml = `<div class="ptj-stn ptj-stn--transit${
+          topo.isTerminus ? " ptj-stn--terminus-hub" : ""
+        }">${codes.map(renderCodeBadge).join("")}</div>`;
+      } else if (codes.length === 1) {
+        zOff = topo.isTerminus ? 20 : 12;
+        markerHtml = `<div class="ptj-stn ptj-stn--coded${
+          topo.isTerminus ? " ptj-stn--terminus" : ""
+        }">${renderCodeBadge(codes[0])}</div>`;
+      } else if (topo.isTransit) {
+        const dots = topo.dots.slice(0, 3);
+        const dotsHtml = dots
+          .map((d) => `<span class="ptj-stn-dot" style="background:var(${d.varName})"></span>`)
+          .join("");
+        zOff = 30;
+        markerHtml = `<div class="ptj-stn ptj-stn--transit">${dotsHtml}</div>`;
+      } else {
+        markerHtml = `<div class="ptj-stn ptj-stn--regular" style="--ptj-marker-color:var(${topo.primaryVar})"></div>`;
+      }
     }
 
     const roleCls = `station--${topo.role}${topo.isConnecting ? " station--connecting" : ""}`;
