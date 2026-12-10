@@ -302,6 +302,10 @@
   }
 }
 
+.ptj-station-popup {
+  z-index: 120;
+}
+
 .ptj-station-popup .maplibregl-popup-content {
   background: var(--card);
   color: var(--card-foreground);
@@ -336,6 +340,7 @@
 }
 
 .ptj-hover-tooltip {
+  z-index: 110;
   pointer-events: none;
   z-index: 200;
 }

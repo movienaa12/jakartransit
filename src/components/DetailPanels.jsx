@@ -1238,7 +1238,7 @@ export function StationDetailPanel({
                         {lineName}
                       </span>
                       <span className="block text-xs font-medium text-muted-foreground tabular-nums">
-                        Kode stasiun {c.code}
+                        {c.mode === "tj" || c.mode === "bsd" ? "Kode halte" : "Kode stasiun"} {c.code}
                         {!isOperational ? " · Belum beroperasi" : ""}
                       </span>
                     </span>
@@ -1878,22 +1878,24 @@ export function StationDetailPanel({
       )}
 
       {/* Catatan sumber jadwal */}
-      <div className="space-y-1 px-1 text-xs leading-relaxed text-muted-foreground">
-        <p className="font-medium text-muted-foreground">
-          {board.dateLabel} · Diperbarui tiap 30 dtk
-        </p>
-        {board.srcText && <p className="break-words">Sumber: {board.srcText}.</p>}
-        {board.hasGapeka && (
-          <p className="break-words">
-            R = Full Racket · via Pasar Senen = jalur utara · via Manggarai = jalur selatan
+      {(board.hasData || station.mode !== "tj") && (
+        <div className="space-y-1 px-1 text-xs leading-relaxed text-muted-foreground">
+          <p className="font-medium text-muted-foreground">
+            {board.dateLabel} · Diperbarui tiap 30 dtk
           </p>
-        )}
-        {board.notes.map((n, i) => (
-          <p key={i} className="break-words text-foreground">
-            {n}
-          </p>
-        ))}
-      </div>
+          {board.srcText && <p className="break-words">Sumber: {board.srcText}.</p>}
+          {board.hasGapeka && (
+            <p className="break-words">
+              R = Full Racket · via Pasar Senen = jalur utara · via Manggarai = jalur selatan
+            </p>
+          )}
+          {board.notes.map((n, i) => (
+            <p key={i} className="break-words text-foreground">
+              {n}
+            </p>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

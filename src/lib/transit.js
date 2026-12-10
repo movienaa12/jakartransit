@@ -352,6 +352,26 @@ const TJ_UNNUMBERED_STOP_RANK = {
   "tj-8": { pecenongan: 24 },
 };
 
+// Koreksi koordinat stasiun rel yang di snapshot OSM/data.js meleset >100 m dari bangunan fisik stasiun
+// (mis. Juanda sebelumnya memakai koordinat Halte TJ Juanda 159 m di selatan; Cikoya meleset 904 m).
+const RAIL_STATION_COORD_FIX = {
+  "11564612311": { lat: -6.166675, lng: 106.830461 }, // Stasiun KRL Juanda (OSM railway=station)
+  "11756936777": { lat: -6.23723, lng: 106.782534 },  // Stasiun KRL Kebayoran (OSM railway=station)
+  "11567672601": { lat: -6.158642, lng: 106.756572 }, // Stasiun KRL Taman Kota (OSM railway=station)
+  "g26-pdr": { lat: -6.460783, lng: 106.824296 },     // Stasiun KRL Pondok Rajeg (OSM railway=station)
+  "g26-cky": { lat: -6.335738, lng: 106.411655 },     // Stasiun KRL Cikoya (OSM railway=station)
+};
+
+// Koordinat fisik resmi Halte BRT TransJakarta untuk 6 simpul hasil pemisahan rel+TJ (Wikipedia / OSM)
+const SPLIT_TJ_HALTE_COORDS = {
+  "11564612311": { lat: -6.168042, lng: 106.830707 }, // Halte TJ Juanda (Jl. Ir. H. Juanda)
+  "11756936777": { lat: -6.238444, lng: 106.783209 }, // Halte TJ Kebayoran (Jl. Teuku Nyak Arief)
+  "11567672601": { lat: -6.15717, lng: 106.7579 },    // Halte TJ Taman Kota (Jl. Daan Mogot)
+  "11017228805": { lat: -6.24615, lng: 106.8721 },    // Halte TJ Cawang (Jl. MT Haryono)
+  "11613170646": { lat: -6.22084, lng: 106.83218 },   // Halte TJ Rasuna Said (Jl. HR Rasuna Said)
+  "11613170647": { lat: -6.22856, lng: 106.83319 },   // Halte TJ Kuningan (Jl. HR Rasuna Said)
+};
+
 // Halte koridor utama yang di snapshot OSM hanya ditandai lintas koridor
 const TJ_STATION_EXTRA_LINES = {
   "11619467644": ["tj-9"], // 9-16 Petamburan
@@ -433,19 +453,31 @@ export function filterTransitData(data, allowedModes = MODE_ORDER) {
     if (railLines.length > 0 && tjLines.length > 0) {
       const railModes = Array.from(new Set(railLines.map((id) => lineModeById[id])));
       const railPrimary = railModes.includes(s.mode) ? s.mode : railModes[0];
+      const railFix = RAIL_STATION_COORD_FIX[s.id];
+      const railLat = railFix ? railFix.lat : s.lat;
+      const railLng = railFix ? railFix.lng : s.lng;
       stations.push({
         ...s,
+        lat: railLat,
+        lng: railLng,
         mode: railPrimary,
         modes: Array.from(new Set([railPrimary, ...railModes])).filter((m) => allowed.has(m)),
         lines: railLines,
       });
 
-      const tjPaths = tjLines.flatMap((id) => lineById[id]?.paths || []);
-      const snapped = tjPaths.length ? snapPointToPolylines(s, tjPaths, 600) : null;
-      let tjLat = snapped?.snapped ? snapped.lat : s.lat;
-      let tjLng = snapped?.snapped ? snapped.lng : s.lng;
-      // Bila halte sangat dekat (< 25 m) dengan stasiun layang/rel di atasnya, geser sedikit agar kedua marker bisa diklik terpisah
-      if (haversineMeters({ lat: s.lat, lng: s.lng }, { lat: tjLat, lng: tjLng }) < 25) {
+      const exactTjCoord = SPLIT_TJ_HALTE_COORDS[s.id];
+      let tjLat = exactTjCoord ? exactTjCoord.lat : s.lat;
+      let tjLng = exactTjCoord ? exactTjCoord.lng : s.lng;
+      if (!exactTjCoord) {
+        const tjPaths = tjLines.flatMap((id) => lineById[id]?.paths || []);
+        const snapped = tjPaths.length ? snapPointToPolylines(s, tjPaths, 600) : null;
+        if (snapped?.snapped) {
+          tjLat = snapped.lat;
+          tjLng = snapped.lng;
+        }
+      }
+      // Bila halte sangat dekat (< 25 m) dengan stasiun layang/rel di atasnya (mis. Kuningan), geser sedikit agar kedua marker bisa diklik terpisah
+      if (haversineMeters({ lat: railLat, lng: railLng }, { lat: tjLat, lng: tjLng }) < 25) {
         tjLng += 0.00028;
       }
       const tjId = `${s.id}-tj`;
@@ -466,8 +498,11 @@ export function filterTransitData(data, allowedModes = MODE_ORDER) {
     const derivedModes = Array.from(new Set(validLines.map((id) => lineModeById[id])));
     const primaryMode = derivedModes.includes(s.mode) ? s.mode : derivedModes[0];
     if (!primaryMode || !allowed.has(primaryMode)) continue;
+    const coordFix = primaryMode !== "tj" ? RAIL_STATION_COORD_FIX[s.id] : null;
     stations.push({
       ...s,
+      lat: coordFix ? coordFix.lat : s.lat,
+      lng: coordFix ? coordFix.lng : s.lng,
       mode: primaryMode,
       modes: Array.from(new Set([primaryMode, ...derivedModes])).filter((m) => allowed.has(m)),
       lines: validLines,

@@ -427,6 +427,14 @@ test("official station numbering resolves multi-line hubs, branches, MRT/LRT, an
   assert.deepEqual(getStationCodes(tkTj).map((c) => c.code), ["3-8"]);
   assert.ok(Math.abs(tkKrl.lat - tkTj.lat) > 0.001, "Halte BRT Taman Kota must sit on Jl. Daan Mogot separate from KRL");
 
+  // Koreksi koordinat stasiun KRL sesuai posisi fisik OSM (Juanda, Kebayoran, Taman Kota, Pondok Rajeg, Cikoya)
+  const juandaKrl = data.stations.find((s) => s.mode === "krl" && s.name === "Juanda");
+  const juandaTj = data.stations.find((s) => s.mode === "tj" && s.name === "Juanda");
+  assert.ok(juandaKrl && juandaTj);
+  assert.ok(juandaKrl.lat > juandaTj.lat + 0.001, "Stasiun KRL Juanda must sit ~150m north of Halte TJ Juanda");
+  assert.ok(Math.abs(data.stations.find((s) => s.id === "g26-cky").lng - 106.411655) < 0.0005);
+  assert.ok(Math.abs(data.stations.find((s) => s.id === "g26-pdr").lng - 106.824296) < 0.0005);
+
   // Seluruh 14 koridor TransJakarta: halte lengkap (mode === "tj"), urutan menaik 1->N, dan daftar tampilan bebas duplikat nomor
   const stById = Object.fromEntries(data.stations.map((s) => [s.id, s]));
   const expectedNumsByLine = {
