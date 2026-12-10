@@ -286,6 +286,24 @@ export function isStationOperational(station) {
 const ACTIVE_MRT_LINES = new Set(["mrt-M"]);
 
 // 14 Koridor Utama BRT TransJakarta (lintas koridor seperti 2A/3F/10H disembunyikan agar peta tetap bersih).
+// Kelas Tailwind ditulis literal agar terbaca static scanner Tailwind v4.
+const TJ_COLOR_CLASSES = {
+  1: { bgClass: "bg-line-tj-1", textClass: "text-line-tj-1", borderClass: "border-line-tj-1" },
+  2: { bgClass: "bg-line-tj-2", textClass: "text-line-tj-2", borderClass: "border-line-tj-2" },
+  3: { bgClass: "bg-line-tj-3", textClass: "text-line-tj-3", borderClass: "border-line-tj-3" },
+  4: { bgClass: "bg-line-tj-4", textClass: "text-line-tj-4", borderClass: "border-line-tj-4" },
+  5: { bgClass: "bg-line-tj-5", textClass: "text-line-tj-5", borderClass: "border-line-tj-5" },
+  6: { bgClass: "bg-line-tj-6", textClass: "text-line-tj-6", borderClass: "border-line-tj-6" },
+  7: { bgClass: "bg-line-tj-7", textClass: "text-line-tj-7", borderClass: "border-line-tj-7" },
+  8: { bgClass: "bg-line-tj-8", textClass: "text-line-tj-8", borderClass: "border-line-tj-8" },
+  9: { bgClass: "bg-line-tj-9", textClass: "text-line-tj-9", borderClass: "border-line-tj-9" },
+  10: { bgClass: "bg-line-tj-10", textClass: "text-line-tj-10", borderClass: "border-line-tj-10" },
+  11: { bgClass: "bg-line-tj-11", textClass: "text-line-tj-11", borderClass: "border-line-tj-11" },
+  12: { bgClass: "bg-line-tj-12", textClass: "text-line-tj-12", borderClass: "border-line-tj-12" },
+  13: { bgClass: "bg-line-tj-13", textClass: "text-line-tj-13", borderClass: "border-line-tj-13" },
+  14: { bgClass: "bg-line-tj-14", textClass: "text-line-tj-14", borderClass: "border-line-tj-14" },
+};
+
 export const TJ_LINE_META = Object.fromEntries(
   [
     ["1", "Blok M – Kota", "Merah"],
@@ -314,9 +332,7 @@ export const TJ_LINE_META = Object.fromEntries(
       shape: "circle",
       filled: true,
       varName: `--line-tj-${num}`,
-      bgClass: `bg-line-tj-${num}`,
-      textClass: `text-line-tj-${num}`,
-      borderClass: `border-line-tj-${num}`,
+      ...TJ_COLOR_CLASSES[num],
       order: idx + 1,
     },
   ])
@@ -328,6 +344,58 @@ function resolveLineMode(line) {
   if (!line) return "tj";
   if (LRT_LINE_META[line.id]) return LRT_LINE_META[line.id].mode;
   return line.mode;
+}
+
+// Posisi geografis halte tanpa nomor lokal koridor (agar urutan daftar tetap akurat)
+const TJ_UNNUMBERED_STOP_RANK = {
+  "tj-3": { petojo: 13, "monumen nasional": 14 },
+  "tj-8": { pecenongan: 24 },
+};
+
+// Halte koridor utama yang di snapshot OSM hanya ditandai lintas koridor
+const TJ_STATION_EXTRA_LINES = {
+  "11619467644": ["tj-9"], // 9-16 Petamburan
+};
+
+function getTjStopSortRank(station, lineId) {
+  const code = getStationLineCode(station, lineId);
+  if (code) {
+    const n = Number(code.number);
+    if (Number.isFinite(n)) return n;
+  }
+  const norm = normalize(station?.name || "");
+  const fallbackTable = TJ_UNNUMBERED_STOP_RANK[lineId];
+  if (fallbackTable) {
+    for (const [key, rank] of Object.entries(fallbackTable)) {
+      if (norm === key || norm.startsWith(`${key} `)) return rank;
+    }
+  }
+  return 999;
+}
+
+function getTjStopCanonicalPriority(station, lineId) {
+  const norm = normalize(station?.name || "");
+  // Untuk 1-2 di Koridor 1, utamakan halte resmi ASEAN dibanding Kejaksaan Agung
+  if (lineId === "tj-1" && norm.startsWith("kejaksaan agung")) return 2;
+  // Utamakan nama halte utama sebelum varian arah terpisah (Arah Utara/Selatan/Barat/Timur)
+  if (/\barah\s+(utara|selatan|barat|timur)\b/.test(norm)) return 1;
+  return 0;
+}
+
+export function getDisplayLineStations(line, stationById) {
+  if (!line || !stationById) return [];
+  const raw = (line.stations || []).map((id) => stationById[id]).filter(Boolean);
+  if (line.mode !== "tj") return raw;
+  const seenKeys = new Set();
+  const deduped = [];
+  for (const st of raw) {
+    const code = getStationLineCode(st, line.id);
+    const key = code ? `num:${code.number}` : `name:${normalize(st.name)}`;
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    deduped.push(st);
+  }
+  return deduped;
 }
 
 export function filterTransitData(data, allowedModes = MODE_ORDER) {
@@ -342,29 +410,108 @@ export function filterTransitData(data, allowedModes = MODE_ORDER) {
       return true;
     });
   const lineModeById = Object.create(null);
-  for (const l of lines) lineModeById[l.id] = l.mode;
+  const lineById = Object.create(null);
+  for (const l of lines) {
+    lineModeById[l.id] = l.mode;
+    lineById[l.id] = l;
+  }
 
-  const stations = (data.stations || [])
-    .map((s) => {
-      const validLines = (s.lines || []).filter((id) => Boolean(lineModeById[id]));
-      if (validLines.length === 0) return null;
-      const derivedModes = Array.from(new Set(validLines.map((id) => lineModeById[id])));
-      const primaryMode = derivedModes.includes(s.mode) ? s.mode : derivedModes[0];
-      if (!primaryMode || !allowed.has(primaryMode)) return null;
-      return {
+  // Pisahkan simpul yang menggabungkan stasiun rel + halte BRT TransJakarta (mis. Taman Kota, Juanda, Kebayoran)
+  // karena halte BRT secara fisik berada di badan jalan koridor, terhubung jalan kaki/JPO — bukan di peron rel.
+  const splitTjIdByOriginId = Object.create(null);
+  const stations = [];
+  for (const s of data.stations || []) {
+    const extraLines = TJ_STATION_EXTRA_LINES[s.id] || [];
+    const candidateLines = extraLines.length
+      ? Array.from(new Set([...(s.lines || []), ...extraLines]))
+      : s.lines || [];
+    const validLines = candidateLines.filter((id) => Boolean(lineModeById[id]));
+    if (validLines.length === 0) continue;
+    const railLines = validLines.filter((id) => lineModeById[id] !== "tj" && lineModeById[id] !== "bsd");
+    const tjLines = validLines.filter((id) => lineModeById[id] === "tj");
+
+    if (railLines.length > 0 && tjLines.length > 0) {
+      const railModes = Array.from(new Set(railLines.map((id) => lineModeById[id])));
+      const railPrimary = railModes.includes(s.mode) ? s.mode : railModes[0];
+      stations.push({
         ...s,
-        mode: primaryMode,
-        modes: Array.from(new Set([primaryMode, ...derivedModes])).filter((m) => allowed.has(m)),
-        lines: validLines,
-      };
-    })
-    .filter(Boolean);
+        mode: railPrimary,
+        modes: Array.from(new Set([railPrimary, ...railModes])).filter((m) => allowed.has(m)),
+        lines: railLines,
+      });
 
-  const stationIds = new Set(stations.map((s) => s.id));
-  const cleanLines = lines.map((l) => ({
-    ...l,
-    stations: (l.stations || []).filter((id) => stationIds.has(id)),
-  }));
+      const tjPaths = tjLines.flatMap((id) => lineById[id]?.paths || []);
+      const snapped = tjPaths.length ? snapPointToPolylines(s, tjPaths, 600) : null;
+      let tjLat = snapped?.snapped ? snapped.lat : s.lat;
+      let tjLng = snapped?.snapped ? snapped.lng : s.lng;
+      // Bila halte sangat dekat (< 25 m) dengan stasiun layang/rel di atasnya, geser sedikit agar kedua marker bisa diklik terpisah
+      if (haversineMeters({ lat: s.lat, lng: s.lng }, { lat: tjLat, lng: tjLng }) < 25) {
+        tjLng += 0.00028;
+      }
+      const tjId = `${s.id}-tj`;
+      splitTjIdByOriginId[s.id] = tjId;
+      stations.push({
+        ...s,
+        id: tjId,
+        sourceStationId: s.id,
+        lat: tjLat,
+        lng: tjLng,
+        mode: "tj",
+        modes: ["tj"],
+        lines: tjLines,
+      });
+      continue;
+    }
+
+    const derivedModes = Array.from(new Set(validLines.map((id) => lineModeById[id])));
+    const primaryMode = derivedModes.includes(s.mode) ? s.mode : derivedModes[0];
+    if (!primaryMode || !allowed.has(primaryMode)) continue;
+    stations.push({
+      ...s,
+      mode: primaryMode,
+      modes: Array.from(new Set([primaryMode, ...derivedModes])).filter((m) => allowed.has(m)),
+      lines: validLines,
+    });
+  }
+
+  const stationById = Object.create(null);
+  const tjStationIdsByLine = Object.create(null);
+  for (const s of stations) {
+    stationById[s.id] = s;
+    if (s.mode === "tj") {
+      for (const lid of s.lines || []) {
+        if (lineModeById[lid] === "tj") {
+          (tjStationIdsByLine[lid] || (tjStationIdsByLine[lid] = [])).push(s.id);
+        }
+      }
+    }
+  }
+
+  const cleanLines = lines.map((l) => {
+    if (l.mode === "tj") {
+      const mergedIds = Array.from(
+        new Set([
+          ...(l.stations || []).map((id) => splitTjIdByOriginId[id] || id),
+          ...(tjStationIdsByLine[l.id] || []),
+        ])
+      ).filter((id) => stationById[id]?.mode === "tj");
+
+      mergedIds.sort((aId, bId) => {
+        const a = stationById[aId];
+        const b = stationById[bId];
+        const rankDiff = getTjStopSortRank(a, l.id) - getTjStopSortRank(b, l.id);
+        if (rankDiff !== 0) return rankDiff;
+        const prioDiff = getTjStopCanonicalPriority(a, l.id) - getTjStopCanonicalPriority(b, l.id);
+        if (prioDiff !== 0) return prioDiff;
+        return a.name.localeCompare(b.name, "id");
+      });
+      return { ...l, stations: mergedIds };
+    }
+    return {
+      ...l,
+      stations: (l.stations || []).filter((id) => Boolean(stationById[id])),
+    };
+  });
   return { ...data, lines: cleanLines, stations };
 }
 
@@ -724,6 +871,313 @@ export const STATION_NUMBERING = {
     "terminal 2 bandara soetta": ["KL", "03"],
     "terminal 3 bandara soetta": ["KL", "04"],
   },
+  // Penomoran resmi Halte BRT TransJakarta (Koridor 1–14 · Wikipedia & Peta Integrasi FDTJ 2026)
+  "tj-1": {
+    "blok m": ["1", "1"],
+    asean: ["1", "2"],
+    "kejaksaan agung": ["1", "2"],
+    "masjid agung": ["1", "3"],
+    "bundaran senayan": ["1", "4"],
+    "senayan bank jakarta": ["1", "5"],
+    "polda metro jaya": ["1", "6"],
+    "bendungan hilir": ["1", "7"],
+    karet: ["1", "8"],
+    "dukuh atas": ["1", "9"],
+    tosari: ["1", "10"],
+    "bundaran hi": ["1", "11"],
+    "m h thamrin": ["1", "12"],
+    "mh thamrin": ["1", "12"],
+    "kebon sirih": ["1", "13"],
+    "monumen nasional": ["1", "14"],
+    harmoni: ["1", "15"],
+    "sawah besar": ["1", "16"],
+    "mangga besar": ["1", "17"],
+    "taman sari": ["1", "18"],
+    glodok: ["1", "19"],
+    kota: ["1", "20"],
+    "kali besar": ["1", "21"],
+    "museum sejarah jakarta": ["1", "22"],
+  },
+  "tj-2": {
+    "pulo gadung": ["2", "1"],
+    bermis: ["2", "2"],
+    "pulo mas": ["2", "3"],
+    "perintis kemerdekaan": ["2", "4"],
+    pedongkelan: ["2", "5"],
+    "cempaka mas": ["2", "6"],
+    "sumur batu": ["2", "7"],
+    "cempaka baru": ["2", "8"],
+    "pasar cempaka putih": ["2", "9"],
+    "rawa selatan": ["2", "10"],
+    galur: ["2", "11"],
+    "senen toyota rangga": ["2", "12"],
+    "senen raya": ["2", "13"],
+    rspad: ["2", "14"],
+    pejambon: ["2", "15"],
+    gambir: ["2", "16"],
+    istiqlal: ["2", "17"],
+    juanda: ["2", "18"],
+    pecenongan: ["2", "19"],
+    "monumen nasional": ["2", "21"],
+    "balai kota": ["2", "22"],
+    "gambir 2": ["2", "23"],
+    kwitang: ["2", "24"],
+  },
+  "tj-3": {
+    kalideres: ["3", "1"],
+    pesakih: ["3", "2"],
+    "sumur bor": ["3", "3"],
+    "rawa buaya": ["3", "4"],
+    "jembatan baru": ["3", "5"],
+    "pulo nangka": ["3", "6"],
+    "jembatan gantung": ["3", "7"],
+    "taman kota": ["3", "8"],
+    damai: ["3", "9"],
+    jelambar: ["3", "10"],
+    grogol: ["3", "11"],
+    roxy: ["3", "12"],
+    pecenongan: ["3", "14"],
+    juanda: ["3", "15"],
+    "pasar baru": ["3", "16"],
+  },
+  "tj-4": {
+    "pulo gadung": ["4", "1"],
+    "pasar pulogadung": ["4", "2"],
+    "pasar pulo gadung": ["4", "2"],
+    "pemuda merdeka": ["4", "3"],
+    layur: ["4", "4"],
+    "pemuda rawamangun": ["4", "5"],
+    velodrome: ["4", "6"],
+    "kayu jati": ["4", "7"],
+    rawamangun: ["4", "8"],
+    "simpang pramuka": ["4", "9"],
+    "pramuka sari": ["4", "10"],
+    "utan kayu": ["4", "11"],
+    "pasar genjing": ["4", "12"],
+    "flyover pramuka": ["4", "13"],
+    manggarai: ["4", "14"],
+    "pasar rumput": ["4", "15"],
+    halimun: ["4", "16"],
+    galunggung: ["4", "17"],
+  },
+  "tj-5": {
+    ancol: ["5", "1"],
+    pademangan: ["5", "2"],
+    "gunung sahari": ["5", "3"],
+    "jembatan merah": ["5", "4"],
+    "pasar baru timur": ["5", "5"],
+    "lapangan banteng": ["5", "6"],
+    "jaga jakarta": ["5", "7"],
+    "pal putih": ["5", "8"],
+    "kramat sentiong": ["5", "9"],
+    salemba: ["5", "10"],
+    paseban: ["5", "11"],
+    matraman: ["5", "12"],
+    tegalan: ["5", "13"],
+    kesatrian: ["5", "14"],
+    "matraman baru": ["5", "15"],
+    "bali mester": ["5", "16"],
+    jatinegara: ["5", "17"],
+    "kampung melayu": ["5", "18"],
+  },
+  "tj-6": {
+    ragunan: ["6", "1"],
+    "simpang ragunan": ["6", "2"],
+    "jati barat": ["6", "3"],
+    jatipadang: ["6", "4"],
+    "jati padang": ["6", "4"],
+    pejaten: ["6", "5"],
+    "buncit indah": ["6", "6"],
+    "warung jati": ["6", "7"],
+    "warung buncit": ["6", "8"],
+    "duren tiga": ["6", "9"],
+    "mampang prapatan": ["6", "10"],
+    "underpass kuningan": ["6", "11"],
+    "patra kuningan": ["6", "12"],
+    kuningan: ["6", "13"],
+    "rasuna said": ["6", "14"],
+    "karet kuningan": ["6", "15"],
+    "kuningan madya": ["6", "16"],
+    "setiabudi integritas": ["6", "17"],
+    "flyover kuningan": ["6", "18"],
+    halimun: ["6", "19"],
+    galunggung: ["6", "20"],
+  },
+  "tj-7": {
+    "kampung rambutan": ["7", "1"],
+    "tanah merdeka": ["7", "2"],
+    "flyover raya bogor": ["7", "3"],
+    trikora: ["7", "4"],
+    "pasar induk": ["7", "5"],
+    "kramat jati": ["7", "6"],
+    cililitan: ["7", "7"],
+    ciliitan: ["7", "7"],
+    "cawang cililitan": ["7", "8"],
+    "cawang sentral": ["7", "9"],
+    cawang: ["7", "10"],
+    "cawang baru": ["7", "11"],
+    "gelanggang remaja": ["7", "12"],
+    "bidara cina": ["7", "13"],
+    "kampung melayu": ["7", "14"],
+  },
+  "tj-8": {
+    "lebak bulus": ["8", "1"],
+    "pondok pinang": ["8", "2"],
+    "underpass lebak bulus": ["8", "3"],
+    "pondok indah": ["8", "4"],
+    "tanah kusir": ["8", "5"],
+    bungur: ["8", "6"],
+    kebayoran: ["8", "7"],
+    simprug: ["8", "8"],
+    "permata hijau": ["8", "9"],
+    arteri: ["8", "10"],
+    "pos pengumben": ["8", "11"],
+    "kelapa dua sasak": ["8", "12"],
+    "kebon jeruk": ["8", "13"],
+    "duri kepa": ["8", "14"],
+    "kedoya panjang": ["8", "15"],
+    kedoya: ["8", "16"],
+    damai: ["8", "17"],
+    jelambar: ["8", "18"],
+    "grogol reformasi": ["8", "19"],
+    "tanjung duren": ["8", "20"],
+    "tomang raya": ["8", "21"],
+    tarakan: ["8", "22"],
+    petojo: ["8", "23"],
+    juanda: ["8", "25"],
+    "pasar baru": ["8", "26"],
+  },
+  "tj-9": {
+    "pinang ranti": ["9", "1"],
+    makasar: ["9", "2"],
+    "cawang sentral": ["9", "3"],
+    cawang: ["9", "4"],
+    ciliwung: ["9", "5"],
+    cikoko: ["9", "6"],
+    "tebet eco park": ["9", "7"],
+    "pancoran tugu": ["9", "8"],
+    pancoran: ["9", "9"],
+    "tegal parang": ["9", "10"],
+    "simpang kuningan": ["9", "11"],
+    denpasar: ["9", "12"],
+    "widya chandra": ["9", "13"],
+    semanggi: ["9", "14"],
+    "komdak 1": ["9", "14"],
+    "gerbang pemuda": ["9", "15"],
+    petamburan: ["9", "16"],
+    kemanggisan: ["9", "17"],
+    "kota bambu": ["9", "18"],
+    "tanjung duren": ["9", "19"],
+    "grogol reformasi": ["9", "20"],
+    "kali grogol": ["9", "21"],
+    "jembatan besi": ["9", "22"],
+    "jembatan dua": ["9", "23"],
+    "jembatan tiga": ["9", "24"],
+    penjaringan: ["9", "25"],
+    pluit: ["9", "26"],
+  },
+  "tj-10": {
+    "tanjung priok": ["10", "1"],
+    mambo: ["10", "2"],
+    koja: ["10", "3"],
+    "walikota jakarta utara": ["10", "4"],
+    plumpang: ["10", "5"],
+    "sunter kelapa gading": ["10", "6"],
+    kodamar: ["10", "7"],
+    "simpang cempaka": ["10", "8"],
+    "cempaka putih": ["10", "9"],
+    "pulomas bypass": ["10", "10"],
+    "pulo mas bypass": ["10", "10"],
+    "kayu putih rawasari": ["10", "11"],
+    "pemuda pramuka": ["10", "12"],
+    "utan kayu rawamangun": ["10", "13"],
+    pisangan: ["10", "14"],
+    "flyover jatinegara": ["10", "15"],
+    "pedati prumpung": ["10", "16"],
+    "kebon nanas": ["10", "17"],
+    halim: ["10", "18"],
+    "simpang cawang": ["10", "19"],
+    "cawang sentral": ["10", "20"],
+    "cawang cililitan": ["10", "21"],
+    pgc: ["10", "22"],
+    cililitan: ["10", "22"],
+    ciliitan: ["10", "22"],
+  },
+  "tj-11": {
+    "terminal pulogebang": ["11", "1"],
+    "pulo gebang": ["11", "1"],
+    "walikota jakarta timur": ["11", "2"],
+    penggilingan: ["11", "3"],
+    "flyover pondok kopi": ["11", "4"],
+    "simpang buaran": ["11", "5"],
+    buaran: ["11", "6"],
+    "kampung sumur": ["11", "7"],
+    klender: ["11", "8"],
+    "stasiun klender": ["11", "9"],
+    cipinang: ["11", "10"],
+    "flyover cipinang": ["11", "11"],
+    "pasar enjo": ["11", "12"],
+    "flyover jatinegara": ["11", "13"],
+    "stasiun jatinegara": ["11", "14"],
+    jatinegara: ["11", "15"],
+    "kampung melayu": ["11", "16"],
+  },
+  "tj-12": {
+    pluit: ["12", "1"],
+    "pluit selatan": ["12", "2"],
+    pakin: ["12", "3"],
+    "gedong panjang": ["12", "4"],
+    "museum sejarah jakarta": ["12", "5"],
+    kota: ["12", "6"],
+    "mangga dua raya": ["12", "7"],
+    "mangga dua": ["12", "8"],
+    "gunung sahari": ["12", "9"],
+    "jembatan merah": ["12", "10"],
+    "landasan pacu": ["12", "11"],
+    "danau agung": ["12", "12"],
+    "danau sunter": ["12", "13"],
+    "sunter utara": ["12", "14"],
+    "sunter karya": ["12", "15"],
+    "sunter boulevard barat": ["12", "16"],
+    "sunter kelapa gading": ["12", "17"],
+    plumpang: ["12", "18"],
+    "walikota jakarta utara": ["12", "19"],
+    koja: ["12", "20"],
+    mambo: ["12", "21"],
+    "tanjung priok": ["12", "22"],
+    "kali besar": ["12", "23"],
+    bandengan: ["12", "24"],
+    penjaringan: ["12", "25"],
+  },
+  "tj-13": {
+    "tegal mampang": ["13", "1"],
+    "rawa barat": ["13", "2"],
+    "pasar santa": ["13", "3"],
+    csw: ["13", "4"],
+    mayestik: ["13", "5"],
+    velbak: ["13", "6"],
+    "kebayoran lama": ["13", "7"],
+    seskoal: ["13", "8"],
+    cipulir: ["13", "9"],
+    swadarma: ["13", "10"],
+    jorr: ["13", "11"],
+    petukangan: ["13", "12"],
+    "puri beta 2": ["13", "13"],
+    "puri beta 1": ["13", "14"],
+    ciledug: ["13", "15"],
+  },
+  "tj-14": {
+    "senen toyota rangga": ["14", "1"],
+    "senen raya": ["14", "2"],
+    "tanah tinggi": ["14", "3"],
+    kemayoran: ["14", "4"],
+    "jiexpo kemayoran": ["14", "5"],
+    "landasan pacu": ["14", "6"],
+    "danau agung": ["14", "7"],
+    "danau sunter": ["14", "8"],
+    "jembatan item": ["14", "9"],
+    "jakarta international stadium": ["14", "10"],
+  },
 };
 
 const LINE_ORDER_RANK = {
@@ -749,6 +1203,20 @@ const LINE_ORDER_RANK = {
   "bsd-TB": 25,
   "bsd-E1": 26,
   "bsd-E2": 27,
+  "tj-1": 31,
+  "tj-2": 32,
+  "tj-3": 33,
+  "tj-4": 34,
+  "tj-5": 35,
+  "tj-6": 36,
+  "tj-7": 37,
+  "tj-8": 38,
+  "tj-9": 39,
+  "tj-10": 40,
+  "tj-11": 41,
+  "tj-12": 42,
+  "tj-13": 43,
+  "tj-14": 44,
 };
 
 function inferModeFromLineId(lineId, fallbackMode = "krl") {
@@ -791,7 +1259,7 @@ export function getStationLineCode(stationOrName, lineId) {
     mode,
     prefix,
     number,
-    code: `${prefix}${number}`,
+    code: mode === "tj" ? `${prefix}-${number}` : `${prefix}${number}`,
     visual: getLineVisual(lineId, mode),
   };
 }
@@ -2900,30 +3368,8 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
     }
   }
 
-  // TransJakarta GTFS (hanya aktif saat moda "tj" diaktifkan di MODE_ORDER)
-  const T = TT.tj;
-  if (T && T.stnMap[st.id] && MODE_ORDER.includes("tj")) {
-    const dg = now.dow === 0 ? 2 : now.dow === 6 ? 1 : 0;
-    let any = false;
-    for (const gi of T.stnMap[st.id]) {
-      for (const [p, off] of T.stopIndex[gi] || []) {
-        for (const [s, e, hw] of T.win[p][dg] || []) {
-          const lineId = T.line[p];
-          if (!ACTIVE_TJ_LINES.has(lineId)) continue;
-          const dest = T.dest[p];
-          addLast(lineId, dest, s + Math.floor((e - s) / hw) * hw + off);
-          const n0 = Math.max(0, Math.ceil((now.sec - 30 - off - s) / hw));
-          for (let t0 = s + n0 * hw, k = 0; t0 <= e && k < 400; t0 += hw, k++) {
-            const dep = t0 + off;
-            addNext(lineId, dest, dep);
-            if (dep < 86400 && dep > now.sec + HORIZON) break;
-          }
-          any = true;
-        }
-      }
-    }
-    if (any) srcs.add("tj");
-  }
+  // TransJakarta berbasis headway (tidak punya jadwal keberangkatan tetap per menit),
+  // sehingga papan keberangkatan per jam tidak ditampilkan agar tidak menyesatkan.
 
   // Sintetis / jadwal resmi per-trip: MRT, LRT Jabodebek, LRT Jakarta, KA Bandara
   const S = TT.synth;
@@ -7726,6 +8172,7 @@ export function findNearbyRadarStations(
   const ranked = [];
   for (const s of stations || []) {
     if (operationalOnly && !isStationOperational(s)) continue;
+    if (s.mode === "tj" || s.mode === "bsd") continue;
     if (!Number.isFinite(s?.lat) || !Number.isFinite(s?.lng)) continue;
     if (activeMode) {
       const sModes = [s.mode, ...(s.modes || [])];
@@ -7881,7 +8328,10 @@ export function getNearestStationRadar(
   if (!nearby) {
     return {
       ok: false,
-      reason: "Stasiun operasional terdekat tidak ditemukan.",
+      reason:
+        mode === "tj"
+          ? "Radar keberangkatan hanya tersedia untuk stasiun rel & Kalayang (TransJakarta berbasis headway)."
+          : "Stasiun operasional terdekat tidak ditemukan.",
       primary: null,
       secondary: null,
       stations: [],

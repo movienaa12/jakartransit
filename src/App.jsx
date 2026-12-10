@@ -2034,6 +2034,8 @@ export default function App() {
           dateLabel: result.dateLabel,
           error: "",
         }));
+      } else if (nextMode === "tj") {
+        setNearbyRadar((prev) => ({ ...prev, open: false }));
       }
     }
     if (selectedLineId && nextMode !== "all" && lineById[selectedLineId]?.mode !== nextMode) {

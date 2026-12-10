@@ -23,6 +23,7 @@ import { Separator } from "@/components/ui/separator";
 import {
   BSD_LINE_META,
   getDepartureTripStops,
+  getDisplayLineStations,
   getLineDisplayName,
   getLineFareInfo,
   getLineRouteLabel,
@@ -350,7 +351,7 @@ export function ModeRingBadge({
   const toneCls = muted
     ? "border-dashed border-muted-foreground/55 bg-muted/65 text-muted-foreground"
     : vis.filled
-      ? `${vis.bgClass} ${vis.borderClass} text-primary-foreground`
+      ? `${vis.bgClass} ${vis.borderClass} text-primary-foreground [text-shadow:0_0.5px_1.5px_oklch(0_0_0_/_0.28)]`
       : `bg-card text-foreground ${vis.borderClass}`;
 
   const shapeCls = isSquare
@@ -597,7 +598,7 @@ export function LineDetailPanel({
   const vis = getLineVisual(line, line.mode);
   const displayName = getLineDisplayName(line);
   const routeLabel = getLineRouteLabel(line);
-  const stations = (line.stations || []).map((id) => stationById[id]).filter(Boolean);
+  const stations = getDisplayLineStations(line, stationById);
   const sched = getLineSchedule(line.id);
   const fareInfo = getLineFareInfo(line, line.mode);
 
@@ -909,19 +910,19 @@ export function LineDetailPanel({
                             muted={!isOperational}
                             className="relative z-10 transition-transform group-hover:scale-105"
                           />
+                        ) : isOperational ? (
+                          <ModeRingBadge
+                            mode={line.mode}
+                            line={line}
+                            code={vis.code}
+                            size="sm"
+                            className="relative z-10 transition-transform group-hover:scale-105"
+                          />
                         ) : (
                           <span
                             aria-hidden="true"
-                            className={`relative z-10 flex items-center justify-center rounded-full border-2 font-bold tabular-nums transition-transform group-hover:scale-110 ${
-                              !isOperational
-                                ? "size-3 border-dashed border-muted-foreground/55 bg-muted"
-                                : isFirst || isLast
-                                ? `size-5 bg-card text-[9.5px] text-foreground ${vis.borderClass}`
-                                : `size-3 bg-card ${vis.borderClass}`
-                            }`}
-                          >
-                            {isOperational && (isFirst || isLast) ? idx + 1 : null}
-                          </span>
+                            className="relative z-10 flex size-3 items-center justify-center rounded-full border-2 border-dashed border-muted-foreground/55 bg-muted transition-transform group-hover:scale-110"
+                          />
                         )}
                       </span>
 
@@ -1331,16 +1332,18 @@ export function StationDetailPanel({
           </CardContent>
         </Card>
       ) : !board.hasData ? (
-        <Card size="sm" className="rounded-3xl border border-border/80 bg-card py-6 text-center shadow-xs ring-0">
-          <CardContent className="px-4">
-            <p className="text-sm font-bold text-foreground">Papan jadwal belum tersedia</p>
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              {station.mode === "bsd"
-                ? "Jadwal per keberangkatan BSD Link belum tersedia. Pilih koridor di atas untuk melihat jam operasional."
-                : "Data per-keberangkatan tersedia untuk Commuter Line, MRT, dan LRT."}
-            </p>
-          </CardContent>
-        </Card>
+        station.mode === "tj" ? null : (
+          <Card size="sm" className="rounded-3xl border border-border/80 bg-card py-6 text-center shadow-xs ring-0">
+            <CardContent className="px-4">
+              <p className="text-sm font-bold text-foreground">Papan jadwal belum tersedia</p>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                {station.mode === "bsd"
+                  ? "Jadwal per keberangkatan BSD Link belum tersedia. Pilih koridor di atas untuk melihat jam operasional."
+                  : "Data per-keberangkatan tersedia untuk Commuter Line, MRT, dan LRT."}
+              </p>
+            </CardContent>
+          </Card>
+        )
       ) : (
         <div className="space-y-3">
           {/* Pilihan tampilan jadwal: Akan datang vs Semua jadwal tersedia hari ini */}

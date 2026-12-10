@@ -193,7 +193,6 @@ export function createTransitMap(container, data, callbacks = {}) {
   const stationById = Object.create(null);
   const stationEntries = Object.create(null);
   const routeMarkers = [];
-  let focusHaloMarker = null;
   let activePopup = null;
 
   const { stationMeta } = getMapTopologyMeta(data);
@@ -688,6 +687,7 @@ export function createTransitMap(container, data, callbacks = {}) {
         code: c.code,
         varName: c.visual.varName,
         isSquare: c.visual.shape === "square",
+        isFilled: Boolean(c.visual.filled),
         title: lineTitle,
       });
     }
@@ -702,6 +702,7 @@ export function createTransitMap(container, data, callbacks = {}) {
         code: vis.code,
         varName: vis.varName,
         isSquare: vis.shape === "square",
+        isFilled: Boolean(vis.filled),
         title: getLineDisplayName(l),
       });
     }
@@ -714,19 +715,24 @@ export function createTransitMap(container, data, callbacks = {}) {
     const ringsHtml = [
       ...visibleRings.map((r) => {
         const shapeCls = r.isSquare ? " ptj-popup-ring--square" : "";
+        const filledCls = r.isFilled && isOperational ? " ptj-popup-ring--filled" : "";
         const inactiveCls = !isOperational ? " ptj-popup-ring--inactive" : "";
         const borderVar = isOperational ? r.varName : "--muted-foreground";
+        const colorStyle =
+          r.isFilled && isOperational
+            ? `border-color:var(${borderVar});background:var(${borderVar})`
+            : `border-color:var(${borderVar})`;
         const inner =
           r.prefix && r.number !== undefined
             ? `<span class="ptj-popup-ring-prefix">${escapeHtml(r.prefix)}</span><span class="ptj-popup-ring-num">${
                 r.number ? escapeHtml(r.number) : "&nbsp;"
               }</span>`
             : `<span class="ptj-popup-ring-code">${escapeHtml(String(r.code).slice(0, 3))}</span>`;
-        return `<button type="button" class="ptj-popup-ring${shapeCls}${inactiveCls}" data-line="${escapeHtml(
+        return `<button type="button" class="ptj-popup-ring${shapeCls}${filledCls}${inactiveCls}" data-line="${escapeHtml(
           r.lineId
         )}" title="${escapeHtml(r.title)}" aria-label="${escapeHtml(
           r.title
-        )}" style="border-color:var(${borderVar})">${inner}</button>`;
+        )}" style="${colorStyle}">${inner}</button>`;
       }),
       ...(extraCount > 0
         ? [
@@ -756,7 +762,7 @@ export function createTransitMap(container, data, callbacks = {}) {
         }
         <div class="ptj-popup-actions">
           <button type="button" class="ptj-popup-btn ptj-popup-btn--primary" data-sched="${escapeHtml(st.id)}">${
-            isOperational ? "Jadwal" : "Detail"
+            isOperational && st.mode !== "tj" ? "Jadwal" : "Detail"
           }</button>
         </div>
       </div>`;
@@ -825,7 +831,20 @@ export function createTransitMap(container, data, callbacks = {}) {
     if (isHalte) {
       if (st.mode === "tj") {
         zOff = 8;
-        markerHtml = `<div class="ptj-stn ptj-stn--halte-tj" style="--ptj-marker-color:var(${topo.primaryVar})"></div>`;
+        const tjCodes = getStationCodes(st).slice(0, 3);
+        if (tjCodes.length > 0) {
+          const renderTjBadge = (c) => {
+            const pre = escapeHtml(c.prefix || "");
+            const num = escapeHtml(c.number || "");
+            return `<span class="ptj-stn-badge ptj-stn-badge--filled" style="--ptj-badge-color:var(${c.visual?.varName || topo.primaryVar})"><span class="ptj-stn-prefix">${pre}</span><span class="ptj-stn-num">${num}</span></span>`;
+          };
+          markerHtml =
+            tjCodes.length >= 2
+              ? `<div class="ptj-stn ptj-stn--transit ptj-stn--transit-tj">${tjCodes.map(renderTjBadge).join("")}</div>`
+              : `<div class="ptj-stn ptj-stn--coded">${renderTjBadge(tjCodes[0])}</div>`;
+        } else {
+          markerHtml = `<div class="ptj-stn ptj-stn--halte-tj" style="--ptj-marker-color:var(${topo.primaryVar})"></div>`;
+        }
       } else {
         const iconPath = getModeIconPath(st.mode);
         markerHtml = `<div class="ptj-map-icon ptj-map-icon--halte" style="--ptj-marker-color:var(${topo.primaryVar});background:var(${topo.primaryVar})"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="${iconPath}"/></svg></div>`;
@@ -1089,13 +1108,6 @@ export function createTransitMap(container, data, callbacks = {}) {
     }
   }
 
-  function clearFocusHalo() {
-    if (focusHaloMarker) {
-      focusHaloMarker.remove();
-      focusHaloMarker = null;
-    }
-  }
-
   function clearRouteOverlay() {
     activeRoute = null;
     while (routeMarkers.length) routeMarkers.pop().remove();
@@ -1106,10 +1118,9 @@ export function createTransitMap(container, data, callbacks = {}) {
     selectedLineId = null;
     focusedLineIds = null;
     clearRouteOverlay();
-    clearFocusHalo();
     container.classList.remove("map-dimmed");
     for (const entry of Object.values(stationEntries)) {
-      entry.el.classList.remove("is-related");
+      entry.el.classList.remove("is-related", "is-focused");
       entry.el.style.zIndex = String(entry.baseZ);
     }
     updateLinePaintAndFilter();
@@ -1126,7 +1137,6 @@ export function createTransitMap(container, data, callbacks = {}) {
 
   function highlightLine(lineId, { fit = true } = {}) {
     clearRouteOverlay();
-    clearFocusHalo();
     closePopup();
     selectedLineId = lineId;
     focusedLineIds = null;
@@ -1135,6 +1145,7 @@ export function createTransitMap(container, data, callbacks = {}) {
     const relatedIds = new Set(lineById[lineId]?.stations || []);
     for (const [sid, entry] of Object.entries(stationEntries)) {
       const rel = relatedIds.has(sid);
+      entry.el.classList.remove("is-focused");
       entry.el.classList.toggle("is-related", rel);
       entry.el.style.zIndex = String(rel ? 50 + entry.baseZ : entry.baseZ);
     }
@@ -1162,28 +1173,15 @@ export function createTransitMap(container, data, callbacks = {}) {
     }
 
     for (const entry of Object.values(stationEntries)) {
-      entry.el.classList.remove("is-related");
+      entry.el.classList.remove("is-related", "is-focused");
       entry.el.style.zIndex = String(entry.baseZ);
     }
     const targetEntry = stationEntries[stationId];
     if (targetEntry) {
       targetEntry.el.style.display = "";
-      targetEntry.el.classList.add("is-related");
+      targetEntry.el.classList.add("is-related", "is-focused");
       targetEntry.el.style.zIndex = "80";
     }
-
-    clearFocusHalo();
-    const isTransitFocus = stationMeta[stationId]?.isTransit;
-    const haloW = isTransitFocus ? 44 : 30;
-    const haloH = isTransitFocus ? 28 : 30;
-    const haloEl = document.createElement("div");
-    haloEl.className = "ptj-station-halo-wrap";
-    haloEl.style.pointerEvents = "none";
-    haloEl.style.zIndex = "90";
-    haloEl.innerHTML = `<div class="ptj-station-halo" style="width:${haloW}px;height:${haloH}px"></div>`;
-    focusHaloMarker = new maplibregl.Marker({ element: haloEl, anchor: "center" })
-      .setLngLat([st.lng, st.lat])
-      .addTo(map);
 
     if (openPopup && !isMobile()) {
       setTimeout(() => openStationPopup(st), animMs(260));
@@ -1420,7 +1418,6 @@ export function createTransitMap(container, data, callbacks = {}) {
     destroy: () => {
       closePopup();
       hideHoverTooltip();
-      clearFocusHalo();
       clearRouteOverlay();
       map.remove();
     },

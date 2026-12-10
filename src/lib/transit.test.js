@@ -29,6 +29,7 @@ import {
   formatRupiah,
   getActiveLegTrainCandidates,
   getDepartureTripStops,
+  getDisplayLineStations,
   getHubTransitGroups,
   getLineDisplayName,
   getLineFareInfo,
@@ -393,9 +394,89 @@ test("official station numbering resolves multi-line hubs, branches, MRT/LRT, an
     false
   );
   assert.equal(
-    data.stations.filter((s) => s.mode !== "bsd" && s.mode !== "tj" && getStationCodes(s).length === 0).length,
+    data.stations.filter((s) => s.mode !== "bsd" && getStationCodes(s).length === 0).length,
     0
   );
+
+  // Penomoran resmi halte TransJakarta sesuai Wikipedia & Peta Integrasi FDTJ 2026
+  const bundaranHiTj = data.stations.find((s) => s.mode === "tj" && s.name === "Bundaran HI ASTRA");
+  assert.deepEqual(
+    getStationCodes(bundaranHiTj).map((c) => c.code),
+    ["1-11"]
+  );
+  const monasTj = data.stations.find((s) => s.mode === "tj" && s.name === "Monumen Nasional");
+  assert.deepEqual(
+    getStationCodes(monasTj).map((c) => c.code),
+    ["1-14", "2-21"]
+  );
+  const cawangSentralTj = data.stations.find((s) => s.mode === "tj" && s.name === "Cawang Sentral");
+  assert.deepEqual(
+    getStationCodes(cawangSentralTj).map((c) => c.code),
+    ["7-9", "9-3", "10-20"]
+  );
+
+  // Stasiun rel dan halte BRT TransJakarta tidak boleh menyatu di 1 simpul (mis. Taman Kota KRL vs BRT Koridor 3)
+  assert.equal(
+    data.stations.some((s) => s.mode !== "tj" && (s.lines || []).some((id) => id.startsWith("tj-"))),
+    false
+  );
+  const tkKrl = data.stations.find((s) => s.mode === "krl" && s.name === "Taman Kota");
+  const tkTj = data.stations.find((s) => s.mode === "tj" && s.name === "Taman Kota");
+  assert.ok(tkKrl && tkTj);
+  assert.deepEqual(getStationCodes(tkKrl).map((c) => c.code), ["T04"]);
+  assert.deepEqual(getStationCodes(tkTj).map((c) => c.code), ["3-8"]);
+  assert.ok(Math.abs(tkKrl.lat - tkTj.lat) > 0.001, "Halte BRT Taman Kota must sit on Jl. Daan Mogot separate from KRL");
+
+  // Seluruh 14 koridor TransJakarta: halte lengkap (mode === "tj"), urutan menaik 1->N, dan daftar tampilan bebas duplikat nomor
+  const stById = Object.fromEntries(data.stations.map((s) => [s.id, s]));
+  const expectedNumsByLine = {
+    "tj-1": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22],
+    "tj-2": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23, 24],
+    "tj-3": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+    "tj-4": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17],
+    "tj-5": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18],
+    "tj-6": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
+    "tj-7": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
+    "tj-8": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 25, 26],
+    "tj-9": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26],
+    "tj-10": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22],
+    "tj-11": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
+    "tj-12": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25],
+    "tj-13": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+    "tj-14": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+  };
+
+  for (const [lid, expectedNums] of Object.entries(expectedNumsByLine)) {
+    const line = lineById[lid];
+    assert.ok(line, `missing ${lid}`);
+    // Semua simpul pada line.stations koridor TJ harus murni mode === "tj"
+    assert.ok(
+      line.stations.every((sid) => stById[sid]?.mode === "tj"),
+      `${lid} must only reference mode === "tj" halte nodes`
+    );
+    const displayStops = getDisplayLineStations(line, stById);
+    const nums = displayStops
+      .map((s) => getStationLineCode(s, lid)?.number)
+      .filter(Boolean)
+      .map(Number);
+    assert.deepEqual(nums, expectedNums, `${lid} numbered stops mismatch`);
+  }
+
+  // Verifikasi khusus: 1-2 = ASEAN (bukan duplikat Kejaksaan Agung), urutan geografis Petojo/Monas di tj-3 & Pecenongan di tj-8
+  const k1Display = getDisplayLineStations(lineById["tj-1"], stById);
+  assert.equal(k1Display[1].name, "ASEAN");
+  const k3Display = getDisplayLineStations(lineById["tj-3"], stById).map((s) => s.name);
+  assert.equal(k3Display.indexOf("Taman Kota"), 7);
+  assert.deepEqual(k3Display.slice(-3), ["Roxy", "Petojo", "Monumen Nasional"]);
+  const k8Display = getDisplayLineStations(lineById["tj-8"], stById).map((s) => s.name);
+  assert.deepEqual(k8Display.slice(-4), ["Petojo", "Pecenongan", "Juanda", "Pasar Baru"]);
+  // Simpul arah kedua tetap ada di data.stations untuk peta/routing (tidak dihapus)
+  assert.ok(data.stations.some((s) => s.mode === "tj" && /Arah Timur/.test(s.name)));
+
+  // Radar Terdekat mengecualikan halte TJ pada mode "all" maupun "tj"
+  const radarNearTj = findNearbyRadarStations(data.stations, bundaranHiTj.lat, bundaranHiTj.lng);
+  assert.ok(radarNearTj && radarNearTj.stations.every((x) => x.station.mode !== "tj"));
+  assert.equal(findNearbyRadarStations(data.stations, bundaranHiTj.lat, bundaranHiTj.lng, { mode: "tj" }), null);
 
   const lrtDukuhAtas = data.stations.find(
     (s) => s.mode === "lrt-jabodebek" && s.name.includes("Dukuh Atas")
@@ -1338,12 +1419,12 @@ test("Basoetta Duri->Bogor option + fare and Blue Line branches, Pasar Senen one
     assert.equal(pseViaKmo.legs[1].stops[1].name, "Gang Sentiong");
     assert.ok(pseViaKmo.legs[0].trainId && pseViaKmo.legs[1].trainId);
 
-    // 3b. Papan keberangkatan halte TransJakarta hanya menampilkan koridor utama 1–14 (tanpa lintas koridor)
+    // 3b. Halte TransJakarta tidak menampilkan jadwal keberangkatan sintetis berbasis headway
     const kaliBesar = data.stations.find((s) => s.mode === "tj" && s.name === "Kali Besar");
     assert.ok(kaliBesar);
     const kbBoard = getStationBoard(kaliBesar, lineById, { sec: 8 * 3600, dow: 2, d: 3, m: 12, y: 2026 });
-    assert.ok(kbBoard.items.length > 0);
-    assert.ok(kbBoard.items.every((g) => /^tj-(?:[1-9]|1[0-4])$/.test(g.lineId)));
+    assert.equal(kbBoard.hasData, false);
+    assert.equal(kbBoard.items.length, 0);
 
     // 4. Papan keberangkatan Jatinegara menggabungkan tujuan per jalur/peron dan mengurutkan sesuai nomor jalur
     const jng = byName("Jatinegara");
