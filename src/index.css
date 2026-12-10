@@ -213,58 +213,30 @@
   }
 }
 
-/* ── Integrasi Leaflet dengan token shadcn ── */
+/* ── Integrasi MapLibre GL JS dengan token shadcn ── */
 
-.leaflet-container {
+.maplibregl-map {
   font-family: var(--font-sans);
   background: var(--muted);
 }
 
-/* Gaya peta dasar OpenStreetMap: bersih untuk peta transit pada mode terang & gelap tanpa API key */
-.basemap-tiles--light {
-  filter: grayscale(72%) brightness(1.05) contrast(0.92);
-}
-
-.basemap-tiles--dark {
-  filter: invert(100%) hue-rotate(180deg) grayscale(55%) brightness(0.86) contrast(0.94);
-}
-
-.leaflet-bar {
-  border: 1px solid var(--border) !important;
-  border-radius: var(--radius-lg) !important;
-  overflow: hidden;
-  box-shadow: 0 4px 14px color-mix(in oklch, var(--foreground) 12%, transparent) !important;
-}
-
-.leaflet-bar a {
-  background: var(--card) !important;
-  color: var(--muted-foreground) !important;
-  border-bottom-color: var(--border) !important;
-  width: 36px !important;
-  height: 36px !important;
-  line-height: 36px !important;
-  font-size: 16px !important;
-}
-
-.leaflet-bar a:hover {
-  background: var(--muted) !important;
-  color: var(--foreground) !important;
-}
-
-.leaflet-control-attribution {
+.maplibregl-ctrl-attrib {
   background: color-mix(in oklch, var(--card) 85%, transparent) !important;
   backdrop-filter: blur(6px);
   color: var(--muted-foreground) !important;
   font-size: 10px !important;
-  padding: 2px 8px !important;
   border-radius: 8px 0 0 0;
 }
 
-.leaflet-control-attribution a {
+.maplibregl-ctrl-attrib a {
   color: var(--foreground) !important;
 }
 
-.leaflet-control-scale-line {
+.maplibregl-ctrl-attrib-button {
+  background-color: transparent !important;
+}
+
+.maplibregl-ctrl-scale {
   background: color-mix(in oklch, var(--card) 85%, transparent) !important;
   color: var(--muted-foreground) !important;
   border-color: var(--border) !important;
@@ -274,48 +246,65 @@
 }
 
 @media (max-width: 767px) {
-  .leaflet-control-scale {
+  .maplibregl-ctrl-scale {
     display: none !important;
   }
-  .leaflet-bottom.leaflet-right {
+  .maplibregl-ctrl-bottom-right {
     bottom: calc(4.75rem + env(safe-area-inset-bottom));
     right: 4rem;
   }
-  .leaflet-control-attribution {
+  .maplibregl-ctrl-attrib {
     border-radius: 8px;
   }
 }
 
-.leaflet-popup-content-wrapper {
+.ptj-station-popup .maplibregl-popup-content {
   background: var(--card);
   color: var(--card-foreground);
   border-radius: var(--radius-xl);
   border: 1px solid var(--border);
   box-shadow: 0 12px 32px color-mix(in oklch, var(--foreground) 18%, transparent);
-  padding: 0;
-}
-
-.leaflet-popup-content {
-  margin: 14px;
+  padding: 14px;
   font-family: var(--font-sans);
   font-size: 13px;
   line-height: 1.45;
-  max-width: 286px;
+  min-width: 248px;
+  max-width: 310px;
 }
 
-.leaflet-popup-tip {
-  background: var(--card);
-  border: 1px solid var(--border);
+.ptj-station-popup .maplibregl-popup-tip {
+  border-top-color: var(--card) !important;
+  border-bottom-color: var(--card) !important;
+}
+
+.ptj-station-popup .maplibregl-popup-close-button {
+  color: var(--muted-foreground);
+  font-size: 18px;
+  padding: 4px 8px;
+  right: 4px;
+  top: 4px;
+  border-radius: var(--radius-md);
+}
+
+.ptj-station-popup .maplibregl-popup-close-button:hover {
+  color: var(--foreground);
+  background: var(--muted);
+}
+
+.ptj-hover-tooltip {
+  pointer-events: none;
+  z-index: 200;
+}
+
+.ptj-hover-tooltip .maplibregl-popup-content {
+  background: transparent;
   box-shadow: none;
+  padding: 0;
+  border: none;
 }
 
-.leaflet-popup-close-button {
-  color: var(--muted-foreground) !important;
-  padding: 6px 8px 0 0 !important;
-}
-
-.leaflet-popup-close-button:hover {
-  color: var(--foreground) !important;
+.ptj-hover-tooltip .maplibregl-popup-tip {
+  display: none;
 }
 
 .ptj-popup {
@@ -534,12 +523,12 @@
   color: var(--primary-foreground);
 }
 
-.leaflet-tooltip.station-label {
-  background: transparent;
-  border: none;
-  box-shadow: none;
-  padding: 0;
-  margin: -8px 0 0 6px;
+.station-label {
+  position: absolute;
+  left: calc(100% + 5px);
+  top: 50%;
+  transform: translateY(-50%);
+  white-space: nowrap;
   color: var(--foreground);
   font-size: 11px;
   font-weight: 700;
@@ -551,16 +540,11 @@
   display: none;
 }
 
-.leaflet-tooltip.station-label::before,
-.leaflet-tooltip.halte-label::before {
-  display: none;
-}
-
-.show-station-labels .leaflet-tooltip.station-label {
+.show-station-labels .station-label {
   display: block;
 }
 
-.leaflet-tooltip.halte-label {
+.halte-label {
   background: var(--card);
   border: 1px solid var(--border);
   box-shadow: 0 4px 12px color-mix(in oklch, var(--foreground) 12%, transparent);
@@ -569,6 +553,7 @@
   font-weight: 600;
   border-radius: var(--radius-md);
   padding: 4px 8px;
+  white-space: nowrap;
 }
 
 /* ── Penanda rute konsisten 1:1 (Lingkaran konsentris Dari · Kapsul Transit · Pin Tujuan) ── */
@@ -664,7 +649,18 @@
   border-radius: 6px;
 }
 
-.leaflet-tooltip.ptj-route-callout {
+.ptj-route-origin-wrap,
+.ptj-route-dest-wrap {
+  display: grid;
+  place-items: center;
+}
+
+.ptj-route-callout {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -682,10 +678,6 @@
   white-space: nowrap;
 }
 
-.leaflet-tooltip.ptj-route-callout::before {
-  display: none;
-}
-
 .ptj-rc-name {
   min-width: 0;
   overflow: hidden;
@@ -700,34 +692,14 @@
   color: var(--muted-foreground);
 }
 
-.leaflet-interactive:focus:not(:focus-visible) {
+.station-marker:focus:not(:focus-visible) {
   outline: none;
 }
 
-.leaflet-interactive:focus-visible {
+.station-marker:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
-}
-
-.transit-line {
-  transition: opacity 0.2s ease;
-  cursor: pointer;
-}
-
-.map-dimmed .transit-line {
-  opacity: 0.14 !important;
-}
-
-.map-dimmed .line-casing {
-  opacity: 0.2 !important;
-}
-
-.map-dimmed .transit-line.is-selected {
-  opacity: 1 !important;
-}
-
-.map-dimmed .transfer-link {
-  opacity: 0.14 !important;
+  border-radius: 999px;
 }
 
 .map-dimmed .station-marker {
@@ -738,12 +710,12 @@
   opacity: 1;
 }
 
-.leaflet-tooltip.station-label--transit {
+.station-label--transit {
   font-weight: 800;
   font-size: 11.5px;
 }
 
-.leaflet-tooltip.station-label--inactive {
+.station-label--inactive {
   color: var(--muted-foreground);
   font-weight: 600;
   font-style: italic;
@@ -752,6 +724,7 @@
 .station-marker {
   display: grid !important;
   place-items: center;
+  cursor: pointer;
   transition: opacity 0.2s ease;
 }
 

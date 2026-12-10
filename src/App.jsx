@@ -260,6 +260,9 @@ export default function App() {
     return theme === "dark" ? "dark" : "light";
   });
 
+  const [is3D, setIs3D] = useState(false);
+  const [mapBearing, setMapBearing] = useState(0);
+
   const [tab, setTab] = useState("stasiun");
   const [mode, setMode] = useState("all");
   const [selectedLineId, setSelectedLineId] = useState(null);
@@ -1651,8 +1654,8 @@ export default function App() {
       setMapError("Data transit tidak ditemukan.");
       return;
     }
-    if (typeof window.L === "undefined") {
-      setMapError("Gagal memuat peta. Periksa koneksi internet (Leaflet CDN).");
+    if (typeof window.maplibregl === "undefined") {
+      setMapError("Gagal memuat peta. Periksa koneksi internet (MapLibre CDN).");
       return;
     }
 
@@ -1663,6 +1666,10 @@ export default function App() {
       onSetDest: (id) => mapCallbacksRef.current.onSetDest?.(id),
       onToast: (msg, ms) => mapCallbacksRef.current.onToast?.(msg, ms),
       onMapDragStart: () => mapCallbacksRef.current.onMapDragStart?.(),
+      onViewChange: ({ is3D: next3D, bearing }) => {
+        setIs3D(Boolean(next3D));
+        setMapBearing(bearing || 0);
+      },
     });
 
     if (!api) return;
@@ -3288,6 +3295,46 @@ export default function App() {
             </Button>
           </div>
 
+          {/* Kontrol 2D / 3D & Reset Kompas */}
+          <div className="flex flex-col overflow-hidden rounded-2xl border border-border/80 bg-card/95 shadow-md backdrop-blur-md md:rounded-xl">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-pressed={is3D}
+              title={is3D ? "Kembali ke tampilan 2D" : "Ubah ke tampilan 3D"}
+              aria-label={is3D ? "Kembali ke tampilan 2D" : "Ubah ke tampilan 3D"}
+              onClick={() => mapApiRef.current?.set3D(!is3D)}
+              className={`size-11 cursor-pointer rounded-none text-xs font-extrabold tracking-tight md:size-10 ${
+                is3D
+                  ? "bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground"
+                  : "text-foreground hover:bg-muted dark:hover:bg-muted"
+              }`}
+            >
+              {is3D ? "2D" : "3D"}
+            </Button>
+            {(is3D || Math.abs(mapBearing) > 1) && (
+              <>
+                <Separator />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  title="Reset arah utara peta"
+                  aria-label="Reset arah utara peta"
+                  onClick={() => mapApiRef.current?.resetBearing()}
+                  className="size-11 cursor-pointer rounded-none text-foreground hover:bg-muted dark:hover:bg-muted md:size-10"
+                >
+                  <Compass
+                    className="size-4 transition-transform duration-150"
+                    style={{ transform: `rotate(${-mapBearing}deg)` }}
+                    aria-hidden="true"
+                  />
+                </Button>
+              </>
+            )}
+          </div>
+
           {/* Tampilkan semua + Popover Legenda & Basemap */}
           <div className="flex flex-col overflow-hidden rounded-2xl border border-border/80 bg-card/95 shadow-md backdrop-blur-md md:rounded-xl">
             <Button
@@ -3336,8 +3383,8 @@ export default function App() {
                       <SelectContent position="popper" className="z-50">
                         <SelectItem value="light">Terang</SelectItem>
                         <SelectItem value="dark">Gelap</SelectItem>
-                        <SelectItem value="positron">Kalem (Minimal)</SelectItem>
-                        <SelectItem value="liberty">Modern (Liberty)</SelectItem>
+                        <SelectItem value="positron">Kalem (3D)</SelectItem>
+                        <SelectItem value="liberty">Modern (3D)</SelectItem>
                         <SelectItem value="osm">OpenStreetMap</SelectItem>
                       </SelectContent>
                     </Select>

@@ -40,7 +40,7 @@ export default defineConfig({
         cleanupOutdatedCaches: true,
         runtimeCaching: [
           {
-            urlPattern: /^https:\/\/([a-z0-9-]+\.)?(tile\.openstreetmap\.org|basemaps\.cartocdn\.com)\/.*/i,
+            urlPattern: /^https:\/\/([a-z0-9-]+\.)?(tile\.openstreetmap\.org|basemaps\.cartocdn\.com|tiles\.openfreemap\.org)\/.*/i,
             handler: "CacheFirst",
             options: {
               cacheName: "map-tiles-cache",
@@ -52,10 +52,10 @@ export default defineConfig({
             },
           },
           {
-            urlPattern: /^https:\/\/unpkg\.com\/leaflet@/i,
+            urlPattern: /^https:\/\/unpkg\.com\/maplibre-gl@/i,
             handler: "CacheFirst",
             options: {
-              cacheName: "leaflet-cdn-cache",
+              cacheName: "maplibre-cdn-cache",
               expiration: {
                 maxEntries: 10,
                 maxAgeSeconds: 60 * 60 * 24 * 90,

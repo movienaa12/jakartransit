@@ -1,4 +1,4 @@
-// Kontroler peta Leaflet untuk Peta Transit Jakarta.
+// Kontroler peta MapLibre GL JS (2D/3D) untuk Peta Transit Jakarta.
 // Membaca warna moda dan jalur KRL resmi dari token CSS shadcn tanpa hex keras.
 
 import {
@@ -13,78 +13,60 @@ import {
 } from "./transit.js";
 
 const OSM_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
-const OFFLINE_EMPTY_TILE =
-  "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+const CARTO_DARK_TILE_URL =
+  "https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png";
+
 const OSM_ATTRIBUTION =
   '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors';
-
+const CARTO_ATTRIBUTION =
+  '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>';
 const OPENFREEMAP_ATTRIBUTION =
   '&copy; <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors';
 
-const MAPLIBRE_CSS_URL = "https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css";
-const MAPLIBRE_JS_URL = "https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js";
-const MAPLIBRE_LEAFLET_JS_URL =
-  "https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.20/leaflet-maplibre-gl.js";
-
-let maplibreLoaderPromise = null;
-function loadMapLibreLeaflet() {
-  if (typeof window === "undefined") return Promise.reject(new Error("no window"));
-  if (window.L && typeof window.L.maplibreGL === "function") return Promise.resolve();
-  if (maplibreLoaderPromise) return maplibreLoaderPromise;
-
-  const loadScript = (src) =>
-    new Promise((resolve, reject) => {
-      const s = document.createElement("script");
-      s.src = src;
-      s.async = true;
-      s.onload = resolve;
-      s.onerror = () => reject(new Error(`Gagal memuat ${src}`));
-      document.head.appendChild(s);
-    });
-
-  if (!document.querySelector(`link[href="${MAPLIBRE_CSS_URL}"]`)) {
-    const link = document.createElement("link");
-    link.rel = "stylesheet";
-    link.href = MAPLIBRE_CSS_URL;
-    document.head.appendChild(link);
-  }
-
-  maplibreLoaderPromise = loadScript(MAPLIBRE_JS_URL)
-    .then(() => loadScript(MAPLIBRE_LEAFLET_JS_URL))
-    .catch((err) => {
-      maplibreLoaderPromise = null;
-      throw err;
-    });
-  return maplibreLoaderPromise;
+function makeRasterStyle(tileUrl, attribution, paint = {}) {
+  return {
+    version: 8,
+    sources: {
+      "ptj-raster": {
+        type: "raster",
+        tiles: [tileUrl],
+        tileSize: 256,
+        maxzoom: 19,
+        attribution,
+      },
+    },
+    layers: [
+      {
+        id: "ptj-raster-layer",
+        type: "raster",
+        source: "ptj-raster",
+        paint,
+      },
+    ],
+  };
 }
 
 const BASEMAPS = {
   light: {
-    url: OSM_TILE_URL,
-    maxNativeZoom: 19,
-    className: "basemap-tiles basemap-tiles--light",
-    attribution: OSM_ATTRIBUTION,
+    getStyle: () =>
+      makeRasterStyle(OSM_TILE_URL, OSM_ATTRIBUTION, {
+        "raster-saturation": -0.72,
+        "raster-brightness-min": 0.08,
+        "raster-contrast": -0.08,
+      }),
   },
   dark: {
-    url: OSM_TILE_URL,
-    maxNativeZoom: 19,
-    className: "basemap-tiles basemap-tiles--dark",
-    attribution: OSM_ATTRIBUTION,
+    getStyle: () => makeRasterStyle(CARTO_DARK_TILE_URL, CARTO_ATTRIBUTION),
   },
   osm: {
-    url: OSM_TILE_URL,
-    maxNativeZoom: 19,
-    className: "basemap-tiles basemap-tiles--osm",
-    attribution: OSM_ATTRIBUTION,
+    getStyle: () => makeRasterStyle(OSM_TILE_URL, OSM_ATTRIBUTION),
   },
   positron: {
-    vector: true,
-    style: "https://tiles.openfreemap.org/styles/positron",
+    url: "https://tiles.openfreemap.org/styles/positron",
     attribution: OPENFREEMAP_ATTRIBUTION,
   },
   liberty: {
-    vector: true,
-    style: "https://tiles.openfreemap.org/styles/liberty",
+    url: "https://tiles.openfreemap.org/styles/liberty",
     attribution: OPENFREEMAP_ATTRIBUTION,
   },
 };
@@ -94,9 +76,33 @@ function cssToken(name, fallback = "currentColor") {
   return v || fallback;
 }
 
+// MapLibre WebGL tidak mem-parse oklch(); konversi token CSS ke rgba() lewat 1x1 canvas.
+let colorCtx = null;
+const colorCache = new Map();
+function resolveWebGLColor(varName, fallback = "rgb(100, 116, 139)") {
+  if (colorCache.has(varName)) return colorCache.get(varName);
+  const raw = cssToken(varName, fallback);
+  if (!colorCtx && typeof document !== "undefined") {
+    const c = document.createElement("canvas");
+    c.width = 1;
+    c.height = 1;
+    colorCtx = c.getContext("2d", { willReadFrequently: true });
+  }
+  if (!colorCtx) return fallback;
+  colorCtx.clearRect(0, 0, 1, 1);
+  colorCtx.fillStyle = fallback;
+  colorCtx.fillStyle = raw;
+  colorCtx.fillRect(0, 0, 1, 1);
+  const [r, g, b, a] = colorCtx.getImageData(0, 0, 1, 1).data;
+  const out =
+    a >= 255 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${(a / 255).toFixed(3)})`;
+  colorCache.set(varName, out);
+  return out;
+}
+
 function lineStroke(line) {
   const vis = getLineVisual(line, line?.mode);
-  return cssToken(vis.varName);
+  return resolveWebGLColor(vis.varName);
 }
 
 function escapeHtml(s) {
@@ -105,98 +111,483 @@ function escapeHtml(s) {
   );
 }
 
+function toLngLat(pt) {
+  return [pt[1], pt[0]];
+}
+
+function circlePolygonGeoJson(lng, lat, radiusMeters, steps = 40) {
+  const coords = [];
+  const dLat = radiusMeters / 111320;
+  const dLng = radiusMeters / (111320 * Math.cos((lat * Math.PI) / 180));
+  for (let i = 0; i <= steps; i++) {
+    const angle = (i / steps) * Math.PI * 2;
+    coords.push([lng + Math.cos(angle) * dLng, lat + Math.sin(angle) * dLat]);
+  }
+  return { type: "Polygon", coordinates: [coords] };
+}
+
 export function createTransitMap(container, data, callbacks = {}) {
-  const L = window.L;
-  if (!L || !container) return null;
+  const maplibregl = window.maplibregl;
+  if (!maplibregl || !container) return null;
 
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const isMobile = () => window.matchMedia("(max-width: 767px)").matches;
+  const animMs = (ms) => (reduceMotion ? 0 : ms);
 
-  const map = L.map(container, {
-    center: [-6.19, 106.825],
-    zoom: 11,
-    zoomControl: false,
-    minZoom: 9,
-    maxZoom: 19,
-    zoomSnap: 1,
-    preferCanvas: false,
-    attributionControl: true,
-  });
-
-  L.control.scale({ position: "bottomright", imperial: false, metric: true }).addTo(map);
-  map.attributionControl.setPrefix("");
-
-  // Pane khusus casing di bawah overlayPane (400) agar casing putih tidak pernah menutup garis warna
-  // saat filter moda diubah atau di persimpangan antar jalur.
-  const casingPane = map.createPane("transitCasing");
-  casingPane.style.zIndex = "390";
-  casingPane.style.pointerEvents = "none";
-
-  const casingGroup = L.layerGroup().addTo(map);
-  const lineGroup = L.layerGroup().addTo(map);
-  const stationGroup = L.layerGroup().addTo(map);
-  const halteGroup = L.layerGroup();
-  const routeGroup = L.layerGroup().addTo(map);
-
-  let tileLayer = null;
-  let basemapReqId = 0;
-  let locateMarker = null;
-  let locateAccuracy = null;
-  let focusHaloMarker = null;
+  let currentBasemap = null;
+  let currentMode = "all";
   let selectedLineId = null;
+  let focusedLineIds = null;
+  let hoveredLineId = null;
   let activeRoute = null;
+  let userLocState = null;
+  let lastViewIs3D = false;
+  let lastViewBearing = 0;
 
   const lineById = Object.create(null);
   const stationById = Object.create(null);
-  const lineLayers = Object.create(null);
-  const markers = Object.create(null);
-  const baseZIndex = Object.create(null);
+  const stationEntries = Object.create(null);
+  const routeMarkers = [];
+  let focusHaloMarker = null;
+  let activePopup = null;
+
   const { stationMeta } = getMapTopologyMeta(data);
 
-  function setBasemap(kind) {
-    const reqId = ++basemapReqId;
-    if (tileLayer) {
-      map.removeLayer(tileLayer);
-      tileLayer = null;
-    }
-    const cfg = BASEMAPS[kind] || BASEMAPS.light;
+  for (const line of data.lines || []) lineById[line.id] = line;
+  for (const st of data.stations || []) stationById[st.id] = st;
 
-    if (cfg.vector) {
-      loadMapLibreLeaflet()
-        .then(() => {
-          if (reqId !== basemapReqId) return;
-          if (tileLayer) map.removeLayer(tileLayer);
-          tileLayer = L.maplibreGL({
-            style: cfg.style,
-            attribution: cfg.attribution,
-            pane: "tilePane",
-          }).addTo(map);
-        })
-        .catch(() => {
-          if (reqId !== basemapReqId) return;
-          setBasemap("light");
-        });
-      return;
-    }
+  const map = new maplibregl.Map({
+    container,
+    style: BASEMAPS.light.getStyle(),
+    center: [106.825, -6.19],
+    zoom: 11,
+    minZoom: 9,
+    maxZoom: 19,
+    maxPitch: 60,
+    attributionControl: false,
+  });
 
-    tileLayer = L.tileLayer(cfg.url, {
-      ...(cfg.subdomains ? { subdomains: cfg.subdomains } : {}),
-      maxZoom: 19,
-      maxNativeZoom: cfg.maxNativeZoom ?? 19,
-      attribution: cfg.attribution,
-      className: cfg.className || "basemap-tiles",
-      errorTileUrl: OFFLINE_EMPTY_TILE,
-    }).addTo(map);
-    tileLayer.bringToBack();
+  map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-right");
+  map.addControl(new maplibregl.ScaleControl({ maxWidth: 100, unit: "metric" }), "bottom-right");
+
+  const hoverTooltip = new maplibregl.Popup({
+    closeButton: false,
+    closeOnClick: false,
+    offset: 10,
+    className: "ptj-hover-tooltip",
+  });
+
+  function showHoverTooltip(lngLat, text) {
+    hoverTooltip.setLngLat(lngLat).setHTML(`<div class="halte-label">${escapeHtml(text)}</div>`);
+    if (!hoverTooltip.isOpen()) hoverTooltip.addTo(map);
   }
 
-  function updateZoomDependent() {
-    const z = map.getZoom();
-    if (z >= 13 && !map.hasLayer(halteGroup)) halteGroup.addTo(map);
-    if (z < 13 && map.hasLayer(halteGroup)) map.removeLayer(halteGroup);
-    container.classList.toggle("map-zoom-compact", z <= 12);
-    container.classList.toggle("map-zoom-mid", z === 13);
-    container.classList.toggle("show-station-labels", z >= 14);
+  function hideHoverTooltip() {
+    if (hoverTooltip.isOpen()) hoverTooltip.remove();
+  }
+
+  function closePopup() {
+    if (activePopup) {
+      activePopup.remove();
+      activePopup = null;
+    }
+  }
+
+  function buildLinesGeoJson() {
+    const features = [];
+    for (const line of data.lines || []) {
+      const color = lineStroke(line);
+      const isBus = line.mode === "tj" || line.mode === "bsd";
+      const baseWidth = isBus ? 4 : 5;
+      const casingWidth = line.mode === "tj" ? 0 : line.mode === "bsd" ? 7 : 8;
+      for (const path of line.paths || []) {
+        if (!path || path.length < 2) continue;
+        features.push({
+          type: "Feature",
+          properties: {
+            id: line.id,
+            mode: line.mode,
+            name: getLineDisplayName(line),
+            color,
+            baseWidth,
+            casingWidth,
+          },
+          geometry: {
+            type: "LineString",
+            coordinates: path.map(toLngLat),
+          },
+        });
+      }
+    }
+    return { type: "FeatureCollection", features };
+  }
+
+  function buildRouteGeoJson(route) {
+    const lineFeatures = [];
+    const stopFeatures = [];
+    if (!route || !route.legs || !route.legs.length) {
+      return {
+        lines: { type: "FeatureCollection", features: lineFeatures },
+        stops: { type: "FeatureCollection", features: stopFeatures },
+      };
+    }
+
+    const fg = resolveWebGLColor("--foreground");
+    const card = resolveWebGLColor("--card");
+    const specialIds = new Set([route.from.id, route.to.id]);
+
+    for (let i = 0; i < route.legs.length; i++) {
+      const leg = route.legs[i];
+      if (leg.type !== "ride") continue;
+      const next = route.legs[i + 1];
+      if (next && next.type === "ride") {
+        const st = leg.stops[leg.stops.length - 1];
+        if (st) specialIds.add(st.id);
+      } else if (next && next.type === "walk" && route.legs[i + 2]?.type === "ride") {
+        const st = next.to || leg.stops[leg.stops.length - 1];
+        if (st) specialIds.add(st.id);
+      }
+    }
+
+    for (const leg of route.legs) {
+      if (leg.type === "ride") {
+        const pts = extractLegPath(leg.line, leg.stops);
+        if (pts.length >= 2) {
+          const stroke = lineStroke(leg.line);
+          lineFeatures.push({
+            type: "Feature",
+            properties: {
+              kind: "ride",
+              color: stroke,
+              label: `${getLineDisplayName(leg.line)} (${leg.stops.length - 1} pemberhentian)`,
+            },
+            geometry: { type: "LineString", coordinates: pts.map(toLngLat) },
+          });
+        }
+        const stroke = lineStroke(leg.line);
+        for (const st of leg.stops) {
+          if (specialIds.has(st.id)) continue;
+          stopFeatures.push({
+            type: "Feature",
+            properties: { name: st.name, stroke, fill: card },
+            geometry: { type: "Point", coordinates: [st.lng, st.lat] },
+          });
+        }
+      } else if (leg.type === "walk") {
+        lineFeatures.push({
+          type: "Feature",
+          properties: {
+            kind: "walk",
+            color: fg,
+            label: `Jalan kaki ~${leg.meters} m (${leg.minutes} mnt)`,
+          },
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [leg.from.lng, leg.from.lat],
+              [leg.to.lng, leg.to.lat],
+            ],
+          },
+        });
+      }
+    }
+
+    return {
+      lines: { type: "FeatureCollection", features: lineFeatures },
+      stops: { type: "FeatureCollection", features: stopFeatures },
+    };
+  }
+
+  function buildUserLocationGeoJson(loc) {
+    if (!loc) {
+      return {
+        acc: { type: "FeatureCollection", features: [] },
+        dot: { type: "FeatureCollection", features: [] },
+      };
+    }
+    const stroke = resolveWebGLColor(loc.lowAccuracy ? "--muted-foreground" : "--primary");
+    const card = resolveWebGLColor("--card");
+    const accRadius = Number.isFinite(loc.accuracy) ? Math.max(10, loc.accuracy) : 50;
+    const fillOpacity = loc.snapped ? 0.08 : 0.14;
+    return {
+      acc: {
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            properties: { stroke, fillOpacity, dashed: Boolean(loc.lowAccuracy) },
+            geometry: circlePolygonGeoJson(loc.lng, loc.lat, accRadius),
+          },
+        ],
+      },
+      dot: {
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            properties: { stroke, card },
+            geometry: { type: "Point", coordinates: [loc.lng, loc.lat] },
+          },
+        ],
+      },
+    };
+  }
+
+  function tune3DBuildings() {
+    const style = map.getStyle();
+    if (!style || !Array.isArray(style.layers)) return;
+    let hasExtrusion = false;
+
+    for (const layer of style.layers) {
+      if (layer.type === "fill-extrusion") {
+        hasExtrusion = true;
+        try {
+          map.setLayerZoomRange(layer.id, 14, 24);
+          map.setPaintProperty(layer.id, "fill-extrusion-opacity", 0.68);
+        } catch {
+          // Abaikan jika style tidak mengizinkan perubahan layer ini.
+        }
+      }
+    }
+
+    // Tambahkan layer gedung 3D halus untuk style vektor OpenFreeMap tanpa fill-extrusion bawaan (mis. Positron).
+    if (!hasExtrusion && style.sources?.openmaptiles) {
+      const labelLayer = style.layers.find((l) => l.type === "symbol" && l.layout?.["text-field"]);
+      const buildingColor = resolveWebGLColor("--muted");
+      try {
+        map.addLayer(
+          {
+            id: "ptj-3d-buildings",
+            source: "openmaptiles",
+            "source-layer": "building",
+            type: "fill-extrusion",
+            minzoom: 14,
+            filter: ["!=", ["get", "hide_3d"], true],
+            paint: {
+              "fill-extrusion-color": buildingColor,
+              "fill-extrusion-height": [
+                "interpolate",
+                ["linear"],
+                ["zoom"],
+                14,
+                0,
+                14.5,
+                ["coalesce", ["get", "render_height"], 10],
+              ],
+              "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0],
+              "fill-extrusion-opacity": 0.65,
+            },
+          },
+          labelLayer?.id
+        );
+      } catch {
+        // Abaikan jika source-layer building tidak tersedia.
+      }
+    }
+  }
+
+  function updateLinePaintAndFilter() {
+    if (!map.getLayer("transit-lines-main")) return;
+
+    const modeFilter = currentMode === "all" ? true : ["==", ["get", "mode"], currentMode];
+    const notTjFilter = ["all", modeFilter, ["!=", ["get", "mode"], "tj"]];
+    const tjFilter = ["all", modeFilter, ["==", ["get", "mode"], "tj"]];
+
+    map.setFilter("transit-lines-casing", notTjFilter);
+    map.setFilter("transit-lines-main", notTjFilter);
+    map.setFilter("transit-lines-tj", tjFilter);
+
+    const dimmed = Boolean(activeRoute || selectedLineId || focusedLineIds);
+    const activeIds = selectedLineId
+      ? [selectedLineId]
+      : focusedLineIds
+        ? Array.from(focusedLineIds)
+        : [];
+
+    const isActiveExpr = activeIds.length
+      ? ["in", ["get", "id"], ["literal", activeIds]]
+      : false;
+    const isHoverExpr =
+      hoveredLineId && !dimmed ? ["==", ["get", "id"], hoveredLineId] : false;
+
+    const lineOpacity = dimmed
+      ? ["case", isActiveExpr, 1, 0.14]
+      : ["case", isHoverExpr, 1, 0.9];
+    const casingOpacity = dimmed ? ["case", isActiveExpr, 0.95, 0.18] : 0.9;
+
+    const lineWidth = [
+      "case",
+      isActiveExpr,
+      ["+", ["get", "baseWidth"], 2],
+      isHoverExpr,
+      ["+", ["get", "baseWidth"], 1.2],
+      ["get", "baseWidth"],
+    ];
+
+    map.setPaintProperty("transit-lines-casing", "line-opacity", casingOpacity);
+    map.setPaintProperty("transit-lines-main", "line-opacity", lineOpacity);
+    map.setPaintProperty("transit-lines-main", "line-width", lineWidth);
+    map.setPaintProperty("transit-lines-tj", "line-opacity", lineOpacity);
+    map.setPaintProperty("transit-lines-tj", "line-width", lineWidth);
+  }
+
+  function syncRouteSource() {
+    const lineSrc = map.getSource("active-route-lines");
+    const stopSrc = map.getSource("active-route-stops");
+    if (!lineSrc || !stopSrc) return;
+    const built = buildRouteGeoJson(activeRoute);
+    lineSrc.setData(built.lines);
+    stopSrc.setData(built.stops);
+  }
+
+  function syncUserLocationSource() {
+    const accSrc = map.getSource("user-location-acc");
+    const dotSrc = map.getSource("user-location-dot");
+    if (!accSrc || !dotSrc) return;
+    const built = buildUserLocationGeoJson(userLocState);
+    accSrc.setData(built.acc);
+    dotSrc.setData(built.dot);
+  }
+
+  function attachTransitLayers() {
+    tune3DBuildings();
+
+    const bg = resolveWebGLColor("--background");
+    const lineData = buildLinesGeoJson();
+
+    map.addSource("transit-lines", { type: "geojson", data: lineData });
+
+    map.addLayer({
+      id: "transit-lines-casing",
+      type: "line",
+      source: "transit-lines",
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": bg,
+        "line-width": ["get", "casingWidth"],
+        "line-opacity": 0.9,
+      },
+    });
+
+    map.addLayer({
+      id: "transit-lines-main",
+      type: "line",
+      source: "transit-lines",
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": ["get", "color"],
+        "line-width": ["get", "baseWidth"],
+        "line-opacity": 0.9,
+      },
+    });
+
+    map.addLayer({
+      id: "transit-lines-tj",
+      type: "line",
+      source: "transit-lines",
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": ["get", "color"],
+        "line-width": ["get", "baseWidth"],
+        "line-opacity": 0.9,
+        "line-dasharray": [0.2, 1.8],
+      },
+    });
+
+    const routeData = buildRouteGeoJson(activeRoute);
+    map.addSource("active-route-lines", { type: "geojson", data: routeData.lines });
+    map.addSource("active-route-stops", { type: "geojson", data: routeData.stops });
+
+    map.addLayer({
+      id: "active-route-casing",
+      type: "line",
+      source: "active-route-lines",
+      filter: ["==", ["get", "kind"], "ride"],
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": bg,
+        "line-width": 10,
+        "line-opacity": 0.95,
+      },
+    });
+
+    map.addLayer({
+      id: "active-route-ride",
+      type: "line",
+      source: "active-route-lines",
+      filter: ["==", ["get", "kind"], "ride"],
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": ["get", "color"],
+        "line-width": 6,
+        "line-opacity": 1,
+      },
+    });
+
+    map.addLayer({
+      id: "active-route-walk",
+      type: "line",
+      source: "active-route-lines",
+      filter: ["==", ["get", "kind"], "walk"],
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": ["get", "color"],
+        "line-width": 4,
+        "line-opacity": 0.75,
+        "line-dasharray": [1, 1.8],
+      },
+    });
+
+    map.addLayer({
+      id: "active-route-stops",
+      type: "circle",
+      source: "active-route-stops",
+      paint: {
+        "circle-radius": 4.5,
+        "circle-color": ["get", "fill"],
+        "circle-stroke-width": 2.5,
+        "circle-stroke-color": ["get", "stroke"],
+      },
+    });
+
+    const locData = buildUserLocationGeoJson(userLocState);
+    map.addSource("user-location-acc", { type: "geojson", data: locData.acc });
+    map.addSource("user-location-dot", { type: "geojson", data: locData.dot });
+
+    map.addLayer({
+      id: "user-location-acc-fill",
+      type: "fill",
+      source: "user-location-acc",
+      paint: {
+        "fill-color": ["get", "stroke"],
+        "fill-opacity": ["get", "fillOpacity"],
+      },
+    });
+
+    map.addLayer({
+      id: "user-location-acc-line",
+      type: "line",
+      source: "user-location-acc",
+      paint: {
+        "line-color": ["get", "stroke"],
+        "line-width": 1.2,
+        "line-opacity": 0.6,
+      },
+    });
+
+    map.addLayer({
+      id: "user-location-dot",
+      type: "circle",
+      source: "user-location-dot",
+      paint: {
+        "circle-radius": 8,
+        "circle-color": ["get", "card"],
+        "circle-stroke-width": 3,
+        "circle-stroke-color": ["get", "stroke"],
+      },
+    });
+
+    updateLinePaintAndFilter();
   }
 
   function buildPopup(st) {
@@ -208,17 +599,17 @@ export function createTransitMap(container, data, callbacks = {}) {
       meta.kind === "halte"
         ? "Halte"
         : !isOperational
-        ? "Stasiun"
-        : topo?.isTransit
-        ? "Stasiun transit"
-        : topo?.isTerminus
-        ? "Stasiun awal/akhir"
-        : "Stasiun";
+          ? "Stasiun"
+          : topo?.isTransit
+            ? "Stasiun transit"
+            : topo?.isTerminus
+              ? "Stasiun awal/akhir"
+              : "Stasiun";
     const sub = !isOperational
       ? `${kindLabel} · Belum beroperasi`
       : lines.length
-      ? `${kindLabel} · ${lines.length} jalur${topo?.isTransit ? " (dalam stasiun)" : ""}`
-      : kindLabel;
+        ? `${kindLabel} · ${lines.length} jalur${topo?.isTransit ? " (dalam stasiun)" : ""}`
+        : kindLabel;
     const connectNote =
       isOperational && topo?.connectNames?.length
         ? `Sambungan jalan kaki: ${topo.connectNames.join(", ")}`
@@ -228,7 +619,6 @@ export function createTransitMap(container, data, callbacks = {}) {
       : "";
     const codes = getStationCodes(st);
 
-    // Susun daftar bulatan rute: utamakan urutan kode resmi (codes), lalu lengkapi jalur lain yang belum bernomor.
     const ringItems = [];
     const seenLineIds = new Set();
     for (const c of codes) {
@@ -321,92 +711,45 @@ export function createTransitMap(container, data, callbacks = {}) {
     if (!popupEl || popupEl.dataset.bound) return;
     popupEl.dataset.bound = "1";
 
-    popupEl.addEventListener("click", async (ev) => {
+    popupEl.addEventListener("click", (ev) => {
       const btn = ev.target.closest("button");
       if (!btn) return;
       if (btn.dataset.line) {
         callbacks.onSelectLine?.(btn.dataset.line);
-        map.closePopup();
+        closePopup();
       } else if (btn.dataset.sched) {
         callbacks.onSelectStation?.(btn.dataset.sched);
-        map.closePopup();
+        closePopup();
       } else if (btn.dataset.origin) {
         callbacks.onSetOrigin?.(btn.dataset.origin);
-        map.closePopup();
+        closePopup();
       } else if (btn.dataset.dest) {
         callbacks.onSetDest?.(btn.dataset.dest);
-        map.closePopup();
+        closePopup();
       }
     });
   }
 
-  // Bangun layer lin dan stasiun
-  const casingColor = cssToken("--background");
-  for (const line of data.lines || []) {
-    lineById[line.id] = line;
-    const stroke = lineStroke(line);
-    const paths = [];
-    const casing = [];
-
-    for (const path of line.paths || []) {
-      if (!path || path.length < 2) continue;
-      const isBus = line.mode === "tj" || line.mode === "bsd";
-      const casingLayer = L.polyline(path, {
-        pane: "transitCasing",
-        color: casingColor,
-        weight: line.mode === "tj" ? 0 : line.mode === "bsd" ? 7 : 8,
-        opacity: 0.9,
-        smoothFactor: 0.25,
-        interactive: false,
-        className: "line-casing",
-      });
-      const mainLayer = L.polyline(path, {
-        color: stroke,
-        weight: isBus ? 4 : 5,
-        opacity: 0.9,
-        smoothFactor: 0.25,
-        lineCap: "round",
-        lineJoin: "round",
-        dashArray: line.mode === "tj" ? "1 7" : null,
-        className: `transit-line line--${line.mode}`,
-      });
-
-      mainLayer.on({
-        click: (e) => {
-          L.DomEvent.stopPropagation(e);
-          callbacks.onSelectLine?.(line.id, { fromMap: true });
-        },
-        mouseover: () => {
-          if (selectedLineId !== line.id && !activeRoute) {
-            const w = isBus ? 5.5 : 6;
-            lineLayers[line.id]?.paths.forEach((p) => p.setStyle({ weight: w, opacity: 1 }));
-          }
-        },
-        mouseout: () => {
-          if (selectedLineId !== line.id && !activeRoute) {
-            const w = isBus ? 4 : 5;
-            lineLayers[line.id]?.paths.forEach((p) => p.setStyle({ weight: w, opacity: 0.9 }));
-          }
-        },
-      });
-
-      mainLayer.bindTooltip(getLineDisplayName(line), {
-        sticky: true,
-        direction: "top",
-        className: "halte-label",
-        opacity: 1,
-      });
-
-      casingLayer.addTo(casingGroup);
-      mainLayer.addTo(lineGroup);
-      paths.push(mainLayer);
-      casing.push(casingLayer);
-    }
-    lineLayers[line.id] = { paths, casing };
+  function openStationPopup(st) {
+    closePopup();
+    const popup = new maplibregl.Popup({
+      maxWidth: "310px",
+      closeButton: true,
+      offset: 14,
+      className: "ptj-station-popup",
+    })
+      .setLngLat([st.lng, st.lat])
+      .setHTML(buildPopup(st))
+      .addTo(map);
+    activePopup = popup;
+    bindPopupActions(popup.getElement());
+    popup.on("close", () => {
+      if (activePopup === popup) activePopup = null;
+    });
   }
 
+  // Bangun marker stasiun & halte (DOM Marker bertahan saat setBasemap / setStyle)
   for (const st of data.stations || []) {
-    stationById[st.id] = st;
     const meta = MODE_META[st.mode] || MODE_META.tj;
     const isHalte = meta.kind === "halte";
     const isOperational = isStationOperational(st);
@@ -421,270 +764,353 @@ export function createTransitMap(container, data, callbacks = {}) {
     };
 
     let markerHtml;
-    let iconSize;
-    let zOff = 0;
+    let zOff = 10;
 
     if (isHalte) {
       const iconPath = getModeIconPath(st.mode);
-      iconSize = [18, 18];
       markerHtml = `<div class="ptj-map-icon ptj-map-icon--halte" style="--ptj-marker-color:var(${topo.primaryVar});background:var(${topo.primaryVar})"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="${iconPath}"/></svg></div>`;
     } else if (!isOperational) {
-      // Stasiun belum beroperasi: lingkaran abu-abu dengan garis putus-putus
-      iconSize = [14, 14];
-      zOff = -10;
+      zOff = 5;
       markerHtml = `<div class="ptj-stn ptj-stn--inactive"></div>`;
     } else if (topo.isTransit) {
-      // Stasiun transit dalam stasiun: kapsul putih berbingkai gelap berisi titik warna tiap lin
       const dots = topo.dots.slice(0, 3);
       const dotsHtml = dots
         .map((d) => `<span class="ptj-stn-dot" style="background:var(${d.varName})"></span>`)
         .join("");
-      const w = dots.length >= 3 ? 38 : 28;
-      iconSize = [w, 18];
-      zOff = 120;
+      zOff = 30;
       markerHtml = `<div class="ptj-stn ptj-stn--transit${
         topo.isTerminus ? " ptj-stn--terminus-hub" : ""
       }">${dotsHtml}</div>`;
     } else if (topo.isTerminus) {
-      // Stasiun awal/akhir: cincin ganda (bingkai gelap + inti warna lin)
-      iconSize = [18, 18];
-      zOff = 60;
+      zOff = 20;
       markerHtml = `<div class="ptj-stn ptj-stn--terminus" style="--ptj-marker-color:var(${topo.primaryVar})"><span class="ptj-stn-core"></span></div>`;
     } else {
-      // Stasiun reguler: lingkaran putih dengan garis tepi warna lin
-      iconSize = [14, 14];
       markerHtml = `<div class="ptj-stn ptj-stn--regular" style="--ptj-marker-color:var(${topo.primaryVar})"></div>`;
     }
 
-    baseZIndex[st.id] = zOff;
     const roleCls = `station--${topo.role}${topo.isConnecting ? " station--connecting" : ""}`;
-    const marker = L.marker([st.lat, st.lng], {
-      zIndexOffset: zOff,
-      icon: L.divIcon({
-        className: `station-marker station--${st.mode} ${roleCls}`,
-        html: markerHtml,
-        iconSize,
-        iconAnchor: [iconSize[0] / 2, iconSize[1] / 2],
-      }),
-      bubblingMouseEvents: false,
-    });
+    const el = document.createElement("div");
+    el.className = `station-marker station--${st.mode} ${roleCls}`;
+    el.style.zIndex = String(zOff);
+    el.setAttribute("role", "button");
+    el.setAttribute("tabindex", "0");
+    el.setAttribute("aria-label", isOperational ? st.name : `${st.name} (belum beroperasi)`);
 
-    marker.bindPopup(() => buildPopup(st), { maxWidth: 310, minWidth: 248, closeButton: true });
-    marker.bindTooltip(isOperational ? st.name : `${st.name} (belum beroperasi)`, {
-      permanent: !isHalte,
-      direction: isHalte ? "top" : "right",
-      offset: isHalte ? [0, -10] : [Math.round(iconSize[0] / 2) + 4, 0],
-      className: isHalte
-        ? "halte-label"
-        : !isOperational
-        ? "station-label station-label--inactive"
-        : topo.isTransit
+    const labelCls = !isOperational
+      ? "station-label station-label--inactive"
+      : topo.isTransit
         ? "station-label station-label--transit"
-        : "station-label",
-      opacity: 1,
-    });
+        : "station-label";
+    const labelHtml = !isHalte
+      ? `<span class="${labelCls}">${escapeHtml(
+          isOperational ? st.name : `${st.name} (belum beroperasi)`
+        )}</span>`
+      : "";
+    el.innerHTML = `${markerHtml}${labelHtml}`;
 
-    marker.on("click", () => {
-      if (isMobile()) map.closePopup();
+    const handleActivate = (ev) => {
+      ev.stopPropagation();
+      if (!isMobile()) openStationPopup(st);
+      else closePopup();
       callbacks.onSelectStation?.(st.id, { fromMap: true });
+    };
+
+    el.addEventListener("click", handleActivate);
+    el.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        handleActivate(ev);
+      }
     });
 
-    markers[st.id] = marker;
-    if (isHalte) marker.addTo(halteGroup);
-    else marker.addTo(stationGroup);
+    if (isHalte) {
+      el.addEventListener("mouseenter", () => showHoverTooltip([st.lng, st.lat], st.name));
+      el.addEventListener("mouseleave", hideHoverTooltip);
+    }
+
+    const marker = new maplibregl.Marker({ element: el, anchor: "center" })
+      .setLngLat([st.lng, st.lat])
+      .addTo(map);
+
+    stationEntries[st.id] = {
+      marker,
+      el,
+      isHalte,
+      mode: st.mode,
+      baseZ: zOff,
+    };
   }
 
-  map.on("popupopen", (e) => bindPopupActions(e.popup?.getElement()));
-  map.on("zoomend", updateZoomDependent);
+  function updateMarkerVisibility() {
+    const z = map.getZoom();
+    const forceHalte =
+      currentMode === "bsd" ||
+      (selectedLineId && MODE_META[lineById[selectedLineId]?.mode]?.kind === "halte");
+    const showHalte = z >= 13 || forceHalte;
+
+    for (const entry of Object.values(stationEntries)) {
+      const modeOk = currentMode === "all" || entry.mode === currentMode;
+      const visible = modeOk && (!entry.isHalte || showHalte);
+      entry.el.style.display = visible ? "" : "none";
+    }
+  }
+
+  function updateZoomDependent() {
+    const z = map.getZoom();
+    container.classList.toggle("map-zoom-compact", z <= 12);
+    container.classList.toggle("map-zoom-mid", z > 12 && z < 14);
+    container.classList.toggle("show-station-labels", z >= 14);
+    updateMarkerVisibility();
+  }
+
+  function emitViewChange() {
+    const is3D = map.getPitch() >= 15;
+    const bearing = Math.round(map.getBearing());
+    if (is3D !== lastViewIs3D || bearing !== lastViewBearing) {
+      lastViewIs3D = is3D;
+      lastViewBearing = bearing;
+      callbacks.onViewChange?.({ is3D, bearing });
+    }
+  }
+
+  // Event interaksi layer WebGL (klik & hover jalur transit + rute aktif)
+  const lineLayerIds = ["transit-lines-main", "transit-lines-tj"];
+  map.on("click", (e) => {
+    const hits = map.queryRenderedFeatures(e.point, {
+      layers: lineLayerIds.filter((id) => map.getLayer(id)),
+    });
+    if (hits.length) {
+      const lineId = hits[0].properties?.id;
+      if (lineId) callbacks.onSelectLine?.(lineId, { fromMap: true });
+    }
+  });
+
+  map.on("mousemove", (e) => {
+    const routeLayers = ["active-route-stops", "active-route-ride", "active-route-walk"].filter(
+      (id) => map.getLayer(id)
+    );
+    if (routeLayers.length) {
+      const routeHits = map.queryRenderedFeatures(e.point, { layers: routeLayers });
+      if (routeHits.length) {
+        map.getCanvas().style.cursor = "pointer";
+        const props = routeHits[0].properties || {};
+        const txt = props.name || props.label;
+        if (txt) showHoverTooltip(e.lngLat, txt);
+        if (hoveredLineId) {
+          hoveredLineId = null;
+          updateLinePaintAndFilter();
+        }
+        return;
+      }
+    }
+
+    const activeLineLayers = lineLayerIds.filter((id) => map.getLayer(id));
+    if (activeLineLayers.length) {
+      const lineHits = map.queryRenderedFeatures(e.point, { layers: activeLineLayers });
+      if (lineHits.length) {
+        const props = lineHits[0].properties || {};
+        map.getCanvas().style.cursor = "pointer";
+        if (props.name) showHoverTooltip(e.lngLat, props.name);
+        if (hoveredLineId !== props.id) {
+          hoveredLineId = props.id || null;
+          updateLinePaintAndFilter();
+        }
+        return;
+      }
+    }
+
+    map.getCanvas().style.cursor = "";
+    hideHoverTooltip();
+    if (hoveredLineId) {
+      hoveredLineId = null;
+      updateLinePaintAndFilter();
+    }
+  });
+
+  map.on("mouseout", () => {
+    hideHoverTooltip();
+    if (hoveredLineId) {
+      hoveredLineId = null;
+      updateLinePaintAndFilter();
+    }
+  });
+
+  map.on("style.load", attachTransitLayers);
+  map.on("zoom", updateZoomDependent);
+  map.on("pitch", emitViewChange);
+  map.on("rotate", emitViewChange);
+  map.on("moveend", emitViewChange);
   map.on("dragstart", () => callbacks.onMapDragStart?.());
   updateZoomDependent();
 
+  function fitPoints(points, { maxZoom = 15 } = {}) {
+    if (!points.length) return;
+    const bounds = new maplibregl.LngLatBounds();
+    for (const pt of points) bounds.extend(pt);
+    if (bounds.isEmpty()) return;
+    map.fitBounds(bounds, {
+      padding: {
+        top: 68,
+        left: 48,
+        right: 48,
+        bottom: isMobile() ? 240 : 68,
+      },
+      duration: animMs(550),
+      maxZoom,
+    });
+  }
+
+  function setBasemap(kind) {
+    const resolved = BASEMAPS[kind] ? kind : "light";
+    if (currentBasemap === resolved) return;
+    currentBasemap = resolved;
+    const cfg = BASEMAPS[resolved];
+    map.setStyle(cfg.url || cfg.getStyle());
+  }
+
   function refreshColors() {
-    const bg = cssToken("--background");
-    for (const line of data.lines || []) {
-      const stroke = lineStroke(line);
-      const bundle = lineLayers[line.id];
-      if (!bundle) continue;
-      bundle.casing.forEach((c) => c.setStyle({ color: bg }));
-      bundle.paths.forEach((p) => p.setStyle({ color: stroke }));
+    colorCache.clear();
+    const src = map.getSource("transit-lines");
+    if (src) src.setData(buildLinesGeoJson());
+    if (map.getLayer("transit-lines-casing")) {
+      map.setPaintProperty("transit-lines-casing", "line-color", resolveWebGLColor("--background"));
     }
-    if (activeRoute) highlightRoute(activeRoute, { fit: false });
+    if (map.getLayer("active-route-casing")) {
+      map.setPaintProperty("active-route-casing", "line-color", resolveWebGLColor("--background"));
+    }
+    if (map.getLayer("ptj-3d-buildings")) {
+      map.setPaintProperty("ptj-3d-buildings", "fill-extrusion-color", resolveWebGLColor("--muted"));
+    }
+    if (activeRoute) syncRouteSource();
+    if (userLocState) syncUserLocationSource();
   }
 
   function setMode(mode, { fit = false } = {}) {
-    const show = (m) => mode === "all" || mode === m;
-    for (const l of data.lines || []) {
-      const bundle = lineLayers[l.id];
-      if (!bundle) continue;
-      const on = show(l.mode);
-      for (const c of bundle.casing) {
-        if (on && !casingGroup.hasLayer(c)) c.addTo(casingGroup);
-        if (!on && casingGroup.hasLayer(c)) casingGroup.removeLayer(c);
-      }
-      for (const p of bundle.paths) {
-        if (on && !lineGroup.hasLayer(p)) p.addTo(lineGroup);
-        if (!on && lineGroup.hasLayer(p)) lineGroup.removeLayer(p);
-      }
-    }
-    for (const s of data.stations || []) {
-      const meta = MODE_META[s.mode] || MODE_META.tj;
-      const target = meta.kind === "halte" ? halteGroup : stationGroup;
-      const m = markers[s.id];
-      if (!m) continue;
-      const on = show(s.mode);
-      if (on && !target.hasLayer(m)) m.addTo(target);
-      if (!on && target.hasLayer(m)) target.removeLayer(m);
-    }
+    currentMode = mode || "all";
+    updateLinePaintAndFilter();
+    updateMarkerVisibility();
 
-    if (mode === "bsd" && !map.hasLayer(halteGroup)) {
-      halteGroup.addTo(map);
-    }
-    if (fit && mode !== "all") {
-      const bounds = L.latLngBounds([]);
+    if (fit && currentMode !== "all") {
+      const pts = [];
       for (const l of data.lines || []) {
-        if (l.mode !== mode) continue;
-        (l.paths || []).forEach((p) => p.forEach((pt) => bounds.extend(pt)));
+        if (l.mode !== currentMode) continue;
+        (l.paths || []).forEach((p) => p.forEach((pt) => pts.push(toLngLat(pt))));
       }
-      if (bounds.isValid()) {
-        map.fitBounds(bounds, {
-          paddingTopLeft: [36, 48],
-          paddingBottomRight: [36, isMobile() ? 220 : 48],
-          animate: !reduceMotion,
-          maxZoom: 14,
-        });
-      }
+      fitPoints(pts, { maxZoom: 14 });
     }
   }
 
   function clearFocusHalo() {
     if (focusHaloMarker) {
-      map.removeLayer(focusHaloMarker);
+      focusHaloMarker.remove();
       focusHaloMarker = null;
     }
   }
 
   function clearRouteOverlay() {
     activeRoute = null;
-    routeGroup.clearLayers();
+    while (routeMarkers.length) routeMarkers.pop().remove();
+    syncRouteSource();
   }
 
   function clearHighlights() {
     selectedLineId = null;
+    focusedLineIds = null;
     clearRouteOverlay();
     clearFocusHalo();
     container.classList.remove("map-dimmed");
-    for (const [id, bundle] of Object.entries(lineLayers)) {
-      const mode = lineById[id]?.mode;
-      const isBus = mode === "tj" || mode === "bsd";
-      bundle.paths.forEach((p) => {
-        p._path?.classList.remove("is-selected");
-        p.setStyle({ weight: isBus ? 4 : 5, opacity: 0.9 });
-      });
+    for (const entry of Object.values(stationEntries)) {
+      entry.el.classList.remove("is-related");
+      entry.el.style.zIndex = String(entry.baseZ);
     }
-    container.querySelectorAll(".station-marker.is-related").forEach((m) => m.classList.remove("is-related"));
-    for (const [sid, m] of Object.entries(markers)) m.setZIndexOffset(baseZIndex[sid] || 0);
+    updateLinePaintAndFilter();
+    updateMarkerVisibility();
   }
 
   function fitLine(lineId) {
     const line = lineById[lineId];
     if (!line) return;
-    const bounds = L.latLngBounds([]);
-    (line.paths || []).forEach((p) => p.forEach((pt) => bounds.extend(pt)));
-    if (bounds.isValid()) {
-      map.fitBounds(bounds, {
-        paddingTopLeft: [36, 48],
-        paddingBottomRight: [36, isMobile() ? 220 : 48],
-        animate: !reduceMotion,
-        maxZoom: 15,
-      });
-    }
+    const pts = [];
+    (line.paths || []).forEach((p) => p.forEach((pt) => pts.push(toLngLat(pt))));
+    fitPoints(pts, { maxZoom: 15 });
   }
 
   function highlightLine(lineId, { fit = true } = {}) {
     clearRouteOverlay();
     clearFocusHalo();
-    map.closePopup();
+    closePopup();
     selectedLineId = lineId;
+    focusedLineIds = null;
     container.classList.add("map-dimmed");
-    for (const [id, bundle] of Object.entries(lineLayers)) {
-      const on = id === lineId;
-      const mode = lineById[id]?.mode;
-      const isBus = mode === "tj" || mode === "bsd";
-      bundle.paths.forEach((p) => {
-        p._path?.classList.toggle("is-selected", on);
-        p.setStyle({
-          weight: on ? (isBus ? 6 : 7) : isBus ? 4 : 5,
-          opacity: on ? 1 : 0.9,
-        });
-        if (on) p.bringToFront();
-      });
-    }
-    if (MODE_META[lineById[lineId]?.mode]?.kind === "halte" && !map.hasLayer(halteGroup)) {
-      halteGroup.addTo(map);
-    }
+
     const relatedIds = new Set(lineById[lineId]?.stations || []);
-    for (const [sid, m] of Object.entries(markers)) {
+    for (const [sid, entry] of Object.entries(stationEntries)) {
       const rel = relatedIds.has(sid);
-      m.getElement()?.classList.toggle("is-related", rel);
-      m.setZIndexOffset(rel ? 240 + (baseZIndex[sid] || 0) : baseZIndex[sid] || 0);
+      entry.el.classList.toggle("is-related", rel);
+      entry.el.style.zIndex = String(rel ? 50 + entry.baseZ : entry.baseZ);
     }
+    updateLinePaintAndFilter();
+    updateMarkerVisibility();
     if (fit) fitLine(lineId);
   }
 
   function focusStation(stationId, { openPopup = true } = {}) {
     const st = stationById[stationId];
     if (!st) return;
-    const meta = MODE_META[st.mode] || MODE_META.tj;
-    const target = meta.kind === "halte" ? halteGroup : stationGroup;
-    if (!map.hasLayer(target)) target.addTo(map);
 
-    if (map.getZoom() < 14) map.setView([st.lat, st.lng], 15, { animate: !reduceMotion });
-    else map.panTo([st.lat, st.lng], { animate: !reduceMotion });
+    map.easeTo({
+      center: [st.lng, st.lat],
+      zoom: Math.max(map.getZoom(), 15),
+      duration: animMs(450),
+    });
 
     const ids = new Set(st.lines || []);
     if (!activeRoute) {
+      selectedLineId = null;
+      focusedLineIds = ids;
       container.classList.add("map-dimmed");
-      for (const [id, bundle] of Object.entries(lineLayers)) {
-        bundle.paths.forEach((p) => p._path?.classList.toggle("is-selected", ids.has(id)));
-      }
+      updateLinePaintAndFilter();
     }
-    container.querySelectorAll(".station-marker.is-related").forEach((m) => m.classList.remove("is-related"));
-    for (const [sid, m] of Object.entries(markers)) m.setZIndexOffset(baseZIndex[sid] || 0);
-    markers[stationId]?.getElement()?.classList.add("is-related");
-    markers[stationId]?.setZIndexOffset(300);
+
+    for (const entry of Object.values(stationEntries)) {
+      entry.el.classList.remove("is-related");
+      entry.el.style.zIndex = String(entry.baseZ);
+    }
+    const targetEntry = stationEntries[stationId];
+    if (targetEntry) {
+      targetEntry.el.style.display = "";
+      targetEntry.el.classList.add("is-related");
+      targetEntry.el.style.zIndex = "80";
+    }
 
     clearFocusHalo();
     const isTransitFocus = stationMeta[stationId]?.isTransit;
     const haloW = isTransitFocus ? 44 : 30;
     const haloH = isTransitFocus ? 28 : 30;
-    focusHaloMarker = L.marker([st.lat, st.lng], {
-      interactive: false,
-      zIndexOffset: 400,
-      icon: L.divIcon({
-        className: "ptj-station-halo-wrap",
-        html: `<div class="ptj-station-halo" style="width:${haloW}px;height:${haloH}px"></div>`,
-        iconSize: [haloW, haloH],
-        iconAnchor: [haloW / 2, haloH / 2],
-      }),
-    }).addTo(map);
+    const haloEl = document.createElement("div");
+    haloEl.className = "ptj-station-halo-wrap";
+    haloEl.style.pointerEvents = "none";
+    haloEl.style.zIndex = "90";
+    haloEl.innerHTML = `<div class="ptj-station-halo" style="width:${haloW}px;height:${haloH}px"></div>`;
+    focusHaloMarker = new maplibregl.Marker({ element: haloEl, anchor: "center" })
+      .setLngLat([st.lng, st.lat])
+      .addTo(map);
 
     if (openPopup && !isMobile()) {
-      setTimeout(() => markers[stationId]?.openPopup(), reduceMotion ? 0 : 260);
+      setTimeout(() => openStationPopup(st), animMs(260));
     }
   }
 
   function highlightRoute(route, { fit = true } = {}) {
     clearHighlights();
-    map.closePopup();
+    closePopup();
     if (!route || !route.legs || !route.legs.length) return;
     activeRoute = route;
     container.classList.add("map-dimmed");
+    updateLinePaintAndFilter();
+    syncRouteSource();
 
-    const bounds = L.latLngBounds([]);
-    const bg = cssToken("--background");
-    const fg = cssToken("--foreground");
-    const card = cssToken("--card");
-
+    const fitPts = [];
     const transferPoints = [];
     const specialIds = new Set([route.from.id, route.to.id]);
 
@@ -721,161 +1147,108 @@ export function createTransitMap(container, data, callbacks = {}) {
     for (const leg of route.legs) {
       if (leg.type === "ride") {
         const pts = extractLegPath(leg.line, leg.stops);
-        const stroke = lineStroke(leg.line);
         const vis = getLineVisual(leg.line, leg.line.mode);
-        pts.forEach((pt) => bounds.extend(pt));
+        pts.forEach((pt) => fitPts.push(toLngLat(pt)));
 
-        L.polyline(pts, {
-          color: bg,
-          weight: 10,
-          opacity: 0.95,
-          smoothFactor: 0.25,
-          interactive: false,
-        }).addTo(routeGroup);
-
-        L.polyline(pts, {
-          color: stroke,
-          weight: 6,
-          opacity: 1,
-          smoothFactor: 0.25,
-          lineCap: "round",
-          lineJoin: "round",
-        })
-          .bindTooltip(`${getLineDisplayName(leg.line)} (${leg.stops.length - 1} pemberhentian)`, {
-            sticky: true,
-            className: "halte-label",
-          })
-          .addTo(routeGroup);
-
-        // Lencana kode lin ringkas di titik tengah segmen panjang (>= 5 stasiun) agar tidak bertabrakan dengan penanda ujung/transit
         if (leg.stops.length >= 5 && pts.length >= 2 && vis.code) {
           const midPt = pts[Math.floor(pts.length / 2)];
           const isSquare = vis.shape === "square";
           const codeLabel = escapeHtml(String(vis.code).slice(0, 3));
-          L.marker(midPt, {
-            interactive: false,
-            zIndexOffset: 380,
-            icon: L.divIcon({
-              className: "ptj-route-leg-badge-wrap",
-              html: `<div class="ptj-route-leg-badge${
-                isSquare ? " ptj-route-leg-badge--square" : ""
-              }" style="border-color:var(${vis.varName})">${codeLabel}</div>`,
-              iconSize: [22, 22],
-              iconAnchor: [11, 11],
-            }),
-          }).addTo(routeGroup);
-        }
-
-        for (const st of leg.stops) {
-          if (specialIds.has(st.id)) continue;
-          L.circleMarker([st.lat, st.lng], {
-            radius: 4.5,
-            weight: 2.5,
-            color: stroke,
-            fillColor: card,
-            fillOpacity: 1,
-          })
-            .bindTooltip(st.name, { direction: "top", offset: [0, -6], className: "halte-label" })
-            .addTo(routeGroup);
+          const el = document.createElement("div");
+          el.className = "ptj-route-leg-badge-wrap";
+          el.style.pointerEvents = "none";
+          el.style.zIndex = "95";
+          el.innerHTML = `<div class="ptj-route-leg-badge${
+            isSquare ? " ptj-route-leg-badge--square" : ""
+          }" style="border-color:var(${vis.varName})">${codeLabel}</div>`;
+          routeMarkers.push(
+            new maplibregl.Marker({ element: el, anchor: "center" })
+              .setLngLat(toLngLat(midPt))
+              .addTo(map)
+          );
         }
       } else if (leg.type === "walk") {
-        const pts = [
-          [leg.from.lat, leg.from.lng],
-          [leg.to.lat, leg.to.lng],
-        ];
-        pts.forEach((pt) => bounds.extend(pt));
-        L.polyline(pts, {
-          color: fg,
-          weight: 4,
-          opacity: 0.75,
-          dashArray: "4 7",
-        })
-          .bindTooltip(`Jalan kaki ~${leg.meters} m (${leg.minutes} mnt)`, {
-            sticky: true,
-            className: "halte-label",
-          })
-          .addTo(routeGroup);
+        fitPts.push([leg.from.lng, leg.from.lat], [leg.to.lng, leg.to.lat]);
       }
     }
 
-    // Penanda stasiun transit (selaras gaya kapsul stasiun transit peta; detail tampil saat hover/klik agar peta bersih)
+    // Penanda stasiun transit
     for (const tp of transferPoints) {
-      const tpMarker = L.marker([tp.station.lat, tp.station.lng], {
-        zIndexOffset: 460,
-        icon: L.divIcon({
-          className: "ptj-route-transfer-wrap",
-          html: `<div class="ptj-route-transfer"><span class="ptj-route-transfer-dot" style="background:var(${tp.fromVis.varName})"></span><span class="ptj-route-transfer-dot" style="background:var(${tp.toVis.varName})"></span></div>`,
-          iconSize: [32, 18],
-          iconAnchor: [16, 9],
-        }),
-      }).addTo(routeGroup);
-
+      const el = document.createElement("div");
+      el.className = "ptj-route-transfer-wrap";
+      el.style.zIndex = "100";
+      el.style.cursor = "pointer";
+      el.innerHTML = `<div class="ptj-route-transfer"><span class="ptj-route-transfer-dot" style="background:var(${tp.fromVis.varName})"></span><span class="ptj-route-transfer-dot" style="background:var(${tp.toVis.varName})"></span></div>`;
       const walkTxt = tp.walkMeters > 0 ? ` · jalan ~${tp.walkMeters} m` : "";
-      tpMarker.bindTooltip(
-        `Transit: ${tp.station.name} (${tp.fromVis.code || ""} → ${tp.toVis.code || ""})${walkTxt}`,
-        { direction: "top", offset: [0, -11], className: "halte-label", opacity: 1 }
+      const tipText = `Transit: ${tp.station.name} (${tp.fromVis.code || ""} → ${tp.toVis.code || ""})${walkTxt}`;
+      el.addEventListener("mouseenter", () =>
+        showHoverTooltip([tp.station.lng, tp.station.lat], tipText)
       );
-      tpMarker.on("click", () => callbacks.onSelectStation?.(tp.station.id, { fromMap: true }));
-    }
-
-    // Penanda Keberangkatan (1:1 dengan ikon Dari di panel: lingkaran konsentris primary)
-    const startMarker = L.marker([route.from.lat, route.from.lng], {
-      zIndexOffset: 520,
-      icon: L.divIcon({
-        className: "ptj-route-origin-wrap",
-        html: `<div class="ptj-route-origin"><span class="ptj-route-origin-halo"></span><span class="ptj-route-origin-ring"><span class="ptj-route-origin-dot"></span></span></div>`,
-        iconSize: [24, 24],
-        iconAnchor: [12, 12],
-      }),
-    }).addTo(routeGroup);
-
-    startMarker.bindTooltip(
-      `<span class="ptj-rc-name">${escapeHtml(route.from.name)}</span>${
-        route.departTime ? `<span class="ptj-rc-time">${escapeHtml(route.departTime)}</span>` : ""
-      }`,
-      {
-        permanent: true,
-        direction: "bottom",
-        offset: [0, 12],
-        className: "ptj-route-callout ptj-route-callout--start",
-        opacity: 1,
-      }
-    );
-    startMarker.on("click", () => callbacks.onSelectStation?.(route.from.id, { fromMap: true }));
-
-    // Penanda Tujuan (1:1 dengan ikon Tujuan di panel: pin tetes air destructive berinti putih)
-    const endMarker = L.marker([route.to.lat, route.to.lng], {
-      zIndexOffset: 530,
-      icon: L.divIcon({
-        className: "ptj-route-dest-wrap",
-        html: `<div class="ptj-route-dest"><svg viewBox="0 0 28 36" fill="none" aria-hidden="true"><path d="M14 2C7.92 2 3 6.92 3 13c0 7.9 9.75 18.2 10.4 18.88a.85.85 0 0 0 1.2 0C15.25 31.2 25 20.9 25 13 25 6.92 20.08 2 14 2Z" fill="var(--destructive)" stroke="var(--card)" stroke-width="2.5"/><circle cx="14" cy="13" r="4" fill="var(--card)"/></svg></div>`,
-        iconSize: [28, 36],
-        iconAnchor: [14, 33],
-      }),
-    }).addTo(routeGroup);
-
-    endMarker.bindTooltip(
-      `<span class="ptj-rc-name">${escapeHtml(route.to.name)}</span>${
-        route.arriveTime ? `<span class="ptj-rc-time">~${escapeHtml(route.arriveTime)}</span>` : ""
-      }`,
-      {
-        permanent: true,
-        direction: "bottom",
-        offset: [0, 8],
-        className: "ptj-route-callout ptj-route-callout--end",
-        opacity: 1,
-      }
-    );
-    endMarker.on("click", () => callbacks.onSelectStation?.(route.to.id, { fromMap: true }));
-
-    if (fit && bounds.isValid()) {
-      map.fitBounds(bounds, {
-        paddingTopLeft: [56, 68],
-        paddingBottomRight: [56, isMobile() ? 240 : 68],
-        animate: !reduceMotion,
-        maxZoom: 15,
+      el.addEventListener("mouseleave", hideHoverTooltip);
+      el.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        callbacks.onSelectStation?.(tp.station.id, { fromMap: true });
       });
+      routeMarkers.push(
+        new maplibregl.Marker({ element: el, anchor: "center" })
+          .setLngLat([tp.station.lng, tp.station.lat])
+          .addTo(map)
+      );
     }
+
+    // Penanda Keberangkatan
+    const startEl = document.createElement("div");
+    startEl.className = "ptj-route-origin-wrap";
+    startEl.style.zIndex = "110";
+    startEl.style.cursor = "pointer";
+    startEl.innerHTML = `
+      <div class="ptj-route-origin">
+        <span class="ptj-route-origin-halo"></span>
+        <span class="ptj-route-origin-ring"><span class="ptj-route-origin-dot"></span></span>
+      </div>
+      <div class="ptj-route-callout ptj-route-callout--start">
+        <span class="ptj-rc-name">${escapeHtml(route.from.name)}</span>${
+          route.departTime ? `<span class="ptj-rc-time">${escapeHtml(route.departTime)}</span>` : ""
+        }
+      </div>`;
+    startEl.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      callbacks.onSelectStation?.(route.from.id, { fromMap: true });
+    });
+    routeMarkers.push(
+      new maplibregl.Marker({ element: startEl, anchor: "center" })
+        .setLngLat([route.from.lng, route.from.lat])
+        .addTo(map)
+    );
+
+    // Penanda Tujuan
+    const endEl = document.createElement("div");
+    endEl.className = "ptj-route-dest-wrap";
+    endEl.style.zIndex = "115";
+    endEl.style.cursor = "pointer";
+    endEl.innerHTML = `
+      <div class="ptj-route-dest">
+        <svg viewBox="0 0 28 36" fill="none" aria-hidden="true">
+          <path d="M14 2C7.92 2 3 6.92 3 13c0 7.9 9.75 18.2 10.4 18.88a.85.85 0 0 0 1.2 0C15.25 31.2 25 20.9 25 13 25 6.92 20.08 2 14 2Z" fill="var(--destructive)" stroke="var(--card)" stroke-width="2.5"/>
+          <circle cx="14" cy="13" r="4" fill="var(--card)"/>
+        </svg>
+      </div>
+      <div class="ptj-route-callout ptj-route-callout--end">
+        <span class="ptj-rc-name">${escapeHtml(route.to.name)}</span>${
+          route.arriveTime ? `<span class="ptj-rc-time">~${escapeHtml(route.arriveTime)}</span>` : ""
+        }
+      </div>`;
+    endEl.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      callbacks.onSelectStation?.(route.to.id, { fromMap: true });
+    });
+    routeMarkers.push(
+      new maplibregl.Marker({ element: endEl, anchor: "bottom" })
+        .setLngLat([route.to.lng, route.to.lat])
+        .addTo(map)
+    );
+
+    if (fit) fitPoints(fitPts, { maxZoom: 15 });
   }
 
   function showUserLocation(
@@ -884,71 +1257,39 @@ export function createTransitMap(container, data, callbacks = {}) {
     accuracy,
     { follow = true, lowAccuracy = false, snapped = false } = {}
   ) {
-    const stroke = cssToken(lowAccuracy ? "--muted-foreground" : "--primary");
-    const accRadius = Number.isFinite(accuracy) ? Math.max(10, accuracy) : 50;
-    const statusPrefix = lowAccuracy
-      ? "Sinyal GPS rendah · "
-      : snapped
-        ? "Di jalur aktif · "
-        : "";
-    const popupHtml = `<div class="ptj-popup"><div class="ptj-popup-name">Lokasi Anda</div><div class="ptj-popup-sub">${statusPrefix}Akurasi ±${Math.round(
-      accRadius
-    )} m</div></div>`;
-    const circleFillOpacity = snapped ? 0.06 : 0.1;
-
-    if (locateMarker && locateAccuracy) {
-      locateMarker.setLatLng([lat, lng]);
-      locateMarker.setStyle({ color: stroke, fillColor: cssToken("--card") });
-      locateMarker.setPopupContent(popupHtml);
-      locateAccuracy.setLatLng([lat, lng]);
-      locateAccuracy.setRadius(accRadius);
-      locateAccuracy.setStyle({
-        color: stroke,
-        fillColor: stroke,
-        fillOpacity: circleFillOpacity,
-        dashArray: lowAccuracy ? "4 6" : null,
-      });
-    } else {
-      locateMarker = L.circleMarker([lat, lng], {
-        radius: 8,
-        weight: 3,
-        color: stroke,
-        fillColor: cssToken("--card"),
-        fillOpacity: 1,
-      })
-        .addTo(map)
-        .bindPopup(popupHtml, { minWidth: 160 });
-      locateAccuracy = L.circle([lat, lng], {
-        radius: accRadius,
-        weight: 1,
-        color: stroke,
-        fillOpacity: circleFillOpacity,
-        fillColor: stroke,
-        dashArray: lowAccuracy ? "4 6" : null,
-      }).addTo(map);
-    }
+    userLocState = { lat, lng, accuracy, lowAccuracy, snapped };
+    syncUserLocationSource();
 
     if (follow) {
-      if (map.getZoom() >= 14) {
-        map.panTo([lat, lng], { animate: !reduceMotion });
-      } else {
-        map.flyTo([lat, lng], 14, { duration: reduceMotion ? 0 : 0.8 });
-      }
+      map.easeTo({
+        center: [lng, lat],
+        zoom: Math.max(map.getZoom(), 14),
+        duration: animMs(600),
+      });
     }
   }
 
   function fitAll() {
-    const bounds = L.latLngBounds([]);
+    const pts = [];
     for (const l of data.lines || []) {
-      (l.paths || []).forEach((p) => p.forEach((pt) => bounds.extend(pt)));
+      (l.paths || []).forEach((p) => p.forEach((pt) => pts.push(toLngLat(pt))));
     }
-    if (bounds.isValid()) {
-      map.fitBounds(bounds, {
-        paddingTopLeft: [36, 48],
-        paddingBottomRight: [36, isMobile() ? 220 : 48],
-        animate: !reduceMotion,
-      });
-    }
+    fitPoints(pts, { maxZoom: 14 });
+  }
+
+  function set3D(enabled) {
+    map.easeTo({
+      pitch: enabled ? 52 : 0,
+      ...(enabled ? {} : { bearing: 0 }),
+      duration: animMs(500),
+    });
+  }
+
+  function resetBearing() {
+    map.easeTo({
+      bearing: 0,
+      duration: animMs(350),
+    });
   }
 
   return {
@@ -962,9 +1303,17 @@ export function createTransitMap(container, data, callbacks = {}) {
     clearHighlights,
     showUserLocation,
     fitAll,
-    zoomIn: () => map.zoomIn(),
-    zoomOut: () => map.zoomOut(),
-    invalidateSize: () => map.invalidateSize(),
-    destroy: () => map.remove(),
+    set3D,
+    resetBearing,
+    zoomIn: () => map.zoomIn({ duration: animMs(250) }),
+    zoomOut: () => map.zoomOut({ duration: animMs(250) }),
+    invalidateSize: () => map.resize(),
+    destroy: () => {
+      closePopup();
+      hideHoverTooltip();
+      clearFocusHalo();
+      clearRouteOverlay();
+      map.remove();
+    },
   };
 }
