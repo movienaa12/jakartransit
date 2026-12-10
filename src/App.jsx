@@ -119,7 +119,9 @@ import {
   SIM_DWELL_MS,
   snapPointToPolylines,
   sortLines,
+  ROYALTRANS_LINE_META,
   TJ_LINE_META,
+  TJB_LINE_META,
   TRACKING_SNAPSHOT_STORAGE_KEY,
   updateTrackingDestination,
 } from "@/lib/transit.js";
@@ -200,9 +202,8 @@ function ModeFilterPills({ mode, onChange, elevated = false }) {
       <div
         role="group"
         aria-label="Saring moda transportasi"
-        className={`ptj-no-scrollbar -mx-1 flex items-center gap-2 overflow-x-auto py-0.5 pl-1 ${
-          elevated ? "pr-1" : "pr-7"
-        }`}
+        className={`ptj-no-scrollbar -mx-1 flex items-center gap-2 overflow-x-auto py-0.5 pl-1 ${elevated ? "pr-1" : "pr-7"
+          }`}
       >
         {pills.map((p) => {
           const active = mode === p.id;
@@ -215,19 +216,19 @@ function ModeFilterPills({ mode, onChange, elevated = false }) {
               aria-pressed={active}
               onClick={() => onChange(p.id)}
               className={`h-11 shrink-0 cursor-pointer rounded-full pr-3.5 pl-1.5 text-xs font-bold transition-colors active:scale-95 md:h-9 ${active
-                  ? "border-primary bg-primary text-primary-foreground shadow-sm hover:bg-primary/90"
-                  : elevated
-                    ? "border-border/80 bg-card/95 text-foreground shadow-sm backdrop-blur-md hover:bg-muted dark:bg-card/95 dark:hover:bg-muted"
-                    : "border-border/80 bg-card text-foreground hover:bg-muted dark:bg-card dark:hover:bg-muted"
+                ? "border-primary bg-primary text-primary-foreground shadow-sm hover:bg-primary/90"
+                : elevated
+                  ? "border-border/80 bg-card/95 text-foreground shadow-sm backdrop-blur-md hover:bg-muted dark:bg-card/95 dark:hover:bg-muted"
+                  : "border-border/80 bg-card text-foreground hover:bg-muted dark:bg-card dark:hover:bg-muted"
                 }`}
             >
               <span
                 aria-hidden="true"
                 className={`flex size-6 shrink-0 items-center justify-center rounded-md ${active
-                    ? "bg-primary-foreground/20 text-primary-foreground"
-                    : p.bgClass
-                      ? `${p.bgClass} text-primary-foreground shadow-2xs`
-                      : "bg-muted text-foreground"
+                  ? "bg-primary-foreground/20 text-primary-foreground"
+                  : p.bgClass
+                    ? `${p.bgClass} text-primary-foreground shadow-2xs`
+                    : "bg-muted text-foreground"
                   }`}
               >
                 <ModeIcon mode={p.id} className="size-3.5" />
@@ -648,12 +649,14 @@ export default function App() {
         const kalayang = KALAYANG_LINE_META[l.id];
         const bsd = BSD_LINE_META[l.id];
         const tj = TJ_LINE_META[l.id];
+        const tjb = TJB_LINE_META[l.id];
+        const rt = ROYALTRANS_LINE_META[l.id];
         const hay = normalize(
-          `${getLineDisplayName(l)} ${l.displayName || ""} ${l.ref || ""} ${krl?.code || lrt?.code || kalayang?.code || bsd?.code || tj?.code || ""
-          } ${krl?.colorName || lrt?.colorName || kalayang?.colorName || bsd?.colorName || tj?.colorName || ""} ${lrt?.operator || kalayang?.operator || bsd?.operator || tj?.operator || ""
+          `${getLineDisplayName(l)} ${l.displayName || ""} ${l.ref || ""} ${krl?.code || lrt?.code || kalayang?.code || bsd?.code || tj?.code || tjb?.code || rt?.code || ""
+          } ${krl?.colorName || lrt?.colorName || kalayang?.colorName || bsd?.colorName || tj?.colorName || tjb?.colorName || rt?.colorName || ""} ${lrt?.operator || kalayang?.operator || bsd?.operator || tj?.operator || tjb?.operator || rt?.operator || ""
           } ${getLineRouteLabel(l)} ${l.from || ""} ${l.to || ""} ${MODE_META[l.mode]?.label || ""} ${l.mode === "krl" ? "krl commuter" : ""
           } ${l.mode === "kalayang" ? "kalayang skytrain apm bandara soekarno hatta soetta cgk" : ""} ${l.mode === "bsd" ? "bsd link shuttle bus" : ""
-          } ${l.mode === "tj" ? "koridor busway transjakarta" : ""}`
+          } ${l.mode === "tj" ? "koridor busway transjakarta" : ""} ${l.mode === "tjb" ? "transjabodetabek pengumpan perbatasan bus non brt" : ""} ${l.mode === "royaltrans" ? "royaltrans bus premium komersial transjakarta" : ""}`
         );
         return hay.includes(nq);
       })
@@ -696,8 +699,8 @@ export default function App() {
         const sb = nb.startsWith(nq) ? 0 : 1;
         if (sa !== sb) return sa - sb;
       }
-      const railA = a.mode === "tj" || a.mode === "bsd" ? 0 : 1;
-      const railB = b.mode === "tj" || b.mode === "bsd" ? 0 : 1;
+      const railA = a.mode === "tj" || a.mode === "tjb" || a.mode === "royaltrans" || a.mode === "bsd" ? 0 : 1;
+      const railB = b.mode === "tj" || b.mode === "tjb" || b.mode === "royaltrans" || b.mode === "bsd" ? 0 : 1;
       if (!nq && mode === "all" && railA !== railB) return railB - railA;
       const linesDiff = (b.lines?.length || 0) - (a.lines?.length || 0);
       if (linesDiff !== 0) return linesDiff;
@@ -714,7 +717,9 @@ export default function App() {
   const stats = useMemo(() => {
     if (!data) return null;
     const totalLines = data.lines.length;
-    const tjHaltes = data.stations.filter((s) => s.mode === "tj" || s.mode === "bsd").length;
+    const tjHaltes = data.stations.filter(
+      (s) => s.mode === "tj" || s.mode === "tjb" || s.mode === "royaltrans" || s.mode === "bsd"
+    ).length;
     const railStations = data.stations.length - tjHaltes;
     return { totalLines, railStations, tjHaltes };
   }, [data]);
@@ -1096,7 +1101,7 @@ export default function App() {
         }
         navigator.geolocation.getCurrentPosition(
           applyGpsPosition,
-          () => {},
+          () => { },
           { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
         );
       }
@@ -1677,13 +1682,13 @@ export default function App() {
         lastGpsFixRef.current,
         prevProg
           ? {
-              ...prevProg,
-              delayOffsetMinutes: 0,
-              hasDelayCalibration: false,
-              delayStatusLabel: null,
-              speedSamples: [],
-              lastSpeedFix: null,
-            }
+            ...prevProg,
+            delayOffsetMinutes: 0,
+            hasDelayCalibration: false,
+            delayStatusLabel: null,
+            speedSamples: [],
+            lastSpeedFix: null,
+          }
           : null,
         null,
         { allStations: data?.stations }
@@ -1781,12 +1786,12 @@ export default function App() {
     const passedIdx = trackingProgress?.passedStopIndex ?? 0;
     const baseStops =
       Array.isArray(activeTrackingSession.corridorStops) &&
-      activeTrackingSession.corridorStops.length >= (activeTrackingSession.stops?.length || 0)
+        activeTrackingSession.corridorStops.length >= (activeTrackingSession.stops?.length || 0)
         ? activeTrackingSession.corridorStops
         : (activeTrackingSession.stops || []).map((s) => ({
-            station: s.station,
-            time: s.time,
-          }));
+          station: s.station,
+          time: s.time,
+        }));
     const currentDestId = activeTrackingSession.route?.to?.id || null;
     return baseStops
       .slice(passedIdx + 1)
@@ -2034,7 +2039,7 @@ export default function App() {
           dateLabel: result.dateLabel,
           error: "",
         }));
-      } else if (nextMode === "tj") {
+      } else if (nextMode === "tj" || nextMode === "tjb" || nextMode === "royaltrans") {
         setNearbyRadar((prev) => ({ ...prev, open: false }));
       }
     }
@@ -2446,7 +2451,7 @@ export default function App() {
                   </p>
                 ) : (
                   <p className="truncate text-xs font-medium text-muted-foreground">
-                    MRT · Commuter · LRT · Kalayang · TransJakarta
+                    MRT · Commuter · LRT · Kalayang · TJ · TransJabodetabek · Royaltrans
                   </p>
                 )}
               </div>
@@ -3098,9 +3103,8 @@ export default function App() {
               role="status"
               aria-live="polite"
               aria-atomic="true"
-              className={`rounded-2xl border border-primary/30 bg-card/95 p-3 shadow-lg backdrop-blur-md ${
-                sheetOpen ? "pointer-events-none" : "pointer-events-auto"
-              }`}
+              className={`rounded-2xl border border-primary/30 bg-card/95 p-3 shadow-lg backdrop-blur-md ${sheetOpen ? "pointer-events-none" : "pointer-events-auto"
+                }`}
             >
               <div className="flex items-start gap-2.5">
                 {simState.guidance.line ? (
@@ -3299,11 +3303,10 @@ export default function App() {
                     className="-ml-1.5 flex min-h-10 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-xl px-1.5 py-1 text-left text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-muted/60 md:min-h-8"
                   >
                     <span
-                      className={`size-2 shrink-0 rounded-full ${
-                        isLowGps
+                      className={`size-2 shrink-0 rounded-full ${isLowGps
                           ? "bg-status-warn"
                           : "bg-status-live animate-pulse motion-reduce:animate-none"
-                      }`}
+                        }`}
                       aria-hidden="true"
                     />
                     <span className="shrink-0 font-bold text-foreground">Live</span>
@@ -3342,11 +3345,10 @@ export default function App() {
 
                 {trackingProgress.delayStatusLabel ? (
                   <p
-                    className={`mt-1 text-[11px] font-semibold tabular-nums ${
-                      trackingProgress.delayOffsetMinutes > 0
+                    className={`mt-1 text-[11px] font-semibold tabular-nums ${trackingProgress.delayOffsetMinutes > 0
                         ? "text-status-warn"
                         : "text-status-live"
-                    }`}
+                      }`}
                   >
                     {trackingProgress.delayStatusLabel}
                   </p>
@@ -3366,9 +3368,8 @@ export default function App() {
                   <div className="mt-2 space-y-1.5 rounded-2xl bg-muted/50 px-3 py-2 text-[11px] text-muted-foreground">
                     <p className="flex min-w-0 items-center gap-1.5 font-medium tabular-nums text-foreground">
                       <span
-                        className={`size-1.5 shrink-0 rounded-full ${
-                          isLowGps || isStaleGps ? "bg-status-warn" : "bg-status-live"
-                        }`}
+                        className={`size-1.5 shrink-0 rounded-full ${isLowGps || isStaleGps ? "bg-status-warn" : "bg-status-live"
+                          }`}
                         aria-hidden="true"
                       />
                       <span className="truncate">
@@ -3376,11 +3377,10 @@ export default function App() {
                           ? "Sinyal GPS lemah · progres dipertahankan"
                           : isStaleGps
                             ? "Sinyal GPS tertunda · menunggu pembaruan"
-                            : `GPS akurat${
-                                trackingProgress.speedLabel
-                                  ? ` · ${trackingProgress.speedLabel}`
-                                  : ""
-                              }`}
+                            : `GPS akurat${trackingProgress.speedLabel
+                              ? ` · ${trackingProgress.speedLabel}`
+                              : ""
+                            }`}
                       </span>
                     </p>
                     <p className="truncate tabular-nums">
@@ -3558,36 +3558,36 @@ export default function App() {
         {!activeTrackingSession &&
           trackingCompletedSummary &&
           (isMobile || tab !== "rute" || Boolean(selectedStation || selectedLine)) && (
-          <div
-            role="status"
-            aria-live="polite"
-            className="absolute right-16 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-3 z-20 max-w-sm rounded-2xl border border-primary/40 bg-card/95 p-3 shadow-lg backdrop-blur-md md:top-3 md:right-auto md:bottom-auto md:left-3"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <Badge className="h-5 rounded-full bg-primary px-2 text-[11px] font-bold text-primary-foreground">
-                  Tiba di tujuan · {trackingCompletedSummary.arrivedTime}
-                </Badge>
-                <p className="mt-1 text-xs font-extrabold text-foreground">
-                  Pelacakan GPS otomatis berhenti
-                </p>
-                <p className="mt-0.5 text-[11px] text-muted-foreground">
-                  Tiba di {trackingCompletedSummary.stationName}.
-                </p>
+            <div
+              role="status"
+              aria-live="polite"
+              className="absolute right-16 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-3 z-20 max-w-sm rounded-2xl border border-primary/40 bg-card/95 p-3 shadow-lg backdrop-blur-md md:top-3 md:right-auto md:bottom-auto md:left-3"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <Badge className="h-5 rounded-full bg-primary px-2 text-[11px] font-bold text-primary-foreground">
+                    Tiba di tujuan · {trackingCompletedSummary.arrivedTime}
+                  </Badge>
+                  <p className="mt-1 text-xs font-extrabold text-foreground">
+                    Pelacakan GPS otomatis berhenti
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                    Tiba di {trackingCompletedSummary.stationName}.
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Tutup ringkasan kedatangan"
+                  onClick={() => setTrackingCompletedSummary(null)}
+                  className="size-10 shrink-0 cursor-pointer rounded-full text-muted-foreground hover:text-foreground md:size-8"
+                >
+                  <X className="size-4" aria-hidden="true" />
+                </Button>
               </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Tutup ringkasan kedatangan"
-                onClick={() => setTrackingCompletedSummary(null)}
-                className="size-10 shrink-0 cursor-pointer rounded-full text-muted-foreground hover:text-foreground md:size-8"
-              >
-                <X className="size-4" aria-hidden="true" />
-              </Button>
             </div>
-          </div>
-        )}
+          )}
 
         {/* Kontrol Mengambang Peta (kanan bawah di atas dock untuk mobile, kanan atas di desktop) */}
         <div
@@ -3605,11 +3605,10 @@ export default function App() {
               aria-pressed={quickOnboard.open}
               disabled={quickOnboard.locating}
               onClick={handleToggleQuickOnboard}
-              className={`h-11 w-11 cursor-pointer touch-manipulation rounded-2xl border shadow-md backdrop-blur-md md:size-10 md:rounded-xl ${
-                quickOnboard.open
+              className={`h-11 w-11 cursor-pointer touch-manipulation rounded-2xl border shadow-md backdrop-blur-md md:size-10 md:rounded-xl ${quickOnboard.open
                   ? "border-primary bg-primary text-primary-foreground hover:bg-primary/90"
                   : "border-border/80 bg-card/95 text-foreground hover:bg-muted dark:hover:bg-muted"
-              }`}
+                }`}
             >
               <TrainFront
                 className={`size-4 ${quickOnboard.locating ? "animate-pulse" : ""}`}
@@ -3628,11 +3627,10 @@ export default function App() {
             aria-pressed={!activeTrackingSession && nearbyRadar.open}
             disabled={locating || (!activeTrackingSession && nearbyRadar.locating)}
             onClick={() => handleLocate(false)}
-            className={`h-11 w-11 cursor-pointer touch-manipulation rounded-2xl border shadow-md backdrop-blur-md md:size-10 md:rounded-xl ${
-              !activeTrackingSession && nearbyRadar.open
+            className={`h-11 w-11 cursor-pointer touch-manipulation rounded-2xl border shadow-md backdrop-blur-md md:size-10 md:rounded-xl ${!activeTrackingSession && nearbyRadar.open
                 ? "border-primary bg-primary text-primary-foreground hover:bg-primary/90"
                 : "border-border/80 bg-card/95 text-foreground hover:bg-muted dark:hover:bg-muted"
-            }`}
+              }`}
           >
             <Crosshair
               className={`size-4 ${locating || (!activeTrackingSession && nearbyRadar.locating) ? "animate-spin" : ""}`}
@@ -3655,11 +3653,10 @@ export default function App() {
                   : "Layar tetap nyala: Mati"
             }
             onClick={handleToggleKeepScreenOn}
-            className={`relative h-11 w-11 cursor-pointer touch-manipulation rounded-2xl border shadow-md backdrop-blur-md md:size-10 md:rounded-xl ${
-              keepScreenOn
+            className={`relative h-11 w-11 cursor-pointer touch-manipulation rounded-2xl border shadow-md backdrop-blur-md md:size-10 md:rounded-xl ${keepScreenOn
                 ? "border-primary bg-primary text-primary-foreground hover:bg-primary/90"
                 : "border-border/80 bg-card/95 text-foreground hover:bg-muted dark:hover:bg-muted"
-            }`}
+              }`}
           >
             <Lightbulb className="size-4" aria-hidden="true" />
             {keepScreenOn && (
@@ -3707,11 +3704,10 @@ export default function App() {
               title={is3D ? "Kembali ke tampilan 2D" : "Ubah ke tampilan 3D"}
               aria-label={is3D ? "Kembali ke tampilan 2D" : "Ubah ke tampilan 3D"}
               onClick={() => mapApiRef.current?.set3D(!is3D)}
-              className={`size-11 cursor-pointer rounded-none text-xs font-extrabold tracking-tight md:size-10 ${
-                is3D
+              className={`size-11 cursor-pointer rounded-none text-xs font-extrabold tracking-tight md:size-10 ${is3D
                   ? "bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground"
                   : "text-foreground hover:bg-muted dark:hover:bg-muted"
-              }`}
+                }`}
             >
               {is3D ? "2D" : "3D"}
             </Button>
@@ -3943,8 +3939,8 @@ export default function App() {
             role="status"
             aria-live="polite"
             className={`pointer-events-none fixed left-1/2 z-50 max-w-[calc(100%-2rem)] -translate-x-1/2 break-words rounded-full bg-foreground px-4 py-2 text-center text-xs font-bold text-background shadow-lg md:absolute md:top-auto md:bottom-6 ${sheetOpen
-                ? "top-[max(1rem,env(safe-area-inset-top))]"
-                : "top-[calc(env(safe-area-inset-top)+8rem)]"
+              ? "top-[max(1rem,env(safe-area-inset-top))]"
+              : "top-[calc(env(safe-area-inset-top)+8rem)]"
               }`}
           >
             {toast}
@@ -3988,8 +3984,8 @@ export default function App() {
                 aria-current={active ? "page" : undefined}
                 onClick={() => handleMobileNavClick(id)}
                 className={`relative flex min-h-12 cursor-pointer flex-col items-center justify-center gap-1 rounded-full px-2 py-1.5 text-xs font-bold transition-all duration-200 active:scale-95 ${active
-                    ? "bg-primary text-primary-foreground shadow-sm"
-                    : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
+                  ? "bg-primary text-primary-foreground shadow-sm"
+                  : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
                   }`}
               >
                 <span className="relative">
@@ -4036,11 +4032,10 @@ export default function App() {
                       type="button"
                       aria-pressed={item.isCurrentDest}
                       onClick={() => handleChangeTrackingDestination(item.station.id)}
-                      className={`inline-flex min-h-9 cursor-pointer touch-manipulation items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors md:min-h-8 ${
-                        item.isCurrentDest
+                      className={`inline-flex min-h-9 cursor-pointer touch-manipulation items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors md:min-h-8 ${item.isCurrentDest
                           ? "border-primary bg-primary text-primary-foreground shadow-2xs"
                           : "border-border/80 bg-card text-foreground hover:bg-muted"
-                      }`}
+                        }`}
                     >
                       <span>{item.station.name}</span>
                       {item.time && (
@@ -4058,7 +4053,7 @@ export default function App() {
                   {trainSwitchContext.originalTrainId &&
                     (trackingProgress?.delayOffsetMinutes !== 0 ||
                       String(trainSwitchContext.currentTrainId || "") !==
-                        String(trainSwitchContext.originalTrainId)) && (
+                      String(trainSwitchContext.originalTrainId)) && (
                       <button
                         type="button"
                         onClick={() => handleSwitchTrackingTrain({ mode: "realign_original" })}
@@ -4244,26 +4239,23 @@ export default function App() {
                     <span className="flex min-w-0 items-center gap-2.5">
                       <span
                         aria-hidden="true"
-                        className={`size-2 shrink-0 rounded-full ${
-                          isFirst || isLast ? "bg-primary" : "bg-muted-foreground/45"
-                        }`}
+                        className={`size-2 shrink-0 rounded-full ${isFirst || isLast ? "bg-primary" : "bg-muted-foreground/45"
+                          }`}
                       />
                       <span
-                        className={`truncate ${
-                          isFirst || isLast
+                        className={`truncate ${isFirst || isLast
                             ? "font-bold text-foreground"
                             : "font-medium text-foreground/90"
-                        }`}
+                          }`}
                       >
                         {st.stationName}
                       </span>
                     </span>
                     <span
-                      className={`shrink-0 tabular-nums ${
-                        isFirst || isLast
+                      className={`shrink-0 tabular-nums ${isFirst || isLast
                           ? "font-extrabold text-primary"
                           : "font-semibold text-muted-foreground"
-                      }`}
+                        }`}
                     >
                       {st.time ? (st.exact || isFirst ? st.time : `~${st.time}`) : "—"}
                     </span>
@@ -4364,25 +4356,47 @@ export default function App() {
                 },
                 ...(MODE_ORDER.includes("tj")
                   ? [
-                      {
-                        title: "TransJakarta (Koridor 1–14)",
-                        badge: "GTFS Resmi",
-                        detail: "Koridor utama BRT & jadwal headway dari feed GTFS resmi PT Transportasi Jakarta",
-                        href: "https://transjakarta.co.id",
-                        linkLabel: "transjakarta.co.id",
-                      },
-                    ]
+                    {
+                      title: "TransJakarta (Koridor 1–14)",
+                      badge: "GTFS Resmi",
+                      detail: "Koridor utama BRT & jadwal headway dari feed GTFS resmi PT Transportasi Jakarta",
+                      href: "https://transjakarta.co.id",
+                      linkLabel: "transjakarta.co.id",
+                    },
+                  ]
+                  : []),
+                ...(MODE_ORDER.includes("tjb")
+                  ? [
+                    {
+                      title: "TransJabodetabek (16 Rute Perbatasan)",
+                      badge: "GTFS Resmi",
+                      detail: "Rute bus lintas wilayah Bodetabek–Jakarta dari feed GTFS resmi PT Transportasi Jakarta",
+                      href: "https://transjakarta.co.id",
+                      linkLabel: "transjakarta.co.id",
+                    },
+                  ]
+                  : []),
+                ...(MODE_ORDER.includes("royaltrans")
+                  ? [
+                    {
+                      title: "Royaltrans (10 Rute Premium)",
+                      badge: "GTFS Resmi",
+                      detail: "Layanan bus premium non-subsidi PT Transportasi Jakarta dari feed GTFS resmi",
+                      href: "https://transjakarta.co.id",
+                      linkLabel: "transjakarta.co.id",
+                    },
+                  ]
                   : []),
                 ...(MODE_ORDER.includes("bsd")
                   ? [
-                      {
-                        title: "BSD Link",
-                        badge: "Web Publik",
-                        detail: "Informasi rute & interval operasional Sinarmas Land · snapshot 4 Des 2026",
-                        href: "https://www.bsdcity.com/access/shuttle-bus-bus-station/",
-                        linkLabel: "bsdcity.com/access/shuttle-bus-bus-station",
-                      },
-                    ]
+                    {
+                      title: "BSD Link",
+                      badge: "Web Publik",
+                      detail: "Informasi rute & interval operasional Sinarmas Land · snapshot 4 Des 2026",
+                      href: "https://www.bsdcity.com/access/shuttle-bus-bus-station/",
+                      linkLabel: "bsdcity.com/access/shuttle-bus-bus-station",
+                    },
+                  ]
                   : []),
                 {
                   title: "Info Jalur / Peron Stasiun",

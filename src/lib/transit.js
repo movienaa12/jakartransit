@@ -1,8 +1,8 @@
 // Utilitas data transit, pencarian, papan jadwal (Gapeka 2026 / GTFS TJ / KCI / MRT-LRT),
 // dan perencana rute Dari -> Tujuan (Dijkstra lintas moda + jalan kaki transfer).
 
-// Fokus rail-based + Kalayang Bandara Soetta + Koridor Utama TransJakarta (1–14); BSD Link ("bsd") disembunyikan untuk dikembangkan nanti.
-export const MODE_ORDER = ["mrt", "krl", "lrt-jabodebek", "lrt-jakarta", "kalayang", "tj"];
+// Fokus rail-based + Kalayang Bandara Soetta + Koridor Utama TransJakarta (1–14) + TransJabodetabek + Royaltrans; BSD Link ("bsd") disembunyikan untuk dikembangkan nanti.
+export const MODE_ORDER = ["mrt", "krl", "lrt-jabodebek", "lrt-jakarta", "kalayang", "tj", "tjb", "royaltrans"];
 
 // Ikon transportasi umum mengacu pada Material Icons Google Maps (viewBox 0 0 24 24)
 export const MODE_ICON_PATH = {
@@ -16,8 +16,10 @@ export const MODE_ICON_PATH = {
   lrt: "M19 16.94V8.5c0-2.79-2.61-3.4-6.01-3.49l.76-1.51H17V2H7v1.5h4.75l-.76 1.52C7.86 5.11 5 5.73 5 8.5v8.44c0 1.45 1.19 2.66 2.59 2.97L6 21.5v.5h2.23l2-2H14l2 2h2v-.5L16.5 20h-.08c1.69 0 2.58-1.37 2.58-3.06zm-7 1.56c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm5-4.5H7V9h10v5z",
   // Kalayang (Skytrain / APM Bandara Soekarno-Hatta)
   kalayang: "M12 2c-4 0-8 .5-8 4v9.5C4 17.43 5.57 19 7.5 19L6 20.5v.5h12v-.5L16.5 19c1.93 0 3.5-1.57 3.5-3.5V6c0-3.5-3.58-4-8-4zM7.5 17c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm9 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zM18 11H6V6h12v5z",
-  // directions_bus (TransJakarta & BSD Link)
+  // directions_bus (TransJakarta, TransJabodetabek & BSD Link)
   tj: "M4 16c0 .88.39 1.67 1 2.22V20c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h8v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1.78c.61-.55 1-1.34 1-2.22V6c0-3.5-3.58-4-8-4s-8 .5-8 4v10zm3.5 1c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm9 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm1.5-6H6V6h12v5z",
+  tjb: "M4 16c0 .88.39 1.67 1 2.22V20c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h8v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1.78c.61-.55 1-1.34 1-2.22V6c0-3.5-3.58-4-8-4s-8 .5-8 4v10zm3.5 1c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm9 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm1.5-6H6V6h12v5z",
+  royaltrans: "M4 16c0 .88.39 1.67 1 2.22V20c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h8v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1.78c.61-.55 1-1.34 1-2.22V6c0-3.5-3.58-4-8-4s-8 .5-8 4v10zm3.5 1c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm9 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm1.5-6H6V6h12v5z",
   bsd: "M4 16c0 .88.39 1.67 1 2.22V20c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h8v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1.78c.61-.55 1-1.34 1-2.22V6c0-3.5-3.58-4-8-4s-8 .5-8 4v10zm3.5 1c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm9 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm1.5-6H6V6h12v5z",
 };
 
@@ -98,6 +100,24 @@ export const MODE_META = {
     bgClass: "bg-chart-4",
     textClass: "text-chart-4",
     borderClass: "border-chart-4",
+  },
+  tjb: {
+    label: "TransJabodetabek",
+    short: "TransJabodetabek",
+    kind: "halte",
+    varName: "--line-tjb-s11",
+    bgClass: "bg-line-tjb-s11",
+    textClass: "text-line-tjb-s11",
+    borderClass: "border-line-tjb-s11",
+  },
+  royaltrans: {
+    label: "Royaltrans",
+    short: "Royaltrans",
+    kind: "halte",
+    varName: "--line-rt-brand",
+    bgClass: "bg-line-rt-brand",
+    textClass: "text-line-rt-brand",
+    borderClass: "border-line-rt-brand",
   },
 };
 
@@ -339,6 +359,98 @@ export const TJ_LINE_META = Object.fromEntries(
 );
 
 const ACTIVE_TJ_LINES = new Set(Object.keys(TJ_LINE_META));
+
+// 16 Rute TransJabodetabek (pengumpan perbatasan · warna resmi Modul:Adjacent_stations/Transjakarta/NBRT Wikipedia)
+const TJB_COLOR_CLASSES = {
+  b11: { varName: "--line-tjb-b11", bgClass: "bg-line-tjb-b11", textClass: "text-line-tjb-b11", borderClass: "border-line-tjb-b11" },
+  b21: { varName: "--line-tjb-b21", bgClass: "bg-line-tjb-b21", textClass: "text-line-tjb-b21", borderClass: "border-line-tjb-b21" },
+  d11: { varName: "--line-tjb-d11", bgClass: "bg-line-tjb-d11", textClass: "text-line-tjb-d11", borderClass: "border-line-tjb-d11" },
+  d21: { varName: "--line-tjb-d21", bgClass: "bg-line-tjb-d21", textClass: "text-line-tjb-d21", borderClass: "border-line-tjb-d21" },
+  s11: { varName: "--line-tjb-s11", bgClass: "bg-line-tjb-s11", textClass: "text-line-tjb-s11", borderClass: "border-line-tjb-s11" },
+  s21: { varName: "--line-tjb-s21", bgClass: "bg-line-tjb-s21", textClass: "text-line-tjb-s21", borderClass: "border-line-tjb-s21" },
+  s22: { varName: "--line-tjb-s22", bgClass: "bg-line-tjb-s22", textClass: "text-line-tjb-s22", borderClass: "border-line-tjb-s22" },
+  t11: { varName: "--line-tjb-t11", bgClass: "bg-line-tjb-t11", textClass: "text-line-tjb-t11", borderClass: "border-line-tjb-t11" },
+  t12: { varName: "--line-tjb-t12", bgClass: "bg-line-tjb-t12", textClass: "text-line-tjb-t12", borderClass: "border-line-tjb-t12" },
+  sage: { varName: "--line-tjb-sage", bgClass: "bg-line-tjb-sage", textClass: "text-line-tjb-sage", borderClass: "border-line-tjb-sage" },
+};
+
+export const TJB_LINE_META = Object.fromEntries(
+  [
+    ["B11", "Bekasi Barat – Cawang", "Oranye", "b11"],
+    ["B21", "Bekasi Timur – Cawang", "Toska", "b21"],
+    ["B25", "Bekasi – Dukuh Atas", "Hijau Sage", "sage"],
+    ["B41", "Vida Bekasi – Cawang Sentral via Jatiasih", "Hijau Sage", "sage"],
+    ["B51", "Cikarang – Cawang", "Hijau Sage", "sage"],
+    ["D11", "Depok – Cawang Sentral via Cibubur", "Hijau Zaitun", "d11"],
+    ["D21", "Universitas Indonesia – Lebak Bulus", "Hijau Daun", "d21"],
+    ["D41", "Sawangan – Lebak Bulus via Tol Desari", "Hijau Sage", "sage"],
+    ["P11", "Bogor – Blok M", "Hijau Sage", "sage"],
+    ["S11", "BSD – Jelambar", "Biru Muda", "s11"],
+    ["S21", "Ciputat – CSW", "Kuning Emas", "s21"],
+    ["S22", "Ciputat – Kampung Rambutan", "Oranye", "s22"],
+    ["S61", "Alam Sutera – Blok M", "Hijau Sage", "sage"],
+    ["T11", "Poris Plawad – Petamburan", "Ungu", "t11"],
+    ["T12", "Poris Plawad – Juanda", "Magenta", "t12"],
+    ["T31", "PIK 2 – Blok M", "Hijau Sage", "sage"],
+  ].map(([code, routeLabel, colorName, colorKey], idx) => [
+    `tjb-${code}`,
+    {
+      code,
+      mode: "tjb",
+      operator: "TransJabodetabek",
+      name: `Rute ${code}`,
+      routeLabel,
+      colorName,
+      shape: "square",
+      filled: true,
+      ...TJB_COLOR_CLASSES[colorKey],
+      order: idx + 1,
+    },
+  ])
+);
+
+// 10 Rute Royaltrans (bus premium TransJakarta · warna roundel resmi Modul:Adjacent_stations/Transjakarta/NBRT Wikipedia)
+const ROYALTRANS_COLOR_CLASSES = {
+  "1k": { varName: "--line-rt-1k", bgClass: "bg-line-rt-1k", textClass: "text-line-rt-1k", borderClass: "border-line-rt-1k" },
+  "1t": { varName: "--line-rt-1t", bgClass: "bg-line-rt-1t", textClass: "text-line-rt-1t", borderClass: "border-line-rt-1t" },
+  "6p": { varName: "--line-rt-6p", bgClass: "bg-line-rt-6p", textClass: "text-line-rt-6p", borderClass: "border-line-rt-6p" },
+  b13: { varName: "--line-rt-b13", bgClass: "bg-line-rt-b13", textClass: "text-line-rt-b13", borderClass: "border-line-rt-b13" },
+  b14: { varName: "--line-rt-b14", bgClass: "bg-line-rt-b14", textClass: "text-line-rt-b14", borderClass: "border-line-rt-b14" },
+  d31: { varName: "--line-rt-d31", bgClass: "bg-line-rt-d31", textClass: "text-line-rt-d31", borderClass: "border-line-rt-d31" },
+  d32: { varName: "--line-rt-d32", bgClass: "bg-line-rt-d32", textClass: "text-line-rt-d32", borderClass: "border-line-rt-d32" },
+  s12: { varName: "--line-rt-s12", bgClass: "bg-line-rt-s12", textClass: "text-line-rt-s12", borderClass: "border-line-rt-s12" },
+  s14: { varName: "--line-rt-s14", bgClass: "bg-line-rt-s14", textClass: "text-line-rt-s14", borderClass: "border-line-rt-s14" },
+  s31: { varName: "--line-rt-s31", bgClass: "bg-line-rt-s31", textClass: "text-line-rt-s31", borderClass: "border-line-rt-s31" },
+};
+
+export const ROYALTRANS_LINE_META = Object.fromEntries(
+  [
+    ["1K", "Cibubur Junction – Blok M", "Merah Muda", "1k"],
+    ["1T", "Cibubur – Balai Kota", "Merah Mawar", "1t"],
+    ["6P", "Cibubur – Kuningan", "Hijau Mint", "6p"],
+    ["B13", "Summarecon Bekasi – Blok M", "Oranye", "b13"],
+    ["B14", "Bekasi Barat – Kuningan", "Magenta", "b14"],
+    ["D31", "Cinere – Kuningan", "Hijau Daun", "d31"],
+    ["D32", "Cinere – Bundaran Senayan", "Hijau Limau", "d32"],
+    ["S12", "Terminal BSD – Fatmawati", "Biru Langit", "s12"],
+    ["S14", "Summarecon Serpong – Lebak Bulus", "Ungu Indigo", "s14"],
+    ["S31", "Bintaro – Fatmawati", "Kuning Emas", "s31"],
+  ].map(([code, routeLabel, colorName, colorKey], idx) => [
+    `rt-${code}`,
+    {
+      code,
+      mode: "royaltrans",
+      operator: "Royaltrans TransJakarta",
+      name: `Royaltrans ${code}`,
+      routeLabel,
+      colorName,
+      shape: "circle",
+      filled: true,
+      ...ROYALTRANS_COLOR_CLASSES[colorKey],
+      order: idx + 1,
+    },
+  ])
+);
 
 function resolveLineMode(line) {
   if (!line) return "tj";
@@ -1259,6 +1371,8 @@ function inferModeFromLineId(lineId, fallbackMode = "krl") {
   if (LRT_LINE_META[lineId]) return LRT_LINE_META[lineId].mode;
   if (KALAYANG_LINE_META[lineId] || lineId.startsWith("kalayang-")) return "kalayang";
   if (BSD_LINE_META[lineId] || lineId.startsWith("bsd-")) return "bsd";
+  if (TJB_LINE_META[lineId] || lineId.startsWith("tjb-")) return "tjb";
+  if (ROYALTRANS_LINE_META[lineId] || lineId.startsWith("rt-")) return "royaltrans";
   if (lineId.startsWith("mrt-")) return "mrt";
   if (lineId.startsWith("lrt-")) return "lrt-jabodebek";
   if (lineId.startsWith("krl-") || resolveKrlMeta(lineId)) return "krl";
@@ -1325,6 +1439,8 @@ export function getLineDisplayName(line) {
     KALAYANG_LINE_META[line.id]?.name ||
     BSD_LINE_META[line.id]?.name ||
     TJ_LINE_META[line.id]?.name ||
+    TJB_LINE_META[line.id]?.name ||
+    ROYALTRANS_LINE_META[line.id]?.name ||
     line.displayName ||
     line.id
   );
@@ -1342,6 +1458,10 @@ export function getLineRouteLabel(line) {
   if (bsd?.routeLabel) return bsd.routeLabel;
   const tj = TJ_LINE_META[line.id];
   if (tj?.routeLabel) return tj.routeLabel;
+  const tjb = TJB_LINE_META[line.id];
+  if (tjb?.routeLabel) return tjb.routeLabel;
+  const rt = ROYALTRANS_LINE_META[line.id];
+  if (rt?.routeLabel) return rt.routeLabel;
   if (line.from && line.to) return `${line.from} → ${line.to}`;
   return "";
 }
@@ -1420,6 +1540,36 @@ export function getLineVisual(lineOrId, fallbackMode = "tj") {
       borderClass: tj.borderClass,
     };
   }
+  const tjb = id ? TJB_LINE_META[id] : null;
+  if (tjb) {
+    return {
+      code: tjb.code,
+      name: tjb.name,
+      routeLabel: tjb.routeLabel,
+      colorName: tjb.colorName,
+      shape: tjb.shape || "square",
+      filled: Boolean(tjb.filled),
+      varName: tjb.varName,
+      bgClass: tjb.bgClass,
+      textClass: tjb.textClass,
+      borderClass: tjb.borderClass,
+    };
+  }
+  const rt = id ? ROYALTRANS_LINE_META[id] : null;
+  if (rt) {
+    return {
+      code: rt.code,
+      name: rt.name,
+      routeLabel: rt.routeLabel,
+      colorName: rt.colorName,
+      shape: rt.shape || "circle",
+      filled: Boolean(rt.filled),
+      varName: rt.varName,
+      bgClass: rt.bgClass,
+      textClass: rt.textClass,
+      borderClass: rt.borderClass,
+    };
+  }
   const mode = (isObj ? lineOrId.mode : fallbackMode) || "tj";
   const meta = MODE_META[mode] || MODE_META.tj;
   const code =
@@ -1490,7 +1640,7 @@ export function getMapTopologyMeta(data) {
   // 1. Stasiun awal / akhir (terminus) setiap lin rel aktif
   const terminusIds = new Set();
   for (const l of lines) {
-    if (l.mode === "tj" || l.mode === "bsd" || !l.stations?.length) continue;
+    if (l.mode === "tj" || l.mode === "tjb" || l.mode === "royaltrans" || l.mode === "bsd" || !l.stations?.length) continue;
     const first = l.stations[0];
     const last = l.stations[l.stations.length - 1];
     if (first) terminusIds.add(first);
@@ -1506,7 +1656,9 @@ export function getMapTopologyMeta(data) {
   }
 
   // 2. Sambungan lintas moda (perlu keluar bangunan stasiun / jalan kaki <= 450 m)
-  const railStations = stations.filter((s) => s.mode !== "tj" && isStationOperational(s));
+  const railStations = stations.filter(
+    (s) => s.mode !== "tj" && s.mode !== "tjb" && s.mode !== "royaltrans" && isStationOperational(s)
+  );
   const connectMap = new Map(); // stationId -> Set(partnerName)
   for (let i = 0; i < railStations.length; i++) {
     for (let j = i + 1; j < railStations.length; j++) {
@@ -1556,7 +1708,13 @@ export function getMapTopologyMeta(data) {
       dots.sort((a, b) => (Math.abs(a.lng - b.lng) > 3e-5 ? a.lng - b.lng : a.rank - b.rank));
     }
 
-    const isTransit = isOperational && st.mode !== "tj" && st.mode !== "bsd" && dots.length >= 2;
+    const isTransit =
+      isOperational &&
+      st.mode !== "tj" &&
+      st.mode !== "tjb" &&
+      st.mode !== "royaltrans" &&
+      st.mode !== "bsd" &&
+      dots.length >= 2;
     const isTerminus = isOperational && terminusIds.has(st.id);
     const connectNames = isOperational ? [...(connectMap.get(st.id) || [])] : [];
     const isConnecting = connectNames.length > 0;
@@ -1608,6 +1766,16 @@ export function sortLines(a, b) {
   if (ta && tb) return ta.order - tb.order;
   if (ta) return -1;
   if (tb) return 1;
+  const tja = TJB_LINE_META[a.id];
+  const tjb = TJB_LINE_META[b.id];
+  if (tja && tjb) return tja.order - tjb.order;
+  if (tja) return -1;
+  if (tjb) return 1;
+  const rta = ROYALTRANS_LINE_META[a.id];
+  const rtb = ROYALTRANS_LINE_META[b.id];
+  if (rta && rtb) return rta.order - rtb.order;
+  if (rta) return -1;
+  if (rtb) return 1;
   const ra = a.ref || "";
   const rb = b.ref || "";
   const na = parseInt(ra, 10);
@@ -1622,7 +1790,7 @@ export function sortLines(a, b) {
 
 export function shortRef(line) {
   const r = line.ref || "";
-  if (line.mode === "tj" || line.mode === "krl") return r;
+  if (line.mode === "tj" || line.mode === "tjb" || line.mode === "royaltrans" || line.mode === "krl") return r;
   return r.length > 4 ? r.slice(0, 4) : r;
 }
 
@@ -1669,6 +1837,8 @@ export function buildSearchIndex(data) {
     const kalayang = KALAYANG_LINE_META[l.id];
     const bsd = BSD_LINE_META[l.id];
     const tj = TJ_LINE_META[l.id];
+    const tjb = TJB_LINE_META[l.id];
+    const rt = ROYALTRANS_LINE_META[l.id];
     const displayName = getLineDisplayName(l);
     const routeLabel = getLineRouteLabel(l);
     items.push({
@@ -1678,11 +1848,11 @@ export function buildSearchIndex(data) {
       sub: routeLabel || MODE_META[l.mode]?.label || l.mode,
       mode: l.mode,
       haystack: normalize(
-        `${displayName} ${l.displayName || ""} ${l.ref || ""} ${krl?.code || lrt?.code || kalayang?.code || bsd?.code || tj?.code || ""
-        } ${krl?.colorName || lrt?.colorName || kalayang?.colorName || bsd?.colorName || tj?.colorName || ""} ${lrt?.operator || kalayang?.operator || bsd?.operator || tj?.operator || ""
+        `${displayName} ${l.displayName || ""} ${l.ref || ""} ${krl?.code || lrt?.code || kalayang?.code || bsd?.code || tj?.code || tjb?.code || rt?.code || ""
+        } ${krl?.colorName || lrt?.colorName || kalayang?.colorName || bsd?.colorName || tj?.colorName || tjb?.colorName || rt?.colorName || ""} ${lrt?.operator || kalayang?.operator || bsd?.operator || tj?.operator || tjb?.operator || rt?.operator || ""
         } ${routeLabel} ${l.from || ""} ${l.to || ""} ${MODE_META[l.mode]?.label || ""} ${l.mode === "krl" ? "krl commuter" : ""
         } ${l.mode === "kalayang" ? "kalayang skytrain apm bandara soekarno hatta soetta cgk" : ""} ${l.mode === "bsd" ? "bsd link shuttle bus" : ""
-        } ${l.mode === "tj" ? "koridor busway transjakarta" : ""}`
+        } ${l.mode === "tj" ? "koridor busway transjakarta" : ""} ${l.mode === "tjb" ? "transjabodetabek pengumpan perbatasan bus" : ""} ${l.mode === "royaltrans" ? "royaltrans bus premium komersial transjakarta" : ""}`
       ),
     });
   }
@@ -2838,7 +3008,7 @@ export function findRouteOptions(data, fromId, toId, departInfo = null) {
 
     const loopBlockedLines = new Set([
       ...(isAirportTrip ? [] : ["krl-A"]),
-      ...(data.lines || []).filter((l) => l.mode === "tj" || l.mode === "bsd").map((l) => l.id),
+      ...(data.lines || []).filter((l) => l.mode === "tj" || l.mode === "tjb" || l.mode === "royaltrans" || l.mode === "bsd").map((l) => l.id),
     ]);
     for (const { blocked, expectSide } of blockSets) {
       const alt = runDijkstra(graph, fromId, toId, blocked, loopBlockedLines);
@@ -4168,6 +4338,42 @@ export const FARE_INFO = {
     cards: ["e-Money", "Flazz", "Brizzi", "TapCash", "JakCard / JakLingko"],
     note: "Wajib 1 kartu untuk 1 penumpang serta tap-in & tap-out agar kartu tidak terblokir.",
   },
+  tjb: {
+    id: "tjb",
+    label: "TransJabodetabek",
+    fareSummary: "Rp 3.500 (Rp 2.000 pagi)",
+    fareDetail: "Tarif sama dengan TransJakarta: Rp 3.500 reguler (07.01–04.59 WIB) · Rp 2.000 tarif pagi (05.00–07.00 WIB).",
+    minFare: 2000,
+    maxFare: 3500,
+    isFree: false,
+    tapPolicy: "prepaid",
+    requiresCardTap: true,
+    tapLabel: "Tap-in & tap-out di mesin TOB bus",
+    minBalance: 5000,
+    minBalanceLabel: "Rp 5.000",
+    roundTripFareSummary: "Rp 7.000",
+    roundTripSafeBalanceLabel: "Rp 8.500",
+    cards: ["e-Money", "Flazz", "Brizzi", "TapCash", "JakCard / JakLingko"],
+    note: "Tap-in & tap-out pada mesin Tap-On-Bus (TOB) di dalam bus atau gate halte BRT saat transit.",
+  },
+  royaltrans: {
+    id: "royaltrans",
+    label: "Royaltrans",
+    fareSummary: "Rp 20.000",
+    fareDetail: "Tarif bus premium komersial non-subsidi Rp 20.000 flat sekali jalan (tanpa potongan tarif pagi).",
+    minFare: 20000,
+    maxFare: 20000,
+    isFree: false,
+    tapPolicy: "prepaid",
+    requiresCardTap: true,
+    tapLabel: "Tap-in kartu prepaid / pesan kursi di aplikasi TJ",
+    minBalance: 20000,
+    minBalanceLabel: "Rp 20.000",
+    roundTripFareSummary: "Rp 40.000",
+    roundTripSafeBalanceLabel: "Rp 40.000",
+    cards: ["e-Money", "Flazz", "Brizzi", "TapCash", "JakCard", "Aplikasi TJ"],
+    note: "Layanan bus premium non-subsidi (tidak masuk skema tarif integrasi JakLingko). Reservasi kursi tersedia via aplikasi TJ: Transjakarta.",
+  },
 };
 
 // Matriks tarif resmi MRT Jakarta (13 stasiun Lin Utara–Selatan, dalam Rupiah)
@@ -4223,6 +4429,8 @@ export function getLineFareInfo(lineOrId, fallbackMode = null) {
   if (id.startsWith("mrt-")) return FARE_INFO.mrt;
   if (id.startsWith("kalayang-")) return FARE_INFO.kalayang;
   if (id.startsWith("bsd-")) return FARE_INFO.bsd;
+  if (id.startsWith("tjb-")) return FARE_INFO.tjb;
+  if (id.startsWith("rt-")) return FARE_INFO.royaltrans;
   if (id.startsWith("tj-")) return FARE_INFO.tj;
   return FARE_INFO.krl;
 }
@@ -4326,7 +4534,13 @@ export function estimateLegFare(leg, departInfo = null) {
     };
   }
 
-  if (info.id === "lrt-jakarta" || info.id === "krl-LM" || info.id === "krl-LJ" || info.id === "krl-LW") {
+  if (
+    info.id === "lrt-jakarta" ||
+    info.id === "krl-LM" ||
+    info.id === "krl-LJ" ||
+    info.id === "krl-LW" ||
+    info.id === "royaltrans"
+  ) {
     return {
       fare: info.minFare,
       exact: true,
@@ -4388,7 +4602,7 @@ export function estimateLegFare(leg, departInfo = null) {
     };
   }
 
-  if (info.id === "tj") {
+  if (info.id === "tj" || info.id === "tjb") {
     const refSec = leg.departSec ?? departInfo?.sec ?? nowWIB().sec;
     const h = Math.floor(((refSec % 86400) + 86400) % 86400 / 3600);
     const isMorning = h >= 5 && h < 7;
@@ -4482,8 +4696,8 @@ export function estimateRouteFare(route, departInfo = null) {
     totalFare += est.fare;
     if (!est.exact) allExact = false;
 
-    if (g.info.id === "mrt" || g.info.id === "lrt-jakarta" || g.info.id === "tj") {
-      jakLingkoModes.add(g.info.id);
+    if (g.info.id === "mrt" || g.info.id === "lrt-jakarta" || g.info.id === "tj" || g.info.id === "tjb") {
+      jakLingkoModes.add(g.info.id === "tjb" ? "tj" : g.info.id);
     }
 
     segments.push({
@@ -5584,12 +5798,12 @@ export function getOfficialCrossModePartners(
   if (!station || !isStationOperational(station)) return [];
   if (!Number.isFinite(station.lat) || !Number.isFinite(station.lng)) return [];
   if (!Array.isArray(allStations) || allStations.length === 0) return [];
-  if (station.mode === "tj" || station.mode === "bsd") return [];
+  if (station.mode === "tj" || station.mode === "tjb" || station.mode === "royaltrans" || station.mode === "bsd") return [];
 
   const partners = [];
   for (const st of allStations) {
     if (!st || st.id === station.id || !isStationOperational(st)) continue;
-    if (st.mode === "tj" || st.mode === "bsd" || st.mode === station.mode) continue;
+    if (st.mode === "tj" || st.mode === "tjb" || st.mode === "royaltrans" || st.mode === "bsd" || st.mode === station.mode) continue;
     if (!Number.isFinite(st.lat) || !Number.isFinite(st.lng)) continue;
     const meters = Math.round(haversineMeters(station, st));
     if (meters <= maxMeters) {
@@ -7694,7 +7908,7 @@ export function findQuickOnboardStation(
   const ranked = [];
   for (const s of stations || []) {
     if (!isStationOperational(s)) continue;
-    if (s.mode === "tj" || s.mode === "bsd") continue;
+    if (s.mode === "tj" || s.mode === "tjb" || s.mode === "royaltrans" || s.mode === "bsd") continue;
     if (!Number.isFinite(s.lat) || !Number.isFinite(s.lng)) continue;
     ranked.push({
       station: s,
@@ -8207,7 +8421,7 @@ export function findNearbyRadarStations(
   const ranked = [];
   for (const s of stations || []) {
     if (operationalOnly && !isStationOperational(s)) continue;
-    if (s.mode === "tj" || s.mode === "bsd") continue;
+    if (s.mode === "tj" || s.mode === "tjb" || s.mode === "royaltrans" || s.mode === "bsd") continue;
     if (!Number.isFinite(s?.lat) || !Number.isFinite(s?.lng)) continue;
     if (activeMode) {
       const sModes = [s.mode, ...(s.modes || [])];
@@ -8364,8 +8578,8 @@ export function getNearestStationRadar(
     return {
       ok: false,
       reason:
-        mode === "tj"
-          ? "Radar keberangkatan hanya tersedia untuk stasiun rel & Kalayang (TransJakarta berbasis headway)."
+        mode === "tj" || mode === "tjb" || mode === "royaltrans"
+          ? "Radar keberangkatan hanya tersedia untuk stasiun rel & Kalayang (bus TransJakarta, TransJabodetabek & Royaltrans berbasis headway)."
           : "Stasiun operasional terdekat tidak ditemukan.",
       primary: null,
       secondary: null,

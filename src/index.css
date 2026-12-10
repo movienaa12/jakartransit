@@ -56,6 +56,27 @@
   --color-line-tj-12: var(--line-tj-12);
   --color-line-tj-13: var(--line-tj-13);
   --color-line-tj-14: var(--line-tj-14);
+  --color-line-tjb-b11: var(--line-tjb-b11);
+  --color-line-tjb-b21: var(--line-tjb-b21);
+  --color-line-tjb-d11: var(--line-tjb-d11);
+  --color-line-tjb-d21: var(--line-tjb-d21);
+  --color-line-tjb-s11: var(--line-tjb-s11);
+  --color-line-tjb-s21: var(--line-tjb-s21);
+  --color-line-tjb-s22: var(--line-tjb-s22);
+  --color-line-tjb-t11: var(--line-tjb-t11);
+  --color-line-tjb-t12: var(--line-tjb-t12);
+  --color-line-tjb-sage: var(--line-tjb-sage);
+  --color-line-rt-brand: var(--line-rt-brand);
+  --color-line-rt-1k: var(--line-rt-1k);
+  --color-line-rt-1t: var(--line-rt-1t);
+  --color-line-rt-6p: var(--line-rt-6p);
+  --color-line-rt-b13: var(--line-rt-b13);
+  --color-line-rt-b14: var(--line-rt-b14);
+  --color-line-rt-d31: var(--line-rt-d31);
+  --color-line-rt-d32: var(--line-rt-d32);
+  --color-line-rt-s12: var(--line-rt-s12);
+  --color-line-rt-s14: var(--line-rt-s14);
+  --color-line-rt-s31: var(--line-rt-s31);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -152,6 +173,29 @@
   --line-tj-12: oklch(0.730 0.117 144.9); /* Koridor 12 #77BB79 - Hijau Muda */
   --line-tj-13: oklch(0.443 0.132 327.5); /* Koridor 13 #783378 - Ungu */
   --line-tj-14: oklch(0.722 0.157 57.1);  /* Koridor 14 #ED882E - Oranye */
+  /* Token warna resmi TransJabodetabek (referensi Modul:Adjacent_stations/Transjakarta/NBRT Wikipedia) */
+  --line-tjb-b11: oklch(0.656 0.140 58.1);  /* B11 #CF7828 - Oranye Kecokelatan */
+  --line-tjb-b21: oklch(0.699 0.114 175.6); /* B21 #3BB59B - Hijau Toska */
+  --line-tjb-d11: oklch(0.605 0.115 132.8); /* D11 #669044 - Hijau Zaitun */
+  --line-tjb-d21: oklch(0.710 0.101 132.0); /* D21 #8AAF6C - Hijau Daun */
+  --line-tjb-s11: oklch(0.684 0.126 224.2); /* S11 #10A9D3 - Biru Muda */
+  --line-tjb-s21: oklch(0.780 0.149 93.1);  /* S21 #D8B42A - Kuning Emas */
+  --line-tjb-s22: oklch(0.704 0.145 65.1);  /* S22 #DC8A27 - Oranye */
+  --line-tjb-t11: oklch(0.525 0.138 322.8); /* T11 #8F4B98 - Ungu */
+  --line-tjb-t12: oklch(0.572 0.195 347.3); /* T12 #C3378D - Magenta */
+  --line-tjb-sage: oklch(0.745 0.082 134.0); /* B25/B41/B51/D41/P11/S61/T31 #A9C499 - Hijau Sage */
+  /* Token warna resmi Royaltrans (brand GTFS #9C4782 & rute Modul:Adjacent_stations/Transjakarta/NBRT Wikipedia) */
+  --line-rt-brand: oklch(0.526 0.134 340.6); /* Brand Royaltrans #9C4782 - Ungu */
+  --line-rt-1k: oklch(0.668 0.225 11.6);     /* 1K #FF4070 - Merah Muda */
+  --line-rt-1t: oklch(0.595 0.134 6.8);      /* 1T #BF5871 - Merah Mawar */
+  --line-rt-6p: oklch(0.938 0.124 139.5);    /* 6P #BFFFAF - Hijau Mint */
+  --line-rt-b13: oklch(0.745 0.169 49.3);    /* B13 #FF873C - Oranye */
+  --line-rt-b14: oklch(0.596 0.183 3.2);     /* B14 #D14274 - Magenta */
+  --line-rt-d31: oklch(0.742 0.133 132.8);   /* D31 #8ABD62 - Hijau Daun */
+  --line-rt-d32: oklch(0.719 0.184 134.3);   /* D32 #70BC32 - Hijau Limau */
+  --line-rt-s12: oklch(0.723 0.109 220.4);   /* S12 #45B5D5 - Biru Langit */
+  --line-rt-s14: oklch(0.558 0.111 285.3);   /* S14 #6E69B2 - Ungu Indigo */
+  --line-rt-s31: oklch(0.805 0.118 96.0);    /* S31 #D6BF60 - Kuning Emas */
   --radius: 0.75rem;
   --sidebar: oklch(1 0 0);
   --sidebar-foreground: oklch(0.18 0.014 255);
@@ -229,6 +273,29 @@
   --line-tj-12: oklch(0.750 0.120 144.9); /* Koridor 12 #77BB79 - Hijau Muda */
   --line-tj-13: oklch(0.630 0.145 327.5); /* Koridor 13 #783378 - Ungu */
   --line-tj-14: oklch(0.750 0.157 57.1);  /* Koridor 14 #ED882E - Oranye */
+  /* Token warna resmi TransJabodetabek (dark mode terkalibrasi dari palet Wikipedia NBRT) */
+  --line-tjb-b11: oklch(0.690 0.140 58.1);
+  --line-tjb-b21: oklch(0.720 0.114 175.6);
+  --line-tjb-d11: oklch(0.710 0.115 132.8);
+  --line-tjb-d21: oklch(0.740 0.101 132.0);
+  --line-tjb-s11: oklch(0.720 0.126 224.2);
+  --line-tjb-s21: oklch(0.800 0.149 93.1);
+  --line-tjb-s22: oklch(0.730 0.145 65.1);
+  --line-tjb-t11: oklch(0.665 0.138 322.8);
+  --line-tjb-t12: oklch(0.690 0.195 347.3);
+  --line-tjb-sage: oklch(0.770 0.082 134.0);
+  /* Token warna resmi Royaltrans (dark mode terkalibrasi dari palet Wikipedia NBRT) */
+  --line-rt-brand: oklch(0.640 0.134 340.6);
+  --line-rt-1k: oklch(0.690 0.220 11.6);
+  --line-rt-1t: oklch(0.675 0.134 6.8);
+  --line-rt-6p: oklch(0.860 0.124 139.5);
+  --line-rt-b13: oklch(0.760 0.169 49.3);
+  --line-rt-b14: oklch(0.680 0.183 3.2);
+  --line-rt-d31: oklch(0.760 0.133 132.8);
+  --line-rt-d32: oklch(0.745 0.184 134.3);
+  --line-rt-s12: oklch(0.745 0.109 220.4);
+  --line-rt-s14: oklch(0.660 0.111 285.3);
+  --line-rt-s31: oklch(0.820 0.118 96.0);
   --sidebar: oklch(0.178 0.012 255);
   --sidebar-foreground: oklch(0.96 0.004 255);
   --sidebar-primary: oklch(0.64 0.18 248);
@@ -872,7 +939,9 @@
 
 .station-marker.is-focused .ptj-stn--coded .ptj-stn-badge,
 .station-marker.is-focused .ptj-stn--regular,
-.station-marker.is-focused .ptj-stn--halte-tj {
+.station-marker.is-focused .ptj-stn--halte-tj,
+.station-marker.is-focused .ptj-stn--halte-tjb,
+.station-marker.is-focused .ptj-stn--halte-rt {
   box-shadow: 0 0 0 3px color-mix(in oklch, var(--primary) 30%, transparent),
     0 2px 8px color-mix(in oklch, var(--foreground) 22%, transparent);
   transform: scale(1.12);
@@ -910,6 +979,26 @@
   background: var(--ptj-marker-color, var(--chart-4));
   border: 1.5px solid var(--card);
   box-shadow: 0 0 0 1px color-mix(in oklch, var(--foreground) 18%, transparent);
+}
+
+/* Plang / halte TransJabodetabek (Non-BRT): kotak membulat kecil solid warna rute. */
+.ptj-stn--halte-tjb {
+  width: 7.5px;
+  height: 7.5px;
+  border-radius: 2.5px;
+  background: var(--ptj-marker-color, var(--line-tjb-s11));
+  border: 1.5px solid var(--card);
+  box-shadow: 0 0 0 1px color-mix(in oklch, var(--foreground) 18%, transparent);
+}
+
+/* Plang / halte Royaltrans: bulatan kecil solid warna rute dengan cincin ungu brand tipis. */
+.ptj-stn--halte-rt {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--ptj-marker-color, var(--line-rt-brand));
+  border: 1.5px solid var(--card);
+  box-shadow: 0 0 0 1px color-mix(in oklch, var(--line-rt-brand) 55%, transparent);
 }
 
 .ptj-stn-core {
@@ -970,7 +1059,9 @@
   border-width: 1px;
 }
 
-.map-zoom-compact .ptj-stn--halte-tj {
+.map-zoom-compact .ptj-stn--halte-tj,
+.map-zoom-compact .ptj-stn--halte-tjb,
+.map-zoom-compact .ptj-stn--halte-rt {
   width: 5px;
   height: 5px;
   border-width: 1px;
@@ -1025,7 +1116,9 @@
   display: none;
 }
 
-.map-zoom-mid .ptj-stn--halte-tj {
+.map-zoom-mid .ptj-stn--halte-tj,
+.map-zoom-mid .ptj-stn--halte-tjb,
+.map-zoom-mid .ptj-stn--halte-rt {
   width: 6.5px;
   height: 6.5px;
   border-width: 1.25px;

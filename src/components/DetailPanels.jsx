@@ -1238,7 +1238,7 @@ export function StationDetailPanel({
                         {lineName}
                       </span>
                       <span className="block text-xs font-medium text-muted-foreground tabular-nums">
-                        {c.mode === "tj" || c.mode === "bsd" ? "Kode halte" : "Kode stasiun"} {c.code}
+                        {c.mode === "tj" || c.mode === "tjb" || c.mode === "royaltrans" || c.mode === "bsd" ? "Kode halte" : "Kode stasiun"} {c.code}
                         {!isOperational ? " · Belum beroperasi" : ""}
                       </span>
                     </span>
@@ -1271,7 +1271,7 @@ export function StationDetailPanel({
           {stationCodes.length === 0 && lines.length > 0 && (
             <div className="space-y-1.5 rounded-2xl bg-muted/45 p-2.5">
               <p className="px-1 text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
-                Koridor yang melintas
+                {station.mode === "tjb" || station.mode === "royaltrans" ? "Rute yang melintas" : "Koridor yang melintas"}
               </p>
               <div className="space-y-1">
                 {lines.map((l) => (
@@ -1332,7 +1332,7 @@ export function StationDetailPanel({
           </CardContent>
         </Card>
       ) : !board.hasData ? (
-        station.mode === "tj" ? null : (
+        station.mode === "tj" || station.mode === "tjb" || station.mode === "royaltrans" ? null : (
           <Card size="sm" className="rounded-3xl border border-border/80 bg-card py-6 text-center shadow-xs ring-0">
             <CardContent className="px-4">
               <p className="text-sm font-bold text-foreground">Papan jadwal belum tersedia</p>
@@ -1421,7 +1421,7 @@ export function StationDetailPanel({
                   const vis = getLineVisual(lineObj || g.lineId, g.mode);
                   const firstVia = g.viaGroup || g.rows.find((r) => r.via)?.via || g.lineName;
                   const vehicleWord =
-                    g.mode === "tj" || g.mode === "bsd" ? "Bus terakhir" : "Kereta terakhir";
+                    g.mode === "tj" || g.mode === "tjb" || g.mode === "royaltrans" || g.mode === "bsd" ? "Bus terakhir" : "Kereta terakhir";
 
                   return (
                     <Card
@@ -1878,7 +1878,7 @@ export function StationDetailPanel({
       )}
 
       {/* Catatan sumber jadwal */}
-      {(board.hasData || station.mode !== "tj") && (
+      {(board.hasData || (station.mode !== "tj" && station.mode !== "tjb" && station.mode !== "royaltrans")) && (
         <div className="space-y-1 px-1 text-xs leading-relaxed text-muted-foreground">
           <p className="font-medium text-muted-foreground">
             {board.dateLabel} · Diperbarui tiap 30 dtk

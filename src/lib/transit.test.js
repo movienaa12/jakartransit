@@ -141,8 +141,8 @@ test("search index filters stations vs lines and finds nearest station", () => {
   assert.ok(nearest && nearest.meters < 500);
 });
 
-test("filterTransitData includes 14 main TransJakarta corridors, hides cross-corridors and BSD Link, renames KRL to Commuter, separates LRT Jabodebek & Jakarta, includes Kalayang, and scrubs cross-mode refs", () => {
-  assert.deepEqual(MODE_ORDER, ["mrt", "krl", "lrt-jabodebek", "lrt-jakarta", "kalayang", "tj"]);
+test("filterTransitData includes 14 main TransJakarta corridors, 16 TransJabodetabek, and 10 Royaltrans routes, hides cross-corridors and BSD Link, renames KRL to Commuter, separates LRT Jabodebek & Jakarta, includes Kalayang, and scrubs cross-mode refs", () => {
+  assert.deepEqual(MODE_ORDER, ["mrt", "krl", "lrt-jabodebek", "lrt-jakarta", "kalayang", "tj", "tjb", "royaltrans"]);
   assert.equal(MODE_META.krl.short, "Commuter");
   assert.equal(MODE_META.krl.label, "Commuter Line");
   assert.equal(MODE_META["lrt-jabodebek"].label, "LRT Jabodebek");
@@ -150,6 +150,8 @@ test("filterTransitData includes 14 main TransJakarta corridors, hides cross-cor
   assert.equal(MODE_META.kalayang.label, "Kalayang Bandara");
   assert.equal(MODE_META.bsd.label, "BSD Link");
   assert.equal(MODE_META.tj.label, "TransJakarta");
+  assert.equal(MODE_META.tjb.label, "TransJabodetabek");
+  assert.equal(MODE_META.royaltrans.label, "Royaltrans");
 
   const tjLines = data.lines.filter((l) => l.mode === "tj");
   assert.equal(tjLines.length, 14);
@@ -394,7 +396,9 @@ test("official station numbering resolves multi-line hubs, branches, MRT/LRT, an
     false
   );
   assert.equal(
-    data.stations.filter((s) => s.mode !== "bsd" && getStationCodes(s).length === 0).length,
+    data.stations.filter(
+      (s) => s.mode !== "bsd" && s.mode !== "tjb" && s.mode !== "royaltrans" && getStationCodes(s).length === 0
+    ).length,
     0
   );
 
@@ -4713,4 +4717,160 @@ test("buildRideSimulationSteps generates step-by-step commuter guidance for Cisa
   } finally {
     globalThis.window = prevWindow;
   }
+});
+
+test("TransJabodetabek loads 16 separate routes with Wikipedia NBRT styling, no fake schedules, and clean mode isolation", () => {
+  const expectedCodes = [
+    "B11", "B21", "B25", "B41", "B51",
+    "D11", "D21", "D41", "P11",
+    "S11", "S21", "S22", "S61",
+    "T11", "T12", "T31",
+  ];
+  const tjbLines = data.lines.filter((l) => l.mode === "tjb");
+  const tjbStations = data.stations.filter((s) => s.mode === "tjb");
+  assert.equal(tjbLines.length, 16);
+  assert.ok(tjbStations.length >= 300);
+
+  const lineById = Object.fromEntries(data.lines.map((l) => [l.id, l]));
+  for (const code of expectedCodes) {
+    const line = lineById[`tjb-${code}`];
+    assert.ok(line, `missing TransJabodetabek line tjb-${code}`);
+    assert.equal(line.mode, "tjb");
+    assert.ok(line.paths.length >= 1, `tjb-${code} missing polyline`);
+    assert.ok(line.stations.length >= 2, `tjb-${code} missing stops`);
+    const vis = getLineVisual(line, "tjb");
+    assert.equal(vis.code, code);
+    assert.equal(vis.shape, "square");
+    assert.equal(vis.filled, true);
+    assert.match(vis.bgClass, /^bg-line-tjb-/);
+  }
+
+  // Warna resmi Wikipedia Modul:Adjacent_stations/Transjakarta/NBRT
+  assert.equal(getLineVisual(lineById["tjb-B11"], "tjb").varName, "--line-tjb-b11");
+  assert.equal(getLineVisual(lineById["tjb-S11"], "tjb").varName, "--line-tjb-s11");
+  assert.equal(getLineVisual(lineById["tjb-P11"], "tjb").varName, "--line-tjb-sage");
+  assert.equal(getLineVisual(lineById["tjb-T31"], "tjb").varName, "--line-tjb-sage");
+
+  // Terisolasi penuh dari TransJakarta BRT dan stasiun rel
+  assert.equal(
+    data.stations.some((s) => s.mode !== "tjb" && (s.lines || []).some((id) => id.startsWith("tjb-"))),
+    false
+  );
+  assert.equal(
+    tjbStations.some((s) => (s.lines || []).some((id) => !id.startsWith("tjb-"))),
+    false
+  );
+  // Halte Non-BRT tidak memiliki kode nomor BRT (1-11 dst.)
+  assert.equal(tjbStations.every((s) => getStationCodes(s).length === 0), true);
+
+  // Tarif resmi TransJabodetabek & tidak ada papan jadwal headway sintetis meski timetables termuat
+  const fare = getLineFareInfo(lineById["tjb-B11"], "tjb");
+  assert.equal(fare.minFare, 2000);
+  assert.equal(fare.maxFare, 3500);
+  assert.equal(fare.minBalance, 5000);
+  const sampleStop = tjbStations[0];
+  const prevWin = globalThis.window;
+  const ttTxt = fs.readFileSync(new URL("../../js/timetables.js", import.meta.url), "utf8");
+  const ttStart = ttTxt.indexOf("{", ttTxt.lastIndexOf("window.TRANSIT_TIMETABLES"));
+  globalThis.window = {
+    TRANSIT_DATA: data,
+    TRANSIT_TIMETABLES: JSON.parse(ttTxt.slice(ttStart, ttTxt.lastIndexOf("}") + 1)),
+  };
+  try {
+    assert.equal(getStationBoard(sampleStop, lineById).hasData, false);
+  } finally {
+    globalThis.window = prevWin;
+  }
+
+  // Dikecualikan dari Radar Stasiun Terdekat & Quick Onboard
+  const radarAtTjb = findNearbyRadarStations(data.stations, sampleStop.lat, sampleStop.lng, { mode: "all" });
+  assert.equal((radarAtTjb.stations || []).some((r) => r.station.mode === "tjb"), false);
+  const radarTjbOnly = getNearestStationRadar(data, sampleStop.lat, sampleStop.lng, {
+    lineById,
+    mode: "tjb",
+  });
+  assert.equal(radarTjbOnly.ok, false);
+  const quickAtTjb = findQuickOnboardStation(data.stations, sampleStop.lat, sampleStop.lng);
+  assert.ok(!quickAtTjb || quickAtTjb.station.mode !== "tjb");
+
+  // Terindeks pada pencarian
+  const idx = buildSearchIndex(data);
+  const b11Hits = runSearch(idx, "B11", { type: "line" });
+  assert.ok(b11Hits.some((h) => h.id === "tjb-B11"));
+});
+
+test("Royaltrans loads 10 canonical premium routes with Wikipedia NBRT roundel styling, Rp 20.000 flat fare, and clean isolation", () => {
+  const expectedCodes = ["1K", "1T", "6P", "B13", "B14", "D31", "D32", "S12", "S14", "S31"];
+  const rtLines = data.lines.filter((l) => l.mode === "royaltrans");
+  const rtStations = data.stations.filter((s) => s.mode === "royaltrans");
+  assert.equal(rtLines.length, 10);
+  assert.ok(rtStations.length >= 60);
+
+  const lineById = Object.fromEntries(data.lines.map((l) => [l.id, l]));
+  for (const code of expectedCodes) {
+    const line = lineById[`rt-${code}`];
+    assert.ok(line, `missing Royaltrans line rt-${code}`);
+    assert.equal(line.mode, "royaltrans");
+    assert.equal(line.paths.length, 2, `rt-${code} should have 2 directional paths`);
+    assert.ok(line.stations.length >= 2, `rt-${code} missing stops`);
+    const vis = getLineVisual(line, "royaltrans");
+    assert.equal(vis.code, code);
+    assert.equal(vis.shape, "circle");
+    assert.equal(vis.filled, true);
+    assert.match(vis.bgClass, /^bg-line-rt-/);
+  }
+
+  // Tidak ada duplikat varian R (S12R/S14R/S31R)
+  assert.equal(lineById["rt-S12R"], undefined);
+  assert.equal(lineById["rt-S14R"], undefined);
+  assert.equal(lineById["rt-S31R"], undefined);
+
+  // Warna resmi Wikipedia Modul:Adjacent_stations/Transjakarta/NBRT
+  assert.equal(getLineVisual(lineById["rt-1K"], "royaltrans").varName, "--line-rt-1k");
+  assert.equal(getLineVisual(lineById["rt-B13"], "royaltrans").varName, "--line-rt-b13");
+  assert.equal(getLineVisual(lineById["rt-S12"], "royaltrans").varName, "--line-rt-s12");
+
+  // Terisolasi penuh dari BRT TJ, TransJabodetabek, dan rel
+  assert.equal(
+    data.stations.some((s) => s.mode !== "royaltrans" && (s.lines || []).some((id) => id.startsWith("rt-"))),
+    false
+  );
+  assert.equal(rtStations.every((s) => getStationCodes(s).length === 0), true);
+
+  // Tarif komersial Rp 20.000 flat (tidak terpotong tarif pagi & tidak masuk JakLingko)
+  const fare = getLineFareInfo(lineById["rt-1K"], "royaltrans");
+  assert.equal(fare.minFare, 20000);
+  assert.equal(fare.maxFare, 20000);
+  assert.equal(fare.minBalance, 20000);
+
+  const sampleStop = rtStations[0];
+  const prevWin = globalThis.window;
+  const ttTxt = fs.readFileSync(new URL("../../js/timetables.js", import.meta.url), "utf8");
+  const ttStart = ttTxt.indexOf("{", ttTxt.lastIndexOf("window.TRANSIT_TIMETABLES"));
+  globalThis.window = {
+    TRANSIT_DATA: data,
+    TRANSIT_TIMETABLES: JSON.parse(ttTxt.slice(ttStart, ttTxt.lastIndexOf("}") + 1)),
+  };
+  try {
+    assert.equal(getStationBoard(sampleStop, lineById).hasData, false);
+  } finally {
+    globalThis.window = prevWin;
+  }
+
+  // Dikecualikan dari Radar Terdekat & Quick Onboard
+  const radarAtRt = findNearbyRadarStations(data.stations, sampleStop.lat, sampleStop.lng, { mode: "all" });
+  assert.equal((radarAtRt.stations || []).some((r) => r.station.mode === "royaltrans"), false);
+  const radarRtOnly = getNearestStationRadar(data, sampleStop.lat, sampleStop.lng, {
+    lineById,
+    mode: "royaltrans",
+  });
+  assert.equal(radarRtOnly.ok, false);
+  const quickAtRt = findQuickOnboardStation(data.stations, sampleStop.lat, sampleStop.lng);
+  assert.ok(!quickAtRt || quickAtRt.station.mode !== "royaltrans");
+
+  // Pencarian
+  const idx = buildSearchIndex(data);
+  const rtHits = runSearch(idx, "royaltrans", { type: "line" });
+  assert.equal(rtHits.length, 8); // default limit 8
+  assert.ok(runSearch(idx, "B13", { type: "line" }).some((h) => h.id === "rt-B13"));
 });
