@@ -242,9 +242,10 @@ export function createTransitMap(container, data, callbacks = {}) {
     const features = [];
     for (const line of data.lines || []) {
       const color = lineStroke(line);
-      const isBus = line.mode === "tj" || line.mode === "bsd";
-      const baseWidth = isBus ? 4 : 5;
-      const casingWidth = line.mode === "tj" ? 0 : line.mode === "bsd" ? 7 : 8;
+      const isTj = line.mode === "tj";
+      const isBsd = line.mode === "bsd";
+      const baseWidth = isTj ? 2.5 : isBsd ? 3.5 : 5.5;
+      const casingWidth = isTj ? 4.2 : isBsd ? 6 : 8.5;
       for (const path of line.paths || []) {
         if (!path || path.length < 2) continue;
         features.push({
@@ -431,9 +432,10 @@ export function createTransitMap(container, data, callbacks = {}) {
     const notTjFilter = ["all", modeFilter, ["!=", ["get", "mode"], "tj"]];
     const tjFilter = ["all", modeFilter, ["==", ["get", "mode"], "tj"]];
 
+    map.setFilter("transit-lines-tj-casing", tjFilter);
+    map.setFilter("transit-lines-tj", tjFilter);
     map.setFilter("transit-lines-casing", notTjFilter);
     map.setFilter("transit-lines-main", notTjFilter);
-    map.setFilter("transit-lines-tj", tjFilter);
 
     const dimmed = Boolean(activeRoute || selectedLineId || focusedLineIds);
     const activeIds = selectedLineId
@@ -462,11 +464,12 @@ export function createTransitMap(container, data, callbacks = {}) {
       ["get", "baseWidth"],
     ];
 
+    map.setPaintProperty("transit-lines-tj-casing", "line-opacity", casingOpacity);
+    map.setPaintProperty("transit-lines-tj", "line-opacity", lineOpacity);
+    map.setPaintProperty("transit-lines-tj", "line-width", lineWidth);
     map.setPaintProperty("transit-lines-casing", "line-opacity", casingOpacity);
     map.setPaintProperty("transit-lines-main", "line-opacity", lineOpacity);
     map.setPaintProperty("transit-lines-main", "line-width", lineWidth);
-    map.setPaintProperty("transit-lines-tj", "line-opacity", lineOpacity);
-    map.setPaintProperty("transit-lines-tj", "line-width", lineWidth);
   }
 
   function syncRouteSource() {
@@ -500,6 +503,30 @@ export function createTransitMap(container, data, callbacks = {}) {
     map.addSource("transit-lines", { type: "geojson", data: lineData });
 
     map.addLayer({
+      id: "transit-lines-tj-casing",
+      type: "line",
+      source: "transit-lines",
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": bg,
+        "line-width": ["get", "casingWidth"],
+        "line-opacity": 0.9,
+      },
+    });
+
+    map.addLayer({
+      id: "transit-lines-tj",
+      type: "line",
+      source: "transit-lines",
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": ["get", "color"],
+        "line-width": ["get", "baseWidth"],
+        "line-opacity": 0.9,
+      },
+    });
+
+    map.addLayer({
       id: "transit-lines-casing",
       type: "line",
       source: "transit-lines",
@@ -520,19 +547,6 @@ export function createTransitMap(container, data, callbacks = {}) {
         "line-color": ["get", "color"],
         "line-width": ["get", "baseWidth"],
         "line-opacity": 0.9,
-      },
-    });
-
-    map.addLayer({
-      id: "transit-lines-tj",
-      type: "line",
-      source: "transit-lines",
-      layout: { "line-cap": "round", "line-join": "round" },
-      paint: {
-        "line-color": ["get", "color"],
-        "line-width": ["get", "baseWidth"],
-        "line-opacity": 0.9,
-        "line-dasharray": [0.2, 1.8],
       },
     });
 
@@ -809,8 +823,13 @@ export function createTransitMap(container, data, callbacks = {}) {
     let zOff = 10;
 
     if (isHalte) {
-      const iconPath = getModeIconPath(st.mode);
-      markerHtml = `<div class="ptj-map-icon ptj-map-icon--halte" style="--ptj-marker-color:var(${topo.primaryVar});background:var(${topo.primaryVar})"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="${iconPath}"/></svg></div>`;
+      if (st.mode === "tj") {
+        zOff = 8;
+        markerHtml = `<div class="ptj-stn ptj-stn--halte-tj" style="--ptj-marker-color:var(${topo.primaryVar})"></div>`;
+      } else {
+        const iconPath = getModeIconPath(st.mode);
+        markerHtml = `<div class="ptj-map-icon ptj-map-icon--halte" style="--ptj-marker-color:var(${topo.primaryVar});background:var(${topo.primaryVar})"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="${iconPath}"/></svg></div>`;
+      }
     } else if (!isOperational) {
       zOff = 5;
       markerHtml = `<div class="ptj-stn ptj-stn--inactive"></div>`;
@@ -825,7 +844,9 @@ export function createTransitMap(container, data, callbacks = {}) {
       }">${dotsHtml}</div>`;
     } else if (topo.isTerminus) {
       zOff = 20;
-      markerHtml = `<div class="ptj-stn ptj-stn--terminus" style="--ptj-marker-color:var(${topo.primaryVar})"><span class="ptj-stn-core"></span></div>`;
+      const termLine = lineById[st.lines?.[0]];
+      const termCode = escapeHtml(String(getLineVisual(termLine || st.lines?.[0], st.mode).code || "").slice(0, 2));
+      markerHtml = `<div class="ptj-stn ptj-stn--terminus" style="--ptj-marker-color:var(${topo.primaryVar})"><span class="ptj-stn-code">${termCode}</span></div>`;
     } else {
       markerHtml = `<div class="ptj-stn ptj-stn--regular" style="--ptj-marker-color:var(${topo.primaryVar})"></div>`;
     }
@@ -888,7 +909,7 @@ export function createTransitMap(container, data, callbacks = {}) {
     const forceHalte =
       currentMode === "bsd" ||
       (selectedLineId && MODE_META[lineById[selectedLineId]?.mode]?.kind === "halte");
-    const showHalte = z >= 13 || forceHalte;
+    const showHalte = z >= 13 || (currentMode === "tj" && z >= 12) || forceHalte;
 
     for (const entry of Object.values(stationEntries)) {
       const modeOk = currentMode === "all" || entry.mode === currentMode;
@@ -1027,6 +1048,9 @@ export function createTransitMap(container, data, callbacks = {}) {
     colorCache.clear();
     const src = map.getSource("transit-lines");
     if (src) src.setData(buildLinesGeoJson());
+    if (map.getLayer("transit-lines-tj-casing")) {
+      map.setPaintProperty("transit-lines-tj-casing", "line-color", resolveWebGLColor("--background"));
+    }
     if (map.getLayer("transit-lines-casing")) {
       map.setPaintProperty("transit-lines-casing", "line-color", resolveWebGLColor("--background"));
     }

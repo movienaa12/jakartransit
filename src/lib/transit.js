@@ -1,8 +1,8 @@
 // Utilitas data transit, pencarian, papan jadwal (Gapeka 2026 / GTFS TJ / KCI / MRT-LRT),
 // dan perencana rute Dari -> Tujuan (Dijkstra lintas moda + jalan kaki transfer).
 
-// Fokus rail-based + Kalayang Bandara Soetta; TransJakarta ("tj") dan BSD Link ("bsd") disembunyikan untuk dikembangkan nanti.
-export const MODE_ORDER = ["mrt", "krl", "lrt-jabodebek", "lrt-jakarta", "kalayang"];
+// Fokus rail-based + Kalayang Bandara Soetta + Koridor Utama TransJakarta (1–14); BSD Link ("bsd") disembunyikan untuk dikembangkan nanti.
+export const MODE_ORDER = ["mrt", "krl", "lrt-jabodebek", "lrt-jakarta", "kalayang", "tj"];
 
 // Ikon transportasi umum mengacu pada Material Icons Google Maps (viewBox 0 0 24 24)
 export const MODE_ICON_PATH = {
@@ -285,6 +285,45 @@ export function isStationOperational(station) {
 // Lin MRT yang sudah beroperasi (hanya Lin Utara–Selatan; Lin Timur–Barat belum beroperasi).
 const ACTIVE_MRT_LINES = new Set(["mrt-M"]);
 
+// 14 Koridor Utama BRT TransJakarta (lintas koridor seperti 2A/3F/10H disembunyikan agar peta tetap bersih).
+export const TJ_LINE_META = Object.fromEntries(
+  [
+    ["1", "Blok M – Kota", "Merah"],
+    ["2", "Pulo Gadung – Monumen Nasional", "Biru Tua"],
+    ["3", "Kalideres – Monumen Nasional", "Kuning"],
+    ["4", "Pulo Gadung – Galunggung", "Ungu"],
+    ["5", "Kampung Melayu – Ancol", "Oranye"],
+    ["6", "Ragunan – Galunggung", "Hijau"],
+    ["7", "Kampung Rambutan – Kampung Melayu", "Pink"],
+    ["8", "Lebak Bulus – Pasar Baru", "Magenta"],
+    ["9", "Pinang Ranti – Pluit", "Toska"],
+    ["10", "PGC – Tanjung Priok", "Marun"],
+    ["11", "Pulogebang – Kampung Melayu", "Biru Muda"],
+    ["12", "Pluit – Tanjung Priok", "Hijau Muda"],
+    ["13", "Ciledug – Tegal Mampang", "Ungu Tua"],
+    ["14", "Senen – JIS", "Oranye Kecokelatan"],
+  ].map(([num, routeLabel, colorName], idx) => [
+    `tj-${num}`,
+    {
+      code: num,
+      mode: "tj",
+      operator: "TransJakarta",
+      name: `Koridor ${num}`,
+      routeLabel,
+      colorName,
+      shape: "circle",
+      filled: true,
+      varName: `--line-tj-${num}`,
+      bgClass: `bg-line-tj-${num}`,
+      textClass: `text-line-tj-${num}`,
+      borderClass: `border-line-tj-${num}`,
+      order: idx + 1,
+    },
+  ])
+);
+
+const ACTIVE_TJ_LINES = new Set(Object.keys(TJ_LINE_META));
+
 function resolveLineMode(line) {
   if (!line) return "tj";
   if (LRT_LINE_META[line.id]) return LRT_LINE_META[line.id].mode;
@@ -299,6 +338,7 @@ export function filterTransitData(data, allowedModes = MODE_ORDER) {
     .filter((l) => {
       if (!allowed.has(l.mode)) return false;
       if (l.mode === "mrt" && !ACTIVE_MRT_LINES.has(l.id)) return false;
+      if (l.mode === "tj" && !ACTIVE_TJ_LINES.has(l.id)) return false;
       return true;
     });
   const lineModeById = Object.create(null);
@@ -309,7 +349,7 @@ export function filterTransitData(data, allowedModes = MODE_ORDER) {
       const validLines = (s.lines || []).filter((id) => Boolean(lineModeById[id]));
       if (validLines.length === 0) return null;
       const derivedModes = Array.from(new Set(validLines.map((id) => lineModeById[id])));
-      const primaryMode = allowed.has(s.mode) ? s.mode : derivedModes[0];
+      const primaryMode = derivedModes.includes(s.mode) ? s.mode : derivedModes[0];
       if (!primaryMode || !allowed.has(primaryMode)) return null;
       return {
         ...s,
@@ -781,6 +821,7 @@ export function getLineDisplayName(line) {
     LRT_LINE_META[line.id]?.name ||
     KALAYANG_LINE_META[line.id]?.name ||
     BSD_LINE_META[line.id]?.name ||
+    TJ_LINE_META[line.id]?.name ||
     line.displayName ||
     line.id
   );
@@ -796,6 +837,8 @@ export function getLineRouteLabel(line) {
   if (kalayang?.routeLabel) return kalayang.routeLabel;
   const bsd = BSD_LINE_META[line.id];
   if (bsd?.routeLabel) return bsd.routeLabel;
+  const tj = TJ_LINE_META[line.id];
+  if (tj?.routeLabel) return tj.routeLabel;
   if (line.from && line.to) return `${line.from} → ${line.to}`;
   return "";
 }
@@ -857,6 +900,21 @@ export function getLineVisual(lineOrId, fallbackMode = "tj") {
       bgClass: bsd.bgClass,
       textClass: bsd.textClass,
       borderClass: bsd.borderClass,
+    };
+  }
+  const tj = id ? TJ_LINE_META[id] : null;
+  if (tj) {
+    return {
+      code: tj.code,
+      name: tj.name,
+      routeLabel: tj.routeLabel,
+      colorName: tj.colorName,
+      shape: tj.shape || "circle",
+      filled: Boolean(tj.filled),
+      varName: tj.varName,
+      bgClass: tj.bgClass,
+      textClass: tj.textClass,
+      borderClass: tj.borderClass,
     };
   }
   const mode = (isObj ? lineOrId.mode : fallbackMode) || "tj";
@@ -1042,6 +1100,11 @@ export function sortLines(a, b) {
   if (ba && bb) return ba.order - bb.order;
   if (ba) return -1;
   if (bb) return 1;
+  const ta = TJ_LINE_META[a.id];
+  const tb = TJ_LINE_META[b.id];
+  if (ta && tb) return ta.order - tb.order;
+  if (ta) return -1;
+  if (tb) return 1;
   const ra = a.ref || "";
   const rb = b.ref || "";
   const na = parseInt(ra, 10);
@@ -1102,6 +1165,7 @@ export function buildSearchIndex(data) {
     const lrt = LRT_LINE_META[l.id];
     const kalayang = KALAYANG_LINE_META[l.id];
     const bsd = BSD_LINE_META[l.id];
+    const tj = TJ_LINE_META[l.id];
     const displayName = getLineDisplayName(l);
     const routeLabel = getLineRouteLabel(l);
     items.push({
@@ -1111,8 +1175,8 @@ export function buildSearchIndex(data) {
       sub: routeLabel || MODE_META[l.mode]?.label || l.mode,
       mode: l.mode,
       haystack: normalize(
-        `${displayName} ${l.displayName || ""} ${l.ref || ""} ${krl?.code || lrt?.code || kalayang?.code || bsd?.code || ""
-        } ${krl?.colorName || lrt?.colorName || kalayang?.colorName || bsd?.colorName || ""} ${lrt?.operator || kalayang?.operator || bsd?.operator || ""
+        `${displayName} ${l.displayName || ""} ${l.ref || ""} ${krl?.code || lrt?.code || kalayang?.code || bsd?.code || tj?.code || ""
+        } ${krl?.colorName || lrt?.colorName || kalayang?.colorName || bsd?.colorName || tj?.colorName || ""} ${lrt?.operator || kalayang?.operator || bsd?.operator || tj?.operator || ""
         } ${routeLabel} ${l.from || ""} ${l.to || ""} ${MODE_META[l.mode]?.label || ""} ${l.mode === "krl" ? "krl commuter" : ""
         } ${l.mode === "kalayang" ? "kalayang skytrain apm bandara soekarno hatta soetta cgk" : ""} ${l.mode === "bsd" ? "bsd link shuttle bus" : ""
         } ${l.mode === "tj" ? "koridor busway transjakarta" : ""}`
@@ -2269,9 +2333,12 @@ export function findRouteOptions(data, fromId, toId, departInfo = null) {
       if (b.size) blockSets.push({ blocked: b, expectSide: "south" });
     }
 
-    const noBasoetta = isAirportTrip ? null : new Set(["krl-A"]);
+    const loopBlockedLines = new Set([
+      ...(isAirportTrip ? [] : ["krl-A"]),
+      ...(data.lines || []).filter((l) => l.mode === "tj" || l.mode === "bsd").map((l) => l.id),
+    ]);
     for (const { blocked, expectSide } of blockSets) {
-      const alt = runDijkstra(graph, fromId, toId, blocked, noBasoetta);
+      const alt = runDijkstra(graph, fromId, toId, blocked, loopBlockedLines);
       if (!alt) continue;
       const sig = routeSignature(alt);
       if (seen.has(sig)) continue;
@@ -2842,6 +2909,7 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
       for (const [p, off] of T.stopIndex[gi] || []) {
         for (const [s, e, hw] of T.win[p][dg] || []) {
           const lineId = T.line[p];
+          if (!ACTIVE_TJ_LINES.has(lineId)) continue;
           const dest = T.dest[p];
           addLast(lineId, dest, s + Math.floor((e - s) / hw) * hw + off);
           const n0 = Math.max(0, Math.ceil((now.sec - 30 - off - s) / hw));
@@ -7145,6 +7213,7 @@ export function findQuickOnboardStation(
   const ranked = [];
   for (const s of stations || []) {
     if (!isStationOperational(s)) continue;
+    if (s.mode === "tj" || s.mode === "bsd") continue;
     if (!Number.isFinite(s.lat) || !Number.isFinite(s.lng)) continue;
     ranked.push({
       station: s,
@@ -7676,15 +7745,19 @@ export function findNearbyRadarStations(
   const seenModes = new Set([primary.station.mode]);
 
   if (maxStations > 1 && ranked.length > 1) {
-    // 1) Prioritaskan stasiun terdekat dari moda berbeda dalam radius jalan kaki/akses wajar (<= 2 km)
-    for (let i = 1; i < ranked.length && picked.length < maxStations; i++) {
-      const cand = ranked[i];
-      if (pickedIds.has(cand.station.id) || seenModes.has(cand.station.mode)) continue;
-      const gapFromUser = cand.meters - primary.meters;
-      if (cand.meters <= crossModeMaxMeters || gapFromUser <= secondaryMaxMeters) {
-        picked.push(cand);
-        pickedIds.add(cand.station.id);
-        seenModes.add(cand.station.mode);
+    // 1) Prioritaskan stasiun rel terdekat dari moda berbeda dalam radius akses (<= 2 km), lalu halte bus
+    for (const onlyRail of [true, false]) {
+      for (let i = 1; i < ranked.length && picked.length < maxStations; i++) {
+        const cand = ranked[i];
+        if (pickedIds.has(cand.station.id) || seenModes.has(cand.station.mode)) continue;
+        const isRail = MODE_META[cand.station.mode]?.kind === "rail";
+        if (onlyRail && !isRail) continue;
+        const gapFromUser = cand.meters - primary.meters;
+        if (cand.meters <= crossModeMaxMeters || gapFromUser <= secondaryMaxMeters) {
+          picked.push(cand);
+          pickedIds.add(cand.station.id);
+          seenModes.add(cand.station.mode);
+        }
       }
     }
 

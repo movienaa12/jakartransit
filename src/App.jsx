@@ -110,6 +110,7 @@ import {
   serializeTrackingSnapshot,
   snapPointToPolylines,
   sortLines,
+  TJ_LINE_META,
   TRACKING_SNAPSHOT_STORAGE_KEY,
   updateTrackingDestination,
 } from "@/lib/transit.js";
@@ -621,12 +622,13 @@ export default function App() {
         const lrt = LRT_LINE_META[l.id];
         const kalayang = KALAYANG_LINE_META[l.id];
         const bsd = BSD_LINE_META[l.id];
+        const tj = TJ_LINE_META[l.id];
         const hay = normalize(
-          `${getLineDisplayName(l)} ${l.displayName || ""} ${l.ref || ""} ${krl?.code || lrt?.code || kalayang?.code || bsd?.code || ""
-          } ${krl?.colorName || lrt?.colorName || kalayang?.colorName || bsd?.colorName || ""} ${lrt?.operator || kalayang?.operator || bsd?.operator || ""
+          `${getLineDisplayName(l)} ${l.displayName || ""} ${l.ref || ""} ${krl?.code || lrt?.code || kalayang?.code || bsd?.code || tj?.code || ""
+          } ${krl?.colorName || lrt?.colorName || kalayang?.colorName || bsd?.colorName || tj?.colorName || ""} ${lrt?.operator || kalayang?.operator || bsd?.operator || tj?.operator || ""
           } ${getLineRouteLabel(l)} ${l.from || ""} ${l.to || ""} ${MODE_META[l.mode]?.label || ""} ${l.mode === "krl" ? "krl commuter" : ""
           } ${l.mode === "kalayang" ? "kalayang skytrain apm bandara soekarno hatta soetta cgk" : ""} ${l.mode === "bsd" ? "bsd link shuttle bus" : ""
-          }`
+          } ${l.mode === "tj" ? "koridor busway transjakarta" : ""}`
         );
         return hay.includes(nq);
       })
@@ -2204,7 +2206,7 @@ export default function App() {
                   </p>
                 ) : (
                   <p className="truncate text-xs font-medium text-muted-foreground">
-                    MRT · Commuter · LRT · Kalayang
+                    MRT · Commuter · LRT · Kalayang · TransJakarta
                   </p>
                 )}
               </div>
@@ -3962,6 +3964,17 @@ export default function App() {
                   href: "https://airportskytrain.angkasapura2.co.id/skytrain/home/display/0/1",
                   linkLabel: "airportskytrain.angkasapura2.co.id",
                 },
+                ...(MODE_ORDER.includes("tj")
+                  ? [
+                      {
+                        title: "TransJakarta (Koridor 1–14)",
+                        badge: "GTFS Resmi",
+                        detail: "Koridor utama BRT & jadwal headway dari feed GTFS resmi PT Transportasi Jakarta",
+                        href: "https://transjakarta.co.id",
+                        linkLabel: "transjakarta.co.id",
+                      },
+                    ]
+                  : []),
                 ...(MODE_ORDER.includes("bsd")
                   ? [
                       {

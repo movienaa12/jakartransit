@@ -349,7 +349,9 @@ export function ModeRingBadge({
   const isSquare = vis.shape === "square";
   const toneCls = muted
     ? "border-dashed border-muted-foreground/55 bg-muted/65 text-muted-foreground"
-    : `bg-card text-foreground ${vis.borderClass}`;
+    : vis.filled
+      ? `${vis.bgClass} ${vis.borderClass} text-primary-foreground`
+      : `bg-card text-foreground ${vis.borderClass}`;
 
   const shapeCls = isSquare
     ? size === "2xs"

@@ -42,6 +42,20 @@
   --color-line-bsd-tb: var(--line-bsd-tb);
   --color-line-bsd-e1: var(--line-bsd-e1);
   --color-line-bsd-e2: var(--line-bsd-e2);
+  --color-line-tj-1: var(--line-tj-1);
+  --color-line-tj-2: var(--line-tj-2);
+  --color-line-tj-3: var(--line-tj-3);
+  --color-line-tj-4: var(--line-tj-4);
+  --color-line-tj-5: var(--line-tj-5);
+  --color-line-tj-6: var(--line-tj-6);
+  --color-line-tj-7: var(--line-tj-7);
+  --color-line-tj-8: var(--line-tj-8);
+  --color-line-tj-9: var(--line-tj-9);
+  --color-line-tj-10: var(--line-tj-10);
+  --color-line-tj-11: var(--line-tj-11);
+  --color-line-tj-12: var(--line-tj-12);
+  --color-line-tj-13: var(--line-tj-13);
+  --color-line-tj-14: var(--line-tj-14);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -123,6 +137,21 @@
   --line-bsd-tb: oklch(0.66 0.16 86);     /* Electric Bus Intermoda - ICE - The Breeze - AEON - Kuning */
   --line-bsd-e1: oklch(0.54 0.12 215);    /* Intermoda - Eastvara - Vanya Park (Rute 1) - Teal */
   --line-bsd-e2: oklch(0.63 0.18 48);     /* Intermoda - Eastvara - Vanya Park (Rute 2) - Oranye */
+  /* Token warna resmi Koridor Utama TransJakarta (referensi Peta Integrasi FDTJ 2026) */
+  --line-tj-1: oklch(0.51 0.21 25);       /* Koridor 1 Blok M - Kota - Merah */
+  --line-tj-2: oklch(0.41 0.16 262);      /* Koridor 2 Pulo Gadung - Monas - Biru Tua */
+  --line-tj-3: oklch(0.68 0.16 80);       /* Koridor 3 Kalideres - Monas - Kuning Emas */
+  --line-tj-4: oklch(0.42 0.14 318);      /* Koridor 4 Pulo Gadung - Galunggung - Ungu Tua */
+  --line-tj-5: oklch(0.58 0.19 38);       /* Koridor 5 Ancol - Kampung Melayu - Oranye */
+  --line-tj-6: oklch(0.52 0.16 148);      /* Koridor 6 Ragunan - Galunggung - Hijau */
+  --line-tj-7: oklch(0.56 0.21 356);      /* Koridor 7 Kampung Rambutan - Kampung Melayu - Pink */
+  --line-tj-8: oklch(0.49 0.20 338);      /* Koridor 8 Lebak Bulus - Pasar Baru - Magenta */
+  --line-tj-9: oklch(0.54 0.12 184);      /* Koridor 9 Pinang Ranti - Pluit - Toska */
+  --line-tj-10: oklch(0.40 0.14 14);      /* Koridor 10 Tanjung Priok - PGC - Marun */
+  --line-tj-11: oklch(0.51 0.15 244);     /* Koridor 11 Pulo Gebang - Kampung Melayu - Biru */
+  --line-tj-12: oklch(0.60 0.16 130);     /* Koridor 12 Pluit - Tanjung Priok - Hijau Muda */
+  --line-tj-13: oklch(0.46 0.18 308);     /* Koridor 13 Ciledug - Tegal Mampang - Ungu */
+  --line-tj-14: oklch(0.62 0.16 62);      /* Koridor 14 Senen - JIS - Oranye Amber */
   --radius: 0.75rem;
   --sidebar: oklch(1 0 0);
   --sidebar-foreground: oklch(0.18 0.014 255);
@@ -185,6 +214,21 @@
   --line-bsd-tb: oklch(0.78 0.15 88);     /* Electric Bus Intermoda - ICE - The Breeze - AEON - Kuning */
   --line-bsd-e1: oklch(0.69 0.12 215);    /* Intermoda - Eastvara - Vanya Park (Rute 1) - Teal */
   --line-bsd-e2: oklch(0.73 0.17 50);     /* Intermoda - Eastvara - Vanya Park (Rute 2) - Oranye */
+  /* Token warna resmi Koridor Utama TransJakarta (dark mode terkalibrasi kontras) */
+  --line-tj-1: oklch(0.65 0.20 25);       /* Koridor 1 Blok M - Kota - Merah */
+  --line-tj-2: oklch(0.64 0.16 258);      /* Koridor 2 Pulo Gadung - Monas - Biru */
+  --line-tj-3: oklch(0.79 0.15 84);       /* Koridor 3 Kalideres - Monas - Kuning Emas */
+  --line-tj-4: oklch(0.66 0.15 318);      /* Koridor 4 Pulo Gadung - Galunggung - Ungu Tua */
+  --line-tj-5: oklch(0.72 0.18 40);       /* Koridor 5 Ancol - Kampung Melayu - Oranye */
+  --line-tj-6: oklch(0.68 0.16 148);      /* Koridor 6 Ragunan - Galunggung - Hijau */
+  --line-tj-7: oklch(0.71 0.19 356);      /* Koridor 7 Kampung Rambutan - Kampung Melayu - Pink */
+  --line-tj-8: oklch(0.68 0.19 338);      /* Koridor 8 Lebak Bulus - Pasar Baru - Magenta */
+  --line-tj-9: oklch(0.70 0.12 184);      /* Koridor 9 Pinang Ranti - Pluit - Toska */
+  --line-tj-10: oklch(0.63 0.15 16);      /* Koridor 10 Tanjung Priok - PGC - Marun */
+  --line-tj-11: oklch(0.69 0.15 242);     /* Koridor 11 Pulo Gebang - Kampung Melayu - Biru */
+  --line-tj-12: oklch(0.74 0.15 130);     /* Koridor 12 Pluit - Tanjung Priok - Hijau Muda */
+  --line-tj-13: oklch(0.67 0.18 308);     /* Koridor 13 Ciledug - Tegal Mampang - Ungu */
+  --line-tj-14: oklch(0.75 0.15 62);      /* Koridor 14 Senen - JIS - Oranye Amber */
   --sidebar: oklch(0.178 0.012 255);
   --sidebar-foreground: oklch(0.96 0.004 255);
   --sidebar-primary: oklch(0.64 0.18 248);
@@ -770,12 +814,30 @@
 }
 
 .ptj-stn--terminus {
-  width: 16px;
-  height: 16px;
+  width: 20px;
+  height: 20px;
   border-radius: 999px;
-  border: 2.5px solid var(--foreground);
+  border: 2.5px solid var(--ptj-marker-color, var(--foreground));
   box-shadow: 0 0 0 1.5px color-mix(in oklch, var(--background) 90%, transparent),
     0 2px 5px color-mix(in oklch, var(--foreground) 22%, transparent);
+}
+
+.ptj-stn-code {
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  color: var(--foreground);
+}
+
+/* Halte BRT TransJakarta: bulat kecil solid warna koridor sesuai Peta Integrasi. */
+.ptj-stn--halte-tj {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--ptj-marker-color, var(--chart-4));
+  border: 1.5px solid var(--card);
+  box-shadow: 0 0 0 1px color-mix(in oklch, var(--foreground) 18%, transparent);
 }
 
 .ptj-stn-core {
@@ -812,9 +874,19 @@
 }
 
 .map-zoom-compact .ptj-stn--terminus {
-  width: 11px;
-  height: 11px;
+  width: 15px;
+  height: 15px;
   border-width: 2px;
+}
+
+.map-zoom-compact .ptj-stn-code {
+  font-size: 7px;
+}
+
+.map-zoom-compact .ptj-stn--halte-tj {
+  width: 5px;
+  height: 5px;
+  border-width: 1px;
 }
 
 .map-zoom-compact .ptj-stn--terminus .ptj-stn-core {
@@ -842,8 +914,18 @@
 }
 
 .map-zoom-mid .ptj-stn--terminus {
-  width: 14px;
-  height: 14px;
+  width: 18px;
+  height: 18px;
+}
+
+.map-zoom-mid .ptj-stn-code {
+  font-size: 8px;
+}
+
+.map-zoom-mid .ptj-stn--halte-tj {
+  width: 6.5px;
+  height: 6.5px;
+  border-width: 1.25px;
 }
 
 .map-zoom-mid .ptj-stn--terminus .ptj-stn-core {

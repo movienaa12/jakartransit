@@ -137,21 +137,41 @@ test("search index filters stations vs lines and finds nearest station", () => {
   assert.ok(nearest && nearest.meters < 500);
 });
 
-test("filterTransitData hides TransJakarta and BSD Link, renames KRL to Commuter, separates LRT Jabodebek & Jakarta, includes Kalayang, and scrubs cross-mode refs", () => {
-  assert.deepEqual(MODE_ORDER, ["mrt", "krl", "lrt-jabodebek", "lrt-jakarta", "kalayang"]);
+test("filterTransitData includes 14 main TransJakarta corridors, hides cross-corridors and BSD Link, renames KRL to Commuter, separates LRT Jabodebek & Jakarta, includes Kalayang, and scrubs cross-mode refs", () => {
+  assert.deepEqual(MODE_ORDER, ["mrt", "krl", "lrt-jabodebek", "lrt-jakarta", "kalayang", "tj"]);
   assert.equal(MODE_META.krl.short, "Commuter");
   assert.equal(MODE_META.krl.label, "Commuter Line");
   assert.equal(MODE_META["lrt-jabodebek"].label, "LRT Jabodebek");
   assert.equal(MODE_META["lrt-jakarta"].label, "LRT Jakarta");
   assert.equal(MODE_META.kalayang.label, "Kalayang Bandara");
   assert.equal(MODE_META.bsd.label, "BSD Link");
-  assert.equal(data.lines.some((l) => l.mode === "tj" || l.mode === "bsd"), false);
-  assert.equal(data.stations.some((s) => s.mode === "tj" || s.mode === "bsd"), false);
-  for (const s of data.stations) {
-    assert.equal((s.modes || []).includes("tj"), false);
-    assert.equal((s.modes || []).includes("bsd"), false);
-    assert.equal((s.lines || []).some((id) => id.startsWith("tj-") || id.startsWith("bsd-")), false);
+  assert.equal(MODE_META.tj.label, "TransJakarta");
+
+  const tjLines = data.lines.filter((l) => l.mode === "tj");
+  assert.equal(tjLines.length, 14);
+  const tjIds = new Set(tjLines.map((l) => l.id));
+  for (let i = 1; i <= 14; i++) {
+    assert.ok(tjIds.has(`tj-${i}`), `expected Koridor ${i} (tj-${i})`);
   }
+  assert.equal(tjLines.some((l) => !/^tj-(?:[1-9]|1[0-4])$/.test(l.id)), false);
+  assert.equal(data.stations.some((s) => s.mode === "tj"), true);
+
+  assert.equal(data.lines.some((l) => l.mode === "bsd"), false);
+  assert.equal(data.stations.some((s) => s.mode === "bsd"), false);
+  for (const s of data.stations) {
+    assert.equal((s.modes || []).includes("bsd"), false);
+    assert.equal((s.lines || []).some((id) => id.startsWith("bsd-")), false);
+    assert.equal(
+      (s.lines || []).some((id) => id.startsWith("tj-") && !/^tj-(?:[1-9]|1[0-4])$/.test(id)),
+      false
+    );
+  }
+
+  const k1Vis = getLineVisual(lineById["tj-1"]);
+  assert.equal(k1Vis.code, "1");
+  assert.equal(k1Vis.shape, "circle");
+  assert.equal(k1Vis.filled, true);
+  assert.equal(k1Vis.varName, "--line-tj-1");
 });
 
 test("rail geometry excludes Bandung/Garut outliers and extractLegPath hugs real tracks", () => {
@@ -366,11 +386,11 @@ test("official station numbering resolves multi-line hubs, branches, MRT/LRT, an
     ["mrt-M"]
   );
   assert.equal(
-    data.stations.some((s) => s.name.includes("Tanjung Duren")),
+    data.stations.some((s) => s.mode === "mrt" && s.name.includes("Tanjung Duren")),
     false
   );
   assert.equal(
-    data.stations.filter((s) => s.mode !== "bsd" && getStationCodes(s).length === 0).length,
+    data.stations.filter((s) => s.mode !== "bsd" && s.mode !== "tj" && getStationCodes(s).length === 0).length,
     0
   );
 
@@ -1307,12 +1327,20 @@ test("Basoetta Duri->Bogor option + fare and Blue Line branches, Pasar Senen one
     // 3. Pasar Senen searah ke utara: Pasar Senen -> Bekasi naik dulu ke Kemayoran lalu pindah peron arah timur
     const pse = byName("Pasar Senen");
     const pseBks = findRouteOptions(data, pse.id, bekasi.id, { sec: 8 * 3600, dow: 2 });
-    assert.ok(pseBks.length >= 1);
-    assert.equal(pseBks[0].legs.length, 2);
-    assert.equal(pseBks[0].legs[0].stops.at(-1).name, "Kemayoran");
-    assert.equal(pseBks[0].legs[1].stops[0].name, "Kemayoran");
-    assert.equal(pseBks[0].legs[1].stops[1].name, "Gang Sentiong");
-    assert.ok(pseBks[0].legs[0].trainId && pseBks[0].legs[1].trainId);
+    const pseViaKmo = pseBks.find((o) => o.viaLabel === "via Pasar Senen");
+    assert.ok(pseViaKmo, "expected KRL via Pasar Senen -> Kemayoran -> Bekasi option");
+    assert.equal(pseViaKmo.legs.length, 2);
+    assert.equal(pseViaKmo.legs[0].stops.at(-1).name, "Kemayoran");
+    assert.equal(pseViaKmo.legs[1].stops[0].name, "Kemayoran");
+    assert.equal(pseViaKmo.legs[1].stops[1].name, "Gang Sentiong");
+    assert.ok(pseViaKmo.legs[0].trainId && pseViaKmo.legs[1].trainId);
+
+    // 3b. Papan keberangkatan halte TransJakarta hanya menampilkan koridor utama 1–14 (tanpa lintas koridor)
+    const kaliBesar = data.stations.find((s) => s.mode === "tj" && s.name === "Kali Besar");
+    assert.ok(kaliBesar);
+    const kbBoard = getStationBoard(kaliBesar, lineById, { sec: 8 * 3600, dow: 2, d: 3, m: 12, y: 2026 });
+    assert.ok(kbBoard.items.length > 0);
+    assert.ok(kbBoard.items.every((g) => /^tj-(?:[1-9]|1[0-4])$/.test(g.lineId)));
 
     // 4. Papan keberangkatan Jatinegara menggabungkan tujuan per jalur/peron dan mengurutkan sesuai nomor jalur
     const jng = byName("Jatinegara");
