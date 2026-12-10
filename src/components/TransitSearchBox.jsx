@@ -18,6 +18,7 @@ export default function TransitSearchBox({
   valueLabel,
   onSelect,
   onClear,
+  onQueryChange,
   inputRef,
   leadingIcon,
   shortcutHint,
@@ -106,6 +107,7 @@ export default function TransitSearchBox({
             setQuery(v);
             setActiveIdx(0);
             setOpen(Boolean(v.trim()));
+            onQueryChange?.(v);
             if (!v.trim()) onClear?.();
           }}
           onKeyDown={(e) => {

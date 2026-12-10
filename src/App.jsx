@@ -258,17 +258,22 @@ export default function App() {
   const lazyChunksRef = useRef({ nonbrt: null, mikrotrans: null });
   const [lazyLoading, setLazyLoading] = useState({ nonbrt: false, mikrotrans: false });
   const lazyReqRef = useRef({ nonbrt: null, mikrotrans: null });
+  const mergedFullDataRef = useRef({ base: null, nb: null, mk: null, data: null });
 
-  const ensureLazyMode = useCallback((modeId) => {
+  const ensureLazyMode = useCallback((modeId, { commit = true } = {}) => {
     if (modeId !== "nonbrt" && modeId !== "mikrotrans") return Promise.resolve(null);
     if (lazyChunksRef.current[modeId]) return Promise.resolve(lazyChunksRef.current[modeId]);
     if (lazyReqRef.current[modeId]) return lazyReqRef.current[modeId];
-    setLazyLoading((prev) => ({ ...prev, [modeId]: true }));
+    setLazyLoading((prev) => (prev[modeId] ? prev : { ...prev, [modeId]: true }));
     const p = loadLazyTransitMode(modeId)
       .then((chunk) => {
         if (chunk) {
           lazyChunksRef.current = { ...lazyChunksRef.current, [modeId]: chunk };
-          setLazyChunks((prev) => ({ ...prev, [modeId]: chunk }));
+          if (commit) {
+            setLazyChunks((prev) =>
+              prev[modeId] === chunk ? prev : { ...prev, [modeId]: chunk }
+            );
+          }
         }
         return chunk;
       })
@@ -277,7 +282,7 @@ export default function App() {
         return null;
       })
       .finally(() => {
-        setLazyLoading((prev) => ({ ...prev, [modeId]: false }));
+        setLazyLoading((prev) => (!prev[modeId] ? prev : { ...prev, [modeId]: false }));
       });
     lazyReqRef.current[modeId] = p;
     return p;
@@ -285,16 +290,37 @@ export default function App() {
 
   const ensureAllLazyData = useCallback(async () => {
     const [nb, mk] = await Promise.all([
-      ensureLazyMode("nonbrt"),
-      ensureLazyMode("mikrotrans"),
+      ensureLazyMode("nonbrt", { commit: false }),
+      ensureLazyMode("mikrotrans", { commit: false }),
     ]);
-    return mergeLazyTransitData(baseData, [nb, mk].filter(Boolean));
+    // Batch satu kali pembaruan state agar mergeLazyTransitData, buildSearchIndex & updateData hanya berjalan 1x
+    setLazyChunks((prev) =>
+      prev.nonbrt === (nb || prev.nonbrt) && prev.mikrotrans === (mk || prev.mikrotrans)
+        ? prev
+        : { nonbrt: nb || prev.nonbrt, mikrotrans: mk || prev.mikrotrans }
+    );
+    const cache = mergedFullDataRef.current;
+    if (cache.base === baseData && cache.nb === nb && cache.mk === mk && cache.data) {
+      return cache.data;
+    }
+    const merged = mergeLazyTransitData(baseData, [nb, mk].filter(Boolean));
+    mergedFullDataRef.current = { base: baseData, nb, mk, data: merged };
+    return merged;
   }, [baseData, ensureLazyMode]);
 
-  const data = useMemo(
-    () => mergeLazyTransitData(baseData, [lazyChunks.nonbrt, lazyChunks.mikrotrans]),
-    [baseData, lazyChunks.nonbrt, lazyChunks.mikrotrans]
-  );
+  const data = useMemo(() => {
+    const nb = lazyChunks.nonbrt;
+    const mk = lazyChunks.mikrotrans;
+    const cache = mergedFullDataRef.current;
+    if (nb && mk && cache.base === baseData && cache.nb === nb && cache.mk === mk && cache.data) {
+      return cache.data;
+    }
+    const merged = mergeLazyTransitData(baseData, [nb, mk]);
+    if (nb && mk) {
+      mergedFullDataRef.current = { base: baseData, nb, mk, data: merged };
+    }
+    return merged;
+  }, [baseData, lazyChunks.nonbrt, lazyChunks.mikrotrans]);
 
   const [theme, setTheme] = useState(() => {
     const saved = readStorage("ptj-theme");
@@ -766,14 +792,13 @@ export default function App() {
     return list;
   }, [data, mode, stationQuery]);
 
-  // Lazy-load Non-BRT & Mikrotrans saat pengguna mengetik pencarian global atau membuka detail halte BRT
+  // Lazy-load Non-BRT & Mikrotrans (batched 1x) saat pengguna mengetik pencarian global atau membuka detail halte BRT
   useEffect(() => {
     const q = (lineQuery || stationQuery).trim();
     if (q.length >= 2) {
-      ensureLazyMode("nonbrt");
-      ensureLazyMode("mikrotrans");
+      ensureAllLazyData();
     }
-  }, [lineQuery, stationQuery, ensureLazyMode]);
+  }, [lineQuery, stationQuery, ensureAllLazyData]);
 
   useEffect(() => {
     if (selectedStationId && stationById[selectedStationId]?.mode === "tj") {
@@ -781,13 +806,37 @@ export default function App() {
     }
   }, [selectedStationId, stationById, ensureLazyMode]);
 
-  // Saat membuka tab Rute, lazy-load Non-BRT & Mikrotrans agar routing door-to-door langsung siap
+  // Saat membuka tab Rute, tunda pemuatan Non-BRT & Mikrotrans ke idle agar transisi tab tetap mulus
+  // (atau muat seketika jika pengguna mengetik >= 2 karakter di input asal/tujuan).
   useEffect(() => {
-    if (tab === "rute") {
-      ensureLazyMode("nonbrt");
-      ensureLazyMode("mikrotrans");
+    if (tab !== "rute") return;
+    if (lazyChunksRef.current.nonbrt && lazyChunksRef.current.mikrotrans) return;
+    let cancelled = false;
+    const run = () => {
+      if (!cancelled) ensureAllLazyData();
+    };
+    if (typeof window !== "undefined" && typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(run, { timeout: 1500 });
+      return () => {
+        cancelled = true;
+        window.cancelIdleCallback(id);
+      };
     }
-  }, [tab, ensureLazyMode]);
+    const timer = setTimeout(run, 400);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [tab, ensureAllLazyData]);
+
+  const handleRouteSearchQueryChange = useCallback(
+    (q) => {
+      if (String(q || "").trim().length >= 2) {
+        ensureAllLazyData();
+      }
+    },
+    [ensureAllLazyData]
+  );
 
   useEffect(() => {
     setStationLimit(40);
@@ -2739,6 +2788,7 @@ export default function App() {
                     stations={data?.stations || []}
                     stationById={stationById}
                     searchIndex={searchIndex}
+                    onSearchQueryChange={handleRouteSearchQueryChange}
                     originId={originId}
                     destId={destId}
                     route={route}

@@ -35,10 +35,23 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ["**/*.{js,css,html,svg,png,ico,woff,woff2}"],
+        globIgnores: ["**/nonbrt-*.js", "**/mikrotrans-*.js"],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         navigateFallback: `${BASE_PATH}index.html`,
         cleanupOutdatedCaches: true,
         runtimeCaching: [
+          {
+            urlPattern: /\/assets\/(nonbrt|mikrotrans)-[^/]+\.js$/i,
+            handler: "CacheFirst",
+            options: {
+              cacheName: "lazy-transit-chunks-cache",
+              expiration: {
+                maxEntries: 6,
+                maxAgeSeconds: 60 * 60 * 24 * 30,
+              },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
           {
             urlPattern: /^https:\/\/([a-z0-9-]+\.)?(tile\.openstreetmap\.org|basemaps\.cartocdn\.com|tiles\.openfreemap\.org)\/.*/i,
             handler: "CacheFirst",

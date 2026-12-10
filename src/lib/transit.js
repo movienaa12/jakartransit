@@ -2061,12 +2061,12 @@ export function buildSearchIndex(data) {
   const items = [];
   for (const s of data.stations || []) {
     const modes = Array.from(new Set([s.mode, ...(s.modes || [])]));
-    const codes = getStationCodes(s);
+    const isPlang = Boolean(s.isPlang || isPlangMode(s.mode));
+    const codes = isPlang ? [] : getStationCodes(s);
     const primaryLineId =
       codes[0]?.lineId || (s.lines || []).find((id) => KRL_LINE_META[id]) || s.lines?.[0] || null;
-    const codeTokens = codes.map((c) => `${c.code} ${c.prefix} ${c.number}`).join(" ");
+    const codeTokens = codes.length ? codes.map((c) => `${c.code} ${c.prefix} ${c.number}`).join(" ") : "";
     const operational = isStationOperational(s);
-    const isPlang = Boolean(s.isPlang || isPlangMode(s.mode));
     const kindLabel = isPlang ? "Plang" : MODE_META[s.mode]?.kind === "halte" ? "Halte" : "Stasiun";
     items.push({
       type: "station",

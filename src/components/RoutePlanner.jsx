@@ -580,6 +580,7 @@ export default function RoutePlanner({
   stations,
   stationById,
   searchIndex,
+  onSearchQueryChange,
   originId,
   destId,
   route,
@@ -1477,6 +1478,7 @@ export default function RoutePlanner({
                   inputClassName="bg-card"
                   onSelect={(item) => onSetOrigin(item.id)}
                   onClear={() => onSetOrigin(null)}
+                  onQueryChange={onSearchQueryChange}
                 />
 
                 <TransitSearchBox
@@ -1492,6 +1494,7 @@ export default function RoutePlanner({
                   inputClassName="bg-card"
                   onSelect={(item) => onSetDest(item.id)}
                   onClear={() => onSetDest(null)}
+                  onQueryChange={onSearchQueryChange}
                 />
               </div>
             </div>
