@@ -34,10 +34,11 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ["**/*.{js,css,html,svg,png,ico,woff,woff2}"],
+        globPatterns: ["**/*.{js,mjs,css,html,svg,png,ico,woff,woff2}"],
         globIgnores: ["**/nonbrt-*.js", "**/mikrotrans-*.js"],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         navigateFallback: `${BASE_PATH}index.html`,
+        navigateFallbackDenylist: [/^\/jakartransit\/assets\//],
         cleanupOutdatedCaches: true,
         runtimeCaching: [
           {
@@ -60,18 +61,6 @@ export default defineConfig({
               expiration: {
                 maxEntries: 180,
                 maxAgeSeconds: 60 * 60 * 24 * 14,
-              },
-              cacheableResponse: { statuses: [0, 200] },
-            },
-          },
-          {
-            urlPattern: /^https:\/\/unpkg\.com\/maplibre-gl@/i,
-            handler: "CacheFirst",
-            options: {
-              cacheName: "maplibre-cdn-cache",
-              expiration: {
-                maxEntries: 10,
-                maxAgeSeconds: 60 * 60 * 24 * 90,
               },
               cacheableResponse: { statuses: [0, 200] },
             },

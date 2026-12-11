@@ -138,11 +138,16 @@ export function parseMapHash(hash) {
 }
 
 async function loadMapLibre() {
-  const [maplibreMod] = await Promise.all([
+  const [maplibreMod, workerUrlMod] = await Promise.all([
     import("maplibre-gl"),
+    import("maplibre-gl/dist/maplibre-gl-worker.mjs?url"),
     import("maplibre-gl/dist/maplibre-gl.css"),
   ]);
-  return maplibreMod.default || maplibreMod;
+  const maplibregl = maplibreMod.default || maplibreMod;
+  if (maplibregl && typeof maplibregl.setWorkerUrl === "function" && workerUrlMod?.default) {
+    maplibregl.setWorkerUrl(workerUrlMod.default);
+  }
+  return maplibregl;
 }
 
 export async function createTransitMap(container, data, callbacks = {}) {
@@ -846,12 +851,15 @@ export async function createTransitMap(container, data, callbacks = {}) {
 
     map.setFilter("tj-brt-circle", filterExpr);
     map.setPaintProperty("tj-brt-circle", "circle-radius", [
-      "case",
-      ["==", ["get", "id"], focusId],
-      8.5,
-      ["==", ["get", "isHub"], 1],
-      ["interpolate", ["linear"], ["zoom"], 12, 4.6, 14, 6.2, 16, 7.6],
-      ["interpolate", ["linear"], ["zoom"], 12, 3.6, 14, 5.0, 16, 6.4],
+      "interpolate",
+      ["linear"],
+      ["zoom"],
+      12,
+      ["case", ["==", ["get", "id"], focusId], 8.5, ["==", ["get", "isHub"], 1], 4.6, 3.6],
+      14,
+      ["case", ["==", ["get", "id"], focusId], 8.5, ["==", ["get", "isHub"], 1], 6.2, 5.0],
+      16,
+      ["case", ["==", ["get", "id"], focusId], 8.5, ["==", ["get", "isHub"], 1], 7.6, 6.4],
     ]);
     map.setPaintProperty("tj-brt-circle", "circle-stroke-width", [
       "case",
@@ -918,11 +926,17 @@ export async function createTransitMap(container, data, callbacks = {}) {
     }
 
     map.setFilter("simple-halte-circle", filterExpr);
+    const simpleFocusId = focusedStationId || "";
     map.setPaintProperty("simple-halte-circle", "circle-radius", [
-      "case",
-      ["==", ["get", "id"], focusedStationId || ""],
-      7.5,
-      ["interpolate", ["linear"], ["zoom"], 11.5, 3.2, 14, 4.5, 16, 6],
+      "interpolate",
+      ["linear"],
+      ["zoom"],
+      11.5,
+      ["case", ["==", ["get", "id"], simpleFocusId], 7.5, 3.2],
+      14,
+      ["case", ["==", ["get", "id"], simpleFocusId], 7.5, 4.5],
+      16,
+      ["case", ["==", ["get", "id"], simpleFocusId], 7.5, 6],
     ]);
     map.setPaintProperty("simple-halte-circle", "circle-stroke-width", [
       "case",

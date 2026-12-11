@@ -259,10 +259,12 @@ test("createTransitMap boots with initialBasemap without redundant setStyle and 
     assert.ok(stats.layers.has("tj-brt-circle"));
     assert.ok(stats.layers.has("tj-brt-focus-halo"));
 
-    // Fokus pada halte TJ BRT menyalakan filter halo fokus
+    // Fokus pada halte TJ BRT menyalakan filter halo fokus & ekspresi radius valid (zoom di top-level)
     const sampleTj = prodData.stations.find((s) => s.mode === "tj");
     api.focusStation(sampleTj.id, { openPopup: false });
     assert.deepEqual(stats.filters.get("tj-brt-focus-halo"), ["==", ["get", "id"], sampleTj.id]);
+    assert.equal(stats.paints.get("tj-brt-circle:circle-radius")?.[0], "interpolate");
+    assert.equal(stats.paints.get("simple-halte-circle:circle-radius")?.[0], "interpolate");
 
     api.destroy();
   } finally {
