@@ -1065,6 +1065,46 @@
 
 .ptj-stn--coded {
   background: transparent;
+  position: relative;
+  z-index: 1;
+}
+
+/* Penunjuk arah stasiun satu arah (mis. Pasar Senen, JIS) — selalu terlihat jelas dari zoom jauh maupun dekat */
+.ptj-stn-oneway-ptr {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 15px;
+  height: 12px;
+  pointer-events: none;
+  z-index: 2;
+  transform: translate(-50%, -50%)
+    rotate(calc(var(--ptj-oneway-deg, 0deg) - var(--ptj-map-bearing, 0deg)))
+    translateY(-16px);
+  filter: drop-shadow(0 1px 2px color-mix(in oklch, var(--foreground) 25%, transparent));
+}
+
+.ptj-stn-oneway-ptr svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.map-zoom-mid .ptj-stn-oneway-ptr {
+  width: 14px;
+  height: 11px;
+  transform: translate(-50%, -50%)
+    rotate(calc(var(--ptj-oneway-deg, 0deg) - var(--ptj-map-bearing, 0deg)))
+    translateY(-14px);
+}
+
+.map-zoom-compact .ptj-stn-oneway-ptr {
+  width: 12px;
+  height: 10px;
+  transform: translate(-50%, -50%)
+    rotate(calc(var(--ptj-oneway-deg, 0deg) - var(--ptj-map-bearing, 0deg)))
+    translateY(-9px);
 }
 
 .ptj-stn-badge {

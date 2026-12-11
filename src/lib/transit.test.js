@@ -21,6 +21,7 @@ import {
   filterTransitData,
   findNearbyRadarStations,
   findNearestStation,
+  findOppositePlang,
   findQuickOnboardStation,
   findRoute,
   findRouteOptions,
@@ -39,12 +40,14 @@ import {
   getNearbyStationDepartures,
   getNearestStationRadar,
   getOfficialCrossModePartners,
+  getOneWaySegments,
   getQuickOnboardOptions,
   getRouteDayDepartures,
   getStationBoard,
   getStationCodes,
   getStationFareGroups,
   getStationLineCode,
+  getStationServiceInfo,
   getTrackingTripId,
   getTransitHandoffDepartures,
   getUpcomingHubTransitOptions,
@@ -5525,4 +5528,86 @@ test("sequential bus tracking locks active direction_id, holds SDN Pisangan Timu
   const pDepartSdn = evaluateTrackingProgress(session, departSdn, pArriveSdn, t0 + 50);
   assert.equal(pDepartSdn.passedStopIndex, 1);
   assert.equal(pDepartSdn.nextStop?.stationId, flyoverJng1.id);
+});
+
+test("one-way service info, JIS/Pasar Senen topology, opposite plang, and one-way map segments", async () => {
+  const nonbrtChunk = await loadLazyTransitMode("nonbrt");
+  const mikroChunk = await loadLazyTransitMode("mikrotrans");
+  const fullData = mergeLazyTransitData(data, [nonbrtChunk, mikroChunk]);
+
+  // 1. Pasar Senen (krl-C): searah ke Kampung Bandan, berikutnya Kemayoran
+  const pseInfo = getStationServiceInfo(fullData, "4849162195").find((x) => x.lineId === "krl-C");
+  assert.ok(pseInfo, "Pasar Senen must have krl-C service info");
+  assert.equal(pseInfo.isOneWay, true);
+  assert.equal(pseInfo.toward, "Kampung Bandan");
+  assert.ok(pseInfo.skippedNote);
+  assert.equal(pseInfo.directions[0]?.nextStationId, "4899822033");
+  assert.ok(Number.isFinite(pseInfo.directions[0]?.bearingDeg));
+
+  // 2. Jakarta International Stadium (krl-TP): searah ke Jakarta Kota, berikutnya Ancol
+  const jisInfo = getStationServiceInfo(fullData, "5726702622").find((x) => x.lineId === "krl-TP");
+  assert.ok(jisInfo, "JIS must have krl-TP service info");
+  assert.equal(jisInfo.isOneWay, true);
+  assert.equal(jisInfo.toward, "Jakarta Kota");
+  assert.ok(jisInfo.skippedNote);
+  assert.equal(jisInfo.directions[0]?.nextStationId, "5124126895");
+  assert.ok(Number.isFinite(jisInfo.directions[0]?.bearingDeg));
+
+  // Routing krl-TP: Tanjung Priuk -> Ancol singgah JIS, tetapi Ancol -> Tanjung Priuk melintas langsung tanpa JIS
+  const tpToAncol = findRoute(fullData, "5023480157", "5124126895");
+  assert.ok(tpToAncol?.legs?.[0]?.stops?.some((s) => s.id === "5726702622"));
+  const ancolToTp = findRoute(fullData, "5124126895", "5023480157");
+  assert.ok(ancolToTp?.legs?.[0]?.stops?.every((s) => s.id !== "5726702622"));
+
+  // 3. Stasiun krl-C normal (Manggarai): bukan searah
+  const mriInfo = getStationServiceInfo(fullData, "4815286700").find((x) => x.lineId === "krl-C");
+  assert.ok(mriInfo);
+  assert.equal(mriInfo.isOneWay, false);
+
+  // 4. Plang Mikrotrans JAK.01: plang tengah rute 1 arah + temukan plang seberang jalan
+  const jak01 = fullData.lines.find((l) => l.id === "mikro-JAK.01");
+  assert.ok(jak01 && jak01.directions.length === 2);
+  const d0Set = new Set(jak01.directions[0].stations);
+  const d1Set = new Set(jak01.directions[1].stations);
+  const midStopId = jak01.directions[0].stations.find((id) => !d1Set.has(id));
+  assert.ok(midStopId);
+  const midInfo = getStationServiceInfo(fullData, midStopId).find((x) => x.lineId === "mikro-JAK.01");
+  assert.equal(midInfo.isOneWay, true);
+  assert.equal(midInfo.directions.length, 1);
+  assert.ok(midInfo.directions[0].headsign);
+  assert.ok(Number.isFinite(midInfo.directions[0].bearingDeg));
+
+  // Cari minimal satu plang mid-route di JAK.01 yang punya plang lawan <= 250 m
+  const foundOpp = jak01.directions[0].stations
+    .filter((id) => !d1Set.has(id))
+    .map((id) => findOppositePlang(fullData, id, "mikro-JAK.01", 250))
+    .find(Boolean);
+  assert.ok(foundOpp, "JAK.01 should have at least one opposite plang within 250m");
+  assert.ok(foundOpp.meters <= 250);
+  assert.ok(d1Set.has(foundOpp.station.id));
+
+  // 5. Plang bersama 2 arah (terminal): tidak dianggap searah
+  const sharedStopId = jak01.directions[0].stations.find((id) => d1Set.has(id));
+  if (sharedStopId) {
+    const termInfo = getStationServiceInfo(fullData, sharedStopId).find((x) => x.lineId === "mikro-JAK.01");
+    assert.equal(termInfo.isOneWay, false);
+    assert.equal(termInfo.directions.length, 2);
+  }
+
+  // 6. Non-BRT ekspres 7R, 7T, 7U: semua plang searah, tidak punya opposite plang
+  for (const ref of ["7R", "7T", "7U"]) {
+    const l = fullData.lines.find((x) => x.mode === "nonbrt" && x.ref === ref);
+    assert.ok(l, `nonbrt ${ref} must exist`);
+    const sampleStop = l.directions[0].stations[1];
+    const info = getStationServiceInfo(fullData, sampleStop).find((x) => x.lineId === l.id);
+    assert.equal(info.isOneWay, true);
+    assert.ok(info.skippedNote);
+    assert.equal(findOppositePlang(fullData, sampleStop, l.id), null);
+  }
+
+  // 7. getOneWaySegments mencakup Pasar Senen, JIS (alwaysVisible), dan 7R/7T/7U (alwaysVisible: false)
+  const segs = getOneWaySegments(fullData);
+  assert.ok(segs.some((s) => s.lineId === "krl-C" && s.stationId === "4849162195" && s.alwaysVisible));
+  assert.ok(segs.some((s) => s.lineId === "krl-TP" && s.stationId === "5726702622" && s.alwaysVisible));
+  assert.ok(segs.some((s) => s.lineId === "nbrt-7R" && s.alwaysVisible === false));
 });

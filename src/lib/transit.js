@@ -2125,10 +2125,8 @@ export function buildSearchIndex(data) {
       normName: normalize(s.name),
       lowerCodes: codes.map((c) => c.code.toLowerCase()),
       haystack: normalize(
-        `${s.name} ${codeTokens} ${modes.map((m) => MODE_META[m]?.label || m).join(" ")} ${
-          modes.includes("krl") ? "krl commuter" : ""
-        } ${modes.includes("kalayang") ? "kalayang skytrain bandara soekarno hatta soetta cgk" : ""} ${
-          isPlang ? "plang bus stop" : ""
+        `${s.name} ${codeTokens} ${modes.map((m) => MODE_META[m]?.label || m).join(" ")} ${modes.includes("krl") ? "krl commuter" : ""
+        } ${modes.includes("kalayang") ? "kalayang skytrain bandara soekarno hatta soetta cgk" : ""} ${isPlang ? "plang bus stop" : ""
         }`
       ),
     });
@@ -2151,35 +2149,27 @@ export function buildSearchIndex(data) {
       mode: l.mode,
       isPlang: false,
       haystack: normalize(
-        `${displayName} ${l.displayName || ""} ${l.ref || ""} ${
-          krl?.code || lrt?.code || kalayang?.code || bsd?.code || tj?.code || tjb?.code || rt?.code || ""
-        } ${
-          krl?.colorName ||
-          lrt?.colorName ||
-          kalayang?.colorName ||
-          bsd?.colorName ||
-          tj?.colorName ||
-          tjb?.colorName ||
-          rt?.colorName ||
-          ""
-        } ${
-          lrt?.operator ||
-          kalayang?.operator ||
-          bsd?.operator ||
-          tj?.operator ||
-          tjb?.operator ||
-          rt?.operator ||
-          ""
-        } ${routeLabel} ${l.from || ""} ${l.to || ""} ${MODE_META[l.mode]?.label || ""} ${
-          l.mode === "krl" ? "krl commuter" : ""
-        } ${l.mode === "kalayang" ? "kalayang skytrain apm bandara soekarno hatta soetta cgk" : ""} ${
-          l.mode === "bsd" ? "bsd link shuttle bus" : ""
-        } ${l.mode === "tj" ? "koridor busway transjakarta brt" : ""} ${
-          l.mode === "tj-lintas" ? "lintas koridor brt transjakarta busway" : ""
-        } ${l.mode === "nonbrt" ? "non brt reguler transjakarta pengumpan bus" : ""} ${
-          l.mode === "mikrotrans" ? "mikrotrans angkot jaklingko jak gratis" : ""
-        } ${l.mode === "tjb" ? "transjabodetabek pengumpan perbatasan bus" : ""} ${
-          l.mode === "royaltrans" ? "royaltrans bus premium komersial transjakarta" : ""
+        `${displayName} ${l.displayName || ""} ${l.ref || ""} ${krl?.code || lrt?.code || kalayang?.code || bsd?.code || tj?.code || tjb?.code || rt?.code || ""
+        } ${krl?.colorName ||
+        lrt?.colorName ||
+        kalayang?.colorName ||
+        bsd?.colorName ||
+        tj?.colorName ||
+        tjb?.colorName ||
+        rt?.colorName ||
+        ""
+        } ${lrt?.operator ||
+        kalayang?.operator ||
+        bsd?.operator ||
+        tj?.operator ||
+        tjb?.operator ||
+        rt?.operator ||
+        ""
+        } ${routeLabel} ${l.from || ""} ${l.to || ""} ${MODE_META[l.mode]?.label || ""} ${l.mode === "krl" ? "krl commuter" : ""
+        } ${l.mode === "kalayang" ? "kalayang skytrain apm bandara soekarno hatta soetta cgk" : ""} ${l.mode === "bsd" ? "bsd link shuttle bus" : ""
+        } ${l.mode === "tj" ? "koridor busway transjakarta brt" : ""} ${l.mode === "tj-lintas" ? "lintas koridor brt transjakarta busway" : ""
+        } ${l.mode === "nonbrt" ? "non brt reguler transjakarta pengumpan bus" : ""} ${l.mode === "mikrotrans" ? "mikrotrans angkot jaklingko jak gratis" : ""
+        } ${l.mode === "tjb" ? "transjabodetabek pengumpan perbatasan bus" : ""} ${l.mode === "royaltrans" ? "royaltrans bus premium komersial transjakarta" : ""
         }`
       ),
     });
@@ -2271,6 +2261,8 @@ const graphCache = new WeakMap();
 // - krl-C: loop lingkar tertutup antara Matraman (7764926504) <-> Jatinegara (4797813240),
 //          serta Pasar Senen (4849162195) hanya melayani arah utara (Gang Sentiong -> Pasar Senen -> Kemayoran);
 //          arah timur (Kemayoran -> Gang Sentiong) melintas langsung tanpa berhenti di Pasar Senen.
+// - krl-TP: Jakarta International Stadium (5726702622) hanya melayani arah barat (Tanjung Priuk -> JIS -> Ancol -> Jakarta Kota);
+//           arah timur (Ancol -> Tanjung Priuk) melintas langsung tanpa berhenti di JIS.
 // - krl-B: cabang Nambo bercabang dari Citayam (318841469), bukan lanjutan Bogor (7880147174).
 // - bsd-D1 & bsd-GS: koridor loop BSD Link yang kembali ke terminal awalnya.
 const LINE_TOPOLOGY_PATCH = {
@@ -2285,6 +2277,29 @@ const LINE_TOPOLOGY_PATCH = {
       ["4849162195", "4899822033"], // Pasar Senen -> Kemayoran (arah Kampung Bandan)
       ["4899822033", "4921653106"], // Kemayoran -> Gang Sentiong (arah Jatinegara/Bekasi, ls Pasar Senen)
     ],
+    serviceNotes: {
+      "4849162195": {
+        toward: "Kampung Bandan",
+        skipped: "Kereta arah Jatinegara/Bekasi melintas langsung tanpa berhenti di sini",
+      },
+    },
+  },
+  "krl-TP": {
+    skip: [
+      ["5023480157", "5726702622"], // Tanjung Priuk <-> JIS (diganti searah)
+      ["5726702622", "5124126895"], // JIS <-> Ancol (diganti searah)
+    ],
+    addDirected: [
+      ["5023480157", "5726702622"], // Tanjung Priuk -> JIS (arah Jakarta Kota)
+      ["5726702622", "5124126895"], // JIS -> Ancol (arah Jakarta Kota)
+      ["5124126895", "5023480157"], // Ancol -> Tanjung Priuk (arah Tanjung Priuk, ls JIS)
+    ],
+    serviceNotes: {
+      "5726702622": {
+        toward: "Jakarta Kota",
+        skipped: "Kereta arah Tanjung Priuk melintas langsung tanpa berhenti di sini",
+      },
+    },
   },
   "krl-B": {
     add: [["318841469", "g26-pdr"]],
@@ -2445,6 +2460,242 @@ function getGraph(data) {
   g = { stationById, lineById, rideAdj, walkAdj, queryNearby };
   graphCache.set(data, g);
   return g;
+}
+
+/**
+ * Hitung sudut kompas (0–360° searah jarum jam dari Utara) dari titik `a` ke titik `b`.
+ * Sesuai konvensi `icon-rotate` MapLibre ketika ikon kanvas mengarah ke Utara (atas).
+ */
+export function computeBearingDeg(a, b) {
+  if (!a || !b || !Number.isFinite(a.lat) || !Number.isFinite(a.lng) || !Number.isFinite(b.lat) || !Number.isFinite(b.lng)) {
+    return null;
+  }
+  const lat1 = (a.lat * Math.PI) / 180;
+  const lat2 = (b.lat * Math.PI) / 180;
+  const dLng = ((b.lng - a.lng) * Math.PI) / 180;
+  const y = Math.sin(dLng) * Math.cos(lat2);
+  const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng);
+  if (x === 0 && y === 0) return null;
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+}
+
+const serviceInfoCache = new WeakMap();
+
+/**
+ * Informasi arah layanan per rute pada sebuah stasiun/halte/plang.
+ * Menyatukan deteksi searah dari `LINE_TOPOLOGY_PATCH` (mis. Pasar Senen, JIS)
+ * dan `line.directions` (Non-BRT & Mikrotrans).
+ */
+export function getStationServiceInfo(data, stationId) {
+  if (!data || !stationId) return [];
+  let cache = serviceInfoCache.get(data);
+  if (!cache) {
+    cache = new Map();
+    serviceInfoCache.set(data, cache);
+  }
+  if (cache.has(stationId)) return cache.get(stationId);
+
+  const g = getGraph(data);
+  const st = g.stationById[stationId];
+  if (!st) {
+    cache.set(stationId, []);
+    return [];
+  }
+
+  const out = [];
+  for (const lineId of st.lines || []) {
+    const line = g.lineById[lineId];
+    if (!line) continue;
+
+    if (Array.isArray(line.directions) && line.directions.length > 0) {
+      const matchingDirs = [];
+      for (const dir of line.directions) {
+        const stops = dir.stations || [];
+        const idx = stops.indexOf(stationId);
+        if (idx === -1) continue;
+        const nextStationId = idx < stops.length - 1 ? stops[idx + 1] : null;
+        const prevStationId = idx > 0 ? stops[idx - 1] : null;
+        const bearingDeg = nextStationId
+          ? computeBearingDeg(st, g.stationById[nextStationId])
+          : prevStationId
+            ? computeBearingDeg(g.stationById[prevStationId], st)
+            : null;
+        matchingDirs.push({
+          dirId: dir.id != null ? String(dir.id) : null,
+          headsign: dir.headsign || dir.label || "",
+          nextStationId,
+          prevStationId,
+          bearingDeg,
+          isTerminusEnd: !nextStationId && Boolean(prevStationId),
+        });
+      }
+      if (!matchingDirs.length) continue;
+      const isSingleDirLine = line.directions.length === 1;
+      const isOneWay = isSingleDirLine || matchingDirs.length === 1;
+      out.push({
+        lineId,
+        mode: line.mode,
+        isOneWay,
+        toward: isOneWay ? matchingDirs[0].headsign || line.to || null : null,
+        skippedNote: isSingleDirLine ? "Rute ekspres satu arah" : null,
+        directions: matchingDirs,
+      });
+      continue;
+    }
+
+    const patch = LINE_TOPOLOGY_PATCH[lineId];
+    const note = patch?.serviceNotes?.[stationId];
+    if (note) {
+      const outEdge = (g.rideAdj[stationId] || []).find((e) => e.lineId === lineId);
+      const nextStationId = outEdge?.to || null;
+      const bearingDeg = nextStationId ? computeBearingDeg(st, g.stationById[nextStationId]) : null;
+      out.push({
+        lineId,
+        mode: line.mode,
+        isOneWay: true,
+        toward: note.toward,
+        skippedNote: note.skipped || null,
+        directions: [
+          {
+            dirId: null,
+            headsign: note.toward,
+            nextStationId,
+            prevStationId: null,
+            bearingDeg,
+            isTerminusEnd: false,
+          },
+        ],
+      });
+      continue;
+    }
+
+    out.push({
+      lineId,
+      mode: line.mode,
+      isOneWay: false,
+      toward: null,
+      skippedNote: null,
+      directions: [],
+    });
+  }
+
+  cache.set(stationId, out);
+  return out;
+}
+
+/**
+ * Cari plang arah sebaliknya terdekat (seberang jalan) dalam radius `maxMeters`.
+ * Bila `lineId` diberikan, hanya mencari pada rute itu; bila tidak, mencari plang lawan terdekat
+ * di antara seluruh rute searah yang melintasi `stationId`.
+ */
+export function findOppositePlang(data, stationId, lineId = null, maxMeters = 250) {
+  if (!data || !stationId) return null;
+  const g = getGraph(data);
+  const st = g.stationById[stationId];
+  if (!st || !Number.isFinite(st.lat) || !Number.isFinite(st.lng)) return null;
+
+  const candidateLineIds = lineId ? [lineId] : st.lines || [];
+  const byOppId = new Map(); // oppStationId -> { station, meters, matchedLines: [{ lineId, headsign }] }
+
+  for (const lid of candidateLineIds) {
+    const line = g.lineById[lid];
+    if (!line || !Array.isArray(line.directions) || line.directions.length < 2) continue;
+    const dirsWithStop = line.directions
+      .map((d, idx) => ({ d, idx }))
+      .filter(({ d }) => (d.stations || []).includes(stationId));
+    if (dirsWithStop.length !== 1) continue; // terminal / dilayani 2 arah
+
+    const activeIdx = dirsWithStop[0].idx;
+    let bestOpp = null;
+    let bestMeters = Infinity;
+    let bestHeadsign = "";
+    for (let oi = 0; oi < line.directions.length; oi++) {
+      if (oi === activeIdx) continue;
+      const oppDir = line.directions[oi];
+      for (const oppId of oppDir.stations || []) {
+        if (oppId === stationId) continue;
+        const oppSt = g.stationById[oppId];
+        if (!oppSt || !Number.isFinite(oppSt.lat) || !Number.isFinite(oppSt.lng)) continue;
+        const m = haversineMeters(st, oppSt);
+        if (m <= maxMeters && m < bestMeters) {
+          bestMeters = m;
+          bestOpp = oppSt;
+          bestHeadsign = oppDir.headsign || oppDir.label || "";
+        }
+      }
+    }
+    if (bestOpp) {
+      const rounded = Math.round(bestMeters);
+      let entry = byOppId.get(bestOpp.id);
+      if (!entry) {
+        entry = {
+          station: bestOpp,
+          meters: rounded,
+          lineId: lid,
+          headsign: bestHeadsign,
+          matchedLines: [],
+        };
+        byOppId.set(bestOpp.id, entry);
+      }
+      entry.matchedLines.push({ lineId: lid, headsign: bestHeadsign });
+    }
+  }
+
+  if (!byOppId.size) return null;
+  let best = null;
+  for (const entry of byOppId.values()) {
+    if (!best || entry.meters < best.meters) best = entry;
+  }
+  return best;
+}
+
+/**
+ * Daftar ruas searah untuk layer panah pada peta:
+ * - Ruas `addDirected` yang menyentuh stasiun `serviceNotes` (Pasar Senen, JIS) → selalu tampil (zoom >= 13)
+ * - Rute Non-BRT ekspres 1 arah (`directions.length === 1`, mis. 7R/7T/7U) → tampil saat dipilih
+ */
+export function getOneWaySegments(data) {
+  if (!data) return [];
+  const g = getGraph(data);
+  const segments = [];
+
+  for (const [lineId, patch] of Object.entries(LINE_TOPOLOGY_PATCH)) {
+    const line = g.lineById[lineId];
+    if (!line || !patch.serviceNotes || !Array.isArray(patch.addDirected)) continue;
+    for (const [fromId, toId] of patch.addDirected) {
+      const noteId = patch.serviceNotes[fromId] ? fromId : patch.serviceNotes[toId] ? toId : null;
+      if (!noteId) continue;
+      const fromSt = g.stationById[fromId];
+      const toSt = g.stationById[toId];
+      if (!fromSt || !toSt) continue;
+      segments.push({
+        lineId,
+        mode: line.mode,
+        fromId,
+        toId,
+        stationId: noteId,
+        toward: patch.serviceNotes[noteId].toward,
+        bearingDeg: computeBearingDeg(fromSt, toSt),
+        alwaysVisible: true,
+      });
+    }
+  }
+
+  for (const line of data.lines || []) {
+    if (Array.isArray(line.directions) && line.directions.length === 1) {
+      const d = line.directions[0];
+      segments.push({
+        lineId: line.id,
+        mode: line.mode,
+        isWholeLine: true,
+        pathIdx: Number.isInteger(d.pathIdx) ? d.pathIdx : 0,
+        toward: d.headsign || line.to || "",
+        alwaysVisible: false,
+      });
+    }
+  }
+
+  return segments;
 }
 
 class MinHeap {
@@ -3273,7 +3524,7 @@ function resolveLegPlatform(boardStationId, line, stops, trainId, trainDest, lin
     const rl =
       trainId && typeof window !== "undefined" && window.TRANSIT_RELASI
         ? window.TRANSIT_RELASI[String(trainId)] ||
-          window.TRANSIT_RELASI[String(trainId).toUpperCase()]
+        window.TRANSIT_RELASI[String(trainId).toUpperCase()]
         : null;
     if (rl) {
       viaKey = rl[3] & 1 ? "via Pasar Senen" : rl[3] & 2 ? "via Manggarai" : "";
@@ -3537,9 +3788,9 @@ export function findRouteOptions(data, fromId, toId, departInfo = null) {
       const altVia = classifyRouteVia(alt);
       alt._loopAlt = Boolean(
         altCLeg &&
-          (altVia.isFullRacket ||
-            (expectSide === "north" && altUsesNorth) ||
-            (expectSide === "south" && altUsesSouth))
+        (altVia.isFullRacket ||
+          (expectSide === "north" && altUsesNorth) ||
+          (expectSide === "south" && altUsesSouth))
       );
       rawOptions.push(alt);
     }

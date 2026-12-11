@@ -2942,6 +2942,7 @@ export default function App() {
           >
             {selectedStation ? (
               <StationDetailPanel
+                data={data}
                 station={selectedStation}
                 lineById={lineById}
                 stationById={stationById}

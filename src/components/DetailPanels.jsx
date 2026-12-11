@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowLeftRight,
+  ArrowRight,
   ChevronDown,
   ChevronRight,
   ChevronUp,
@@ -23,6 +25,7 @@ import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   BSD_LINE_META,
+  findOppositePlang,
   getDepartureTripStops,
   getDisplayLineStations,
   getLineDirections,
@@ -36,6 +39,7 @@ import {
   getStationCodes,
   getStationFareGroups,
   getStationLineCode,
+  getStationServiceInfo,
   isBusMode,
   isPlangMode,
   isStationOperational,
@@ -1239,6 +1243,7 @@ function TripStopTimeline({ trip, group, lineObj, lineById = {}, vis, onSelectSt
 }
 
 export function StationDetailPanel({
+  data = null,
   station,
   lineById,
   stationById = {},
@@ -1282,6 +1287,11 @@ export function StationDetailPanel({
     ? getStationBoard(station, lineById)
     : { hasData: false, items: [], allItems: [], extraCount: 0, srcs: [], notes: [], dateLabel: "" };
   const fareGroups = getStationFareGroups(station, lineById);
+  const serviceInfos = data && isOperational ? getStationServiceInfo(data, station.id) : [];
+  const serviceInfoByLine = Object.fromEntries(serviceInfos.map((info) => [info.lineId, info]));
+  const oneWayNotice = serviceInfos.find((info) => info.isOneWay && info.skippedNote);
+  const oppositePlang =
+    data && isPlang && isOperational ? findOppositePlang(data, station.id) : null;
 
   const visibleCodes =
     showAllCodes || stationCodes.length <= 4 ? stationCodes : stationCodes.slice(0, 3);
@@ -1344,6 +1354,21 @@ export function StationDetailPanel({
               })}
             </div>
           </div>
+
+          {/* Catatan layanan searah (mis. Pasar Senen, JIS, Non-BRT ekspres 7R/7T/7U) */}
+          {oneWayNotice && (
+            <div className="space-y-1 rounded-xl border border-border bg-muted/55 px-3 py-2.5">
+              <Badge variant="secondary" className="gap-1 bg-background text-xs font-semibold text-foreground">
+                <ArrowRight className="size-3.5 shrink-0" aria-hidden="true" />
+                Hanya arah {oneWayNotice.toward}
+              </Badge>
+              {oneWayNotice.skippedNote && (
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  {oneWayNotice.skippedNote}
+                </p>
+              )}
+            </div>
+          )}
 
           {/* Daftar Cincin Kode Stasiun Resmi — konsisten untuk 1 maupun banyak jalur */}
           {stationCodes.length > 0 && (
@@ -1463,22 +1488,60 @@ export function StationDetailPanel({
                 {station.mode === "bsd" ? "Koridor yang melintas" : "Rute yang melintas"}
               </p>
               <div className="space-y-1">
-                {lines.map((l) => (
-                  <button
-                    key={l.id}
-                    type="button"
-                    onClick={() => onSelectLine(l.id)}
-                    className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl bg-card px-2.5 py-2 text-left transition-colors hover:bg-muted/70"
-                  >
-                    <ModeRingBadge mode={l.mode} line={l} size="xs" />
-                    <span className="min-w-0 flex-1 truncate text-xs font-bold text-foreground">
-                      {getLineDisplayName(l)}
-                    </span>
-                    <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                  </button>
-                ))}
+                {lines.map((l) => {
+                  const sInfo = serviceInfoByLine[l.id];
+                  const dirText = sInfo?.directions?.length
+                    ? sInfo.directions.length === 1
+                      ? `Arah ${sInfo.directions[0].headsign || l.to || ""}`
+                      : sInfo.directions.map((d) => d.headsign).filter(Boolean).join(" / ")
+                    : null;
+                  return (
+                    <button
+                      key={l.id}
+                      type="button"
+                      onClick={() => onSelectLine(l.id)}
+                      className="flex min-h-11 w-full cursor-pointer items-center gap-2.5 rounded-xl bg-card px-2.5 py-2 text-left transition-colors hover:bg-muted/70"
+                    >
+                      <ModeRingBadge mode={l.mode} line={l} size="xs" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-xs font-bold text-foreground">
+                          {getLineDisplayName(l)}
+                        </span>
+                        {dirText && (
+                          <span className="block truncate text-[11px] font-medium text-muted-foreground">
+                            {dirText}
+                          </span>
+                        )}
+                      </span>
+                      <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    </button>
+                  );
+                })}
               </div>
             </div>
+          )}
+
+          {/* Plang seberang jalan (arah sebaliknya) untuk Non-BRT & Mikrotrans */}
+          {oppositePlang && onSelectStation && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onSelectStation(oppositePlang.station.id)}
+              className="flex h-auto min-h-11 w-full cursor-pointer items-center justify-between gap-2.5 rounded-2xl border-border bg-card px-3 py-2.5 text-left hover:bg-muted/70"
+            >
+              <span className="flex min-w-0 items-center gap-2.5">
+                <ArrowLeftRight className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                <span className="min-w-0">
+                  <span className="block truncate text-xs font-bold text-foreground">
+                    Arah {oppositePlang.headsign || "sebaliknya"}
+                  </span>
+                  <span className="block truncate text-[11px] font-medium text-muted-foreground">
+                    Plang {oppositePlang.station.name} · ±{oppositePlang.meters} m
+                  </span>
+                </span>
+              </span>
+              <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            </Button>
           )}
 
           {/* Aksi cepat Dari / Tujuan (hanya untuk stasiun yang sudah beroperasi) */}
