@@ -4902,8 +4902,8 @@ test("Royaltrans loads 10 canonical premium routes with Wikipedia NBRT roundel s
   assert.ok(runSearch(idx, "B13", { type: "line" }).some((h) => h.id === "rt-B13"));
 });
 
-test("route polylines have no sharp hairpin turns (>= 115°) on bus lines or exact backtrack spikes on rail lines", () => {
-  const busModes = new Set(["tj", "tjb", "royaltrans", "bsd"]);
+test("route polylines have no sharp hairpin turns (>= 115°) on any bus bundle, no rail backtrack spikes, and preserve road curves", async () => {
+  const busModes = new Set(["tj", "tj-lintas", "tjb", "royaltrans", "bsd", "nonbrt", "mikrotrans"]);
   const turnAngleDeg = (a, b, c) => {
     const cosLat = Math.cos((b[0] * Math.PI) / 180);
     const v1x = (b[1] - a[1]) * cosLat;
@@ -4917,9 +4917,17 @@ test("route polylines have no sharp hairpin turns (>= 115°) on bus lines or exa
     return (Math.acos(dot) * 180) / Math.PI;
   };
 
+  const nonbrtChunk = await loadLazyTransitMode("nonbrt");
+  const mikroChunk = await loadLazyTransitMode("mikrotrans");
+  const allLines = [
+    ...(rawData.lines || []),
+    ...(nonbrtChunk?.lines || []),
+    ...(mikroChunk?.lines || []),
+  ];
+
   const sharpBus = [];
   const railSpikes = [];
-  for (const line of rawData.lines || []) {
+  for (const line of allLines) {
     for (let pi = 0; pi < (line.paths || []).length; pi++) {
       const path = line.paths[pi];
       for (let i = 1; i < path.length - 1; i++) {
@@ -4938,6 +4946,30 @@ test("route polylines have no sharp hairpin turns (>= 115°) on bus lines or exa
   }
   assert.deepEqual(sharpBus, [], `Sharp bus turns found: ${sharpBus.slice(0, 5).join(", ")}`);
   assert.deepEqual(railSpikes, [], `Rail backtrack spikes found: ${railSpikes.join(", ")}`);
+
+  // Pastikan tikungan jalan nyata & bundaran tidak terpotong garis lurus diagonal
+  const jak41 = (mikroChunk?.lines || []).find((l) => l.id === "mikro-JAK.41");
+  assert.ok(
+    jak41?.paths?.[0]?.some(([lat, lng]) => Math.abs(lat - -6.21118) < 0.0001 && Math.abs(lng - 106.87367) < 0.0001),
+    "mikro-JAK.41 must preserve Jl. Pisangan Baru Tengah Raya corner instead of cutting diagonally"
+  );
+  const nbrt1F = (nonbrtChunk?.lines || []).find((l) => l.id === "nbrt-1F");
+  const senayan1FPts = (nbrt1F?.paths?.[1] || []).filter(
+    ([lat, lng]) => lat >= -6.2305 && lat <= -6.2282 && lng >= 106.7983 && lng <= 106.8005
+  );
+  assert.ok(
+    senayan1FPts.length >= 10,
+    `nbrt-1F should preserve Bundaran Senayan roundabout curve (>=10 pts, got ${senayan1FPts.length})`
+  );
+  // Royaltrans 1K harus menempel di jalan Patung Pemuda (tidak melenceng ke selatan/barat di luar jalan)
+  const rt1k = (rawData.lines || []).find((l) => l.id === "rt-1K");
+  const rt1kSenayan = (rt1k?.paths?.[1] || []).filter(
+    ([lat, lng]) => lat >= -6.2297 && lat <= -6.2284 && lng >= 106.799 && lng <= 106.8001
+  );
+  assert.ok(
+    rt1kSenayan.length >= 8 && rt1kSenayan.every(([lat]) => lat >= -6.22956),
+    `rt-1K should hug Patung Pemuda OSM carriageway (got ${rt1kSenayan.length} pts)`
+  );
 });
 
 test("BRT Lintas Koridor (17), Non-BRT Reguler (64), and Mikrotrans (98) load, sort cleanly, share BRT halts without duplication, and keep global search prioritizing Rail/BRT", async () => {

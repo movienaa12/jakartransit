@@ -29,7 +29,7 @@ RT_SET = set(RT_CODES)
 
 
 def simplify_path(pts):
-    return clean_bus_path(pts, eps_m=2.0, angle_deg=115.0, precision=6)
+    return clean_bus_path(pts, eps_m=1.5, angle_deg=115.0, precision=6)
 
 
 def clean_stop_name(raw_name):

@@ -79,10 +79,15 @@ def strip_backtracks(pts, max_loop_dist=3.0):
             if ang >= 150.0:
                 if d13 <= max_loop_dist and max(d1, d2) <= 100.0:
                     is_spike = True
-                elif min(d1, d2) <= 35.0 and perp_dist_m(b, a, c) <= 4.0:
+                elif min(d1, d2) <= 35.0 and (
+                    perp_dist_m(b, a, c) <= 4.0
+                    or (ang >= 165.0 and min(perp_dist_m(a, b, c), perp_dist_m(c, a, b)) <= 2.5)
+                ):
                     is_spike = True
                 elif i == 1 and d13 <= 6.0 and perp_dist_m(a, b, c) <= 3.0 and max(d1, d2) <= 60.0:
                     is_spike = True
+            elif ang >= 115.0 and min(d1, d2) <= 3.5:
+                is_spike = True
             if is_spike:
                 changed = True
                 i += 1
@@ -140,7 +145,7 @@ def fillet_sharp_turns(pts, angle_deg=115.0, max_radius_m=14.0, steps=4):
             continue
         d1 = haversine_m(a, b)
         d2 = haversine_m(b, c)
-        if d1 < 2.0 or d2 < 2.0:
+        if d1 < 1.0 or d2 < 1.0:
             out.append(b)
             continue
         r = min(max_radius_m, d1 * 0.4, d2 * 0.4)

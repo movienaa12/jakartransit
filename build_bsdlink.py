@@ -217,7 +217,7 @@ def chain_relation_ways(rel, nodes, ways):
 def simplify_path(pts, min_step_m=15.0):
     # Parameter min_step_m dipertahankan untuk kompatibilitas pemanggil, namun penyederhanaan
     # memakai RDP berbasis jarak tegak lurus agar kurva/U-turn OSM tidak menjadi lancip.
-    return clean_bus_path(pts, eps_m=2.0, angle_deg=115.0, precision=6, max_seg_m=240.0)
+    return clean_bus_path(pts, eps_m=1.5, angle_deg=115.0, precision=6, max_seg_m=240.0)
 
 
 def project_stops_on_chains(chains, stops, max_dist_m=20.0):

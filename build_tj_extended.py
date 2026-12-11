@@ -12,10 +12,11 @@ Jalankan:
 """
 import csv
 import json
-import math
 import os
 import re
 from collections import defaultdict
+
+from path_geometry import clean_bus_path, haversine_m, strip_backtracks
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 GTFS_DIR = os.path.join(ROOT, "gtfs_tj")
@@ -35,25 +36,8 @@ def clean_stop_name(raw_name):
     return " ".join((raw_name or "").strip().split())
 
 
-def haversine_m(a, b):
-    r = 6371000.0
-    p1, p2 = math.radians(a[0]), math.radians(b[0])
-    dp = math.radians(b[0] - a[0])
-    dl = math.radians(b[1] - a[1])
-    x = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
-    return 2 * r * math.asin(math.sqrt(x))
-
-
-def simplify_path(pts, min_step_m=45.0):
-    if len(pts) <= 2:
-        return [[round(p[0], 5), round(p[1], 5)] for p in pts]
-    out = [pts[0]]
-    for pt in pts[1:-1]:
-        if haversine_m(out[-1], pt) >= min_step_m:
-            out.append(pt)
-    if haversine_m(out[-1], pts[-1]) > 5.0:
-        out.append(pts[-1])
-    return [[round(p[0], 5), round(p[1], 5)] for p in out]
+def simplify_path(pts):
+    return clean_bus_path(pts, eps_m=1.5, angle_deg=115.0, precision=6)
 
 
 def route_sort_key(code):
@@ -145,13 +129,18 @@ def slice_shape_at_coord(pts, coord, approx_ratio=0.5):
     if not pts or len(pts) < 3 or not coord:
         return pts, pts
     n = len(pts)
-    lo = max(1, int(n * 0.10))
-    hi = min(n - 2, int(n * 0.90))
-    best_i = max(lo, min(hi, int(round(approx_ratio * (n - 1)))))
+    cum = [0.0] * n
+    for i in range(1, n):
+        cum[i] = cum[i - 1] + haversine_m(pts[i - 1], pts[i])
+    total = cum[-1] or 1.0
+    best_i = max(1, min(n - 2, int(round(approx_ratio * (n - 1)))))
     best_score = float("inf")
-    for i in range(lo, hi + 1):
+    for i in range(1, n - 1):
+        ratio = cum[i] / total
+        if ratio < 0.10 or ratio > 0.90:
+            continue
         d = haversine_m(pts[i], coord)
-        ratio_pen = abs((i / (n - 1)) - approx_ratio) * 600.0
+        ratio_pen = abs(ratio - approx_ratio) * 600.0
         sc = d + ratio_pen
         if sc < best_score:
             best_score = sc
@@ -560,10 +549,13 @@ def main():
                 shapes_raw[sid].append(
                     (int(sh["shape_pt_sequence"]), float(sh["shape_pt_lat"]), float(sh["shape_pt_lon"]))
                 )
+    shapes_dense = {}
     shapes_clean = {}
     for sid, pts in shapes_raw.items():
         pts.sort(key=lambda x: x[0])
-        shapes_clean[sid] = simplify_path([(lat, lng) for _, lat, lng in pts], min_step_m=45.0)
+        coords = [(lat, lng) for _, lat, lng in pts]
+        shapes_dense[sid] = strip_backtracks(coords)
+        shapes_clean[sid] = simplify_path(coords)
 
     # Matcher GTFS stop -> halte BRT yang sudah ada di data/transit.json
     brt_match_cache = {}
@@ -732,11 +724,12 @@ def main():
                 sh_id = spec.get("shape_id")
                 sh_slice = spec.get("shape_slice")
                 raw_pts = shapes_clean.get(sh_id) if sh_id else None
+                dense_pts = shapes_dense.get(sh_id) if sh_id else None
                 if raw_pts and len(raw_pts) >= 2:
-                    if sh_slice and len(raw_pts) >= 3:
+                    if sh_slice and dense_pts and len(dense_pts) >= 3:
                         half_key, turn_coord, approx_ratio = sh_slice
-                        p_first, p_second = slice_shape_at_coord(raw_pts, turn_coord, approx_ratio)
-                        cand_pts = p_first if half_key == "first" else p_second
+                        p_first, p_second = slice_shape_at_coord(dense_pts, turn_coord, approx_ratio)
+                        cand_pts = simplify_path(p_first if half_key == "first" else p_second)
                         paths.append(cand_pts if len(cand_pts) >= 2 else raw_pts)
                     else:
                         paths.append(raw_pts)
