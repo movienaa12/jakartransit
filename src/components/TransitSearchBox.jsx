@@ -12,11 +12,13 @@ export default function TransitSearchBox({
   placeholder,
   searchIndex,
   filterType = "all",
+  filterMode = "all",
   operationalOnly = false,
   limit = 8,
   valueLabel,
   onSelect,
   onClear,
+  onQueryChange,
   inputRef,
   leadingIcon,
   shortcutHint,
@@ -43,8 +45,8 @@ export default function TransitSearchBox({
 
   const results = useMemo(() => {
     if (!query.trim()) return [];
-    return runSearch(searchIndex, query, { type: filterType, limit, operationalOnly });
-  }, [searchIndex, query, filterType, limit, operationalOnly]);
+    return runSearch(searchIndex, query, { type: filterType, mode: filterMode, limit, operationalOnly });
+  }, [searchIndex, query, filterType, filterMode, limit, operationalOnly]);
 
   const pick = (item) => {
     if (!item) return;
@@ -105,6 +107,7 @@ export default function TransitSearchBox({
             setQuery(v);
             setActiveIdx(0);
             setOpen(Boolean(v.trim()));
+            onQueryChange?.(v);
             if (!v.trim()) onClear?.();
           }}
           onKeyDown={(e) => {

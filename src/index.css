@@ -56,6 +56,8 @@
   --color-line-tj-12: var(--line-tj-12);
   --color-line-tj-13: var(--line-tj-13);
   --color-line-tj-14: var(--line-tj-14);
+  --color-line-nonbrt: var(--line-nonbrt);
+  --color-line-mikrotrans: var(--line-mikrotrans);
   --color-line-tjb-b11: var(--line-tjb-b11);
   --color-line-tjb-b21: var(--line-tjb-b21);
   --color-line-tjb-d11: var(--line-tjb-d11);
@@ -158,21 +160,105 @@
   --line-bsd-tb: oklch(0.66 0.16 86);     /* Electric Bus Intermoda - ICE - The Breeze - AEON - Kuning */
   --line-bsd-e1: oklch(0.54 0.12 215);    /* Intermoda - Eastvara - Vanya Park (Rute 1) - Teal */
   --line-bsd-e2: oklch(0.63 0.18 48);     /* Intermoda - Eastvara - Vanya Park (Rute 2) - Oranye */
-  /* Token warna resmi Koridor Utama TransJakarta (referensi Modul:Adjacent_stations/Transjakarta Wikipedia) */
-  --line-tj-1: oklch(0.552 0.207 26.2);   /* Koridor 1 #D02127 - Merah */
-  --line-tj-2: oklch(0.431 0.135 264.4);  /* Koridor 2 #294A99 - Biru Dongker */
-  --line-tj-3: oklch(0.852 0.169 88.8);   /* Koridor 3 #FBC71F - Kuning */
-  --line-tj-4: oklch(0.364 0.092 314.9);  /* Koridor 4 #502D5F - Ungu Tua */
-  --line-tj-5: oklch(0.614 0.152 45.4);   /* Koridor 5 #CC6128 - Oranye Bata */
-  --line-tj-6: oklch(0.642 0.170 147.4);  /* Koridor 6 #2CA74A - Hijau */
-  --line-tj-7: oklch(0.609 0.223 11.4);   /* Koridor 7 #E82860 - Merah Muda */
-  --line-tj-8: oklch(0.603 0.215 350.4);  /* Koridor 8 #D73492 - Magenta */
-  --line-tj-9: oklch(0.649 0.088 189.4);  /* Koridor 9 #43A09A - Hijau Toska */
-  --line-tj-10: oklch(0.442 0.155 25.2);  /* Koridor 10 #961F22 - Merah Marun */
-  --line-tj-11: oklch(0.378 0.156 274.7); /* Koridor 11 #2E3192 - Biru Indigo */
-  --line-tj-12: oklch(0.730 0.117 144.9); /* Koridor 12 #77BB79 - Hijau Muda */
-  --line-tj-13: oklch(0.443 0.132 327.5); /* Koridor 13 #783378 - Ungu */
-  --line-tj-14: oklch(0.722 0.157 57.1);  /* Koridor 14 #ED882E - Oranye */
+  /* Token warna resmi Koridor Utama & Lintas Koridor BRT (transjakarta.co.id/rute) */
+  --line-tj-1: oklch(0.552 0.208 26.1); /* #D02027 */
+  --line-tj-2: oklch(0.419 0.138 264.8); /* #264697 */
+  --line-tj-3: oklch(0.855 0.170 89.0); /* #FCC81B */
+  --line-tj-4: oklch(0.369 0.104 318.7); /* #562A62 */
+  --line-tj-5: oklch(0.577 0.143 44.1); /* #BC5827 */
+  --line-tj-6: oklch(0.634 0.166 147.1); /* #2FA449 */
+  --line-tj-7: oklch(0.596 0.218 12.2); /* #E2275B */
+  --line-tj-8: oklch(0.577 0.216 347.7); /* #CC2990 */
+  --line-tj-9: oklch(0.617 0.082 193.1); /* #3F9593 */
+  --line-tj-10: oklch(0.424 0.152 25.2); /* #8F1A1E */
+  --line-tj-11: oklch(0.451 0.140 265.3); /* #2F4FA2 */
+  --line-tj-12: oklch(0.723 0.138 148.2); /* #62BD73 */
+  --line-tj-13: oklch(0.435 0.161 296.3); /* #5C359D */
+  --line-tj-14: oklch(0.730 0.186 52.6); /* #FF7F00 */
+  --line-tjx-2a: oklch(0.700 0.116 238.2); /* #4FA8DE */
+  --line-tjx-3f: oklch(0.673 0.118 89.3); /* #B39233 */
+  --line-tjx-3h: oklch(0.558 0.097 70.3); /* #98692C */
+  --line-tjx-4d: oklch(0.744 0.123 347.9); /* #E58BBA */
+  --line-tjx-5c: oklch(0.823 0.058 179.5); /* #9CD2C6 */
+  --line-tjx-6a: oklch(0.747 0.109 151.5); /* #76C18A */
+  --line-tjx-6b: oklch(0.764 0.111 131.2); /* #99C175 */
+  --line-tjx-6v: oklch(0.595 0.088 175.3); /* #3A907C */
+  --line-tjx-7f: oklch(0.657 0.236 11.6); /* #FF326B */
+  --line-tjx-9a: oklch(0.668 0.125 118.7); /* #8D9F3D */
+  --line-tjx-9c: oklch(0.630 0.125 155.7); /* #3C9F68 */
+  --line-tjx-9n: oklch(0.435 0.082 18.9); /* #783D3F */
+  --line-tjx-9st: oklch(0.617 0.082 193.1); /* #3F9593 */
+  --line-tjx-10h: oklch(0.437 0.176 28.1); /* #9C050A */
+  --line-tjx-13b: oklch(0.483 0.185 333.6); /* #972489 */
+  --line-tjx-13e: oklch(0.423 0.175 321.0); /* #761C86 */
+  --line-tjx-l13e: oklch(0.423 0.175 321.0); /* #761C86 */
+  /* Token warna resmi Non-BRT / Angkutan Pengumpan (transjakarta.co.id/rute) */
+  --line-nonbrt: oklch(0.450 0.160 258.0);
+  --line-nbrt-1a: oklch(0.774 0.067 156.2); /* #93C3A4 */
+  --line-nbrt-1b: oklch(0.666 0.105 191.7); /* #2AA8A4 */
+  --line-nbrt-1c: oklch(0.693 0.086 219.8); /* #59A9C1 */
+  --line-nbrt-1e: oklch(0.517 0.212 28.9); /* #C50003 */
+  --line-nbrt-1f: oklch(0.722 0.173 28.3); /* #FF7465 */
+  --line-nbrt-1h: oklch(0.657 0.164 7.0); /* #E15F80 */
+  --line-nbrt-1m: oklch(0.588 0.195 11.2); /* #D6375F */
+  --line-nbrt-1p: oklch(0.632 0.254 20.8); /* #FF0040 */
+  --line-nbrt-1q: oklch(0.764 0.174 61.3); /* #FF9411 */
+  --line-nbrt-1r: oklch(0.770 0.137 4.7); /* #FC8DA9 */
+  --line-nbrt-1w: oklch(0.574 0.147 29.5); /* #C05042 */
+  --line-nbrt-2b: oklch(0.515 0.099 239.9); /* #266E9A */
+  --line-nbrt-2p: oklch(0.331 0.183 265.1); /* #072091 */
+  --line-nbrt-2q: oklch(0.394 0.262 266.1); /* #1209CF */
+  --line-nbrt-3d: oklch(0.793 0.086 204.0); /* #73CCD5 */
+  --line-nbrt-3e: oklch(0.762 0.155 87.6); /* #DBAA06 */
+  --line-nbrt-4b: oklch(0.641 0.158 343.8); /* #CC60A4 */
+  --line-nbrt-4c: oklch(0.799 0.087 345.3); /* #E7A7CA */
+  --line-nbrt-4f: oklch(0.579 0.281 317.7); /* #B900E2 */
+  --line-nbrt-4k: oklch(0.511 0.218 317.5); /* #9626B5 */
+  --line-nbrt-5b: oklch(0.523 0.084 51.9); /* #905B3A */
+  --line-nbrt-5f: oklch(0.785 0.144 54.6); /* #FF9E58 */
+  --line-nbrt-5m: oklch(0.675 0.218 38.6); /* #FF5400 */
+  --line-nbrt-5n: oklch(0.656 0.233 34.5); /* #FF4000 */
+  --line-nbrt-6c: oklch(0.548 0.064 130.8); /* #647951 */
+  --line-nbrt-6d: oklch(0.650 0.066 132.2); /* #80986E */
+  --line-nbrt-6h: oklch(0.453 0.148 316.1); /* #75358C */
+  --line-nbrt-6k: oklch(0.588 0.121 144.7); /* #4A8F4D */
+  --line-nbrt-6m: oklch(0.444 0.116 338.5); /* #7B3669 */
+  --line-nbrt-6n: oklch(0.671 0.209 140.1); /* #3CB216 */
+  --line-nbrt-6q: oklch(0.884 0.233 139.9); /* #79FC58 */
+  --line-nbrt-6t: oklch(0.535 0.047 211.2); /* #4C757D */
+  --line-nbrt-6u: oklch(0.591 0.093 82.2); /* #997837 */
+  --line-nbrt-6w: oklch(0.594 0.135 130.6); /* #628E2D */
+  --line-nbrt-7a: oklch(0.782 0.117 357.1); /* #F498B9 */
+  --line-nbrt-7b: oklch(0.571 0.144 42.7); /* #BB5527 */
+  --line-nbrt-7c: oklch(0.577 0.154 134.5); /* #4F8C1B */
+  --line-nbrt-7d: oklch(0.731 0.096 193.5); /* #53BBB9 */
+  --line-nbrt-7e: oklch(0.650 0.199 8.0); /* #ED4B78 */
+  --line-nbrt-7p: oklch(0.436 0.151 11.2); /* #911D3C */
+  --line-nbrt-7q: oklch(0.585 0.150 35.2); /* #C45438 */
+  --line-nbrt-7r: oklch(0.594 0.115 148.9); /* #479157 */
+  --line-nbrt-7t: oklch(0.461 0.079 80.7); /* #6F531D */
+  --line-nbrt-7u: oklch(0.556 0.100 94.7); /* #867221 */
+  --line-nbrt-7v: oklch(0.533 0.094 46.3); /* #995A3B */
+  --line-nbrt-7w: oklch(0.516 0.135 7.2); /* #A5405A */
+  --line-nbrt-8c: oklch(0.437 0.058 205.1); /* #245B61 */
+  --line-nbrt-8d: oklch(0.600 0.083 200.4); /* #378F94 */
+  --line-nbrt-8e: oklch(0.802 0.081 340.9); /* #E3AACE */
+  --line-nbrt-8k: oklch(0.655 0.231 29.9); /* #FF3D2B */
+  --line-nbrt-8m: oklch(0.725 0.217 344.9); /* #FF61C5 */
+  --line-nbrt-8n: oklch(0.644 0.189 6.4); /* #E64F7B */
+  --line-nbrt-9d: oklch(0.693 0.179 142.6); /* #4DB748 */
+  --line-nbrt-9e: oklch(0.655 0.066 211.3); /* #5E9CA8 */
+  --line-nbrt-9h: oklch(0.810 0.075 200.0); /* #84D0D4 */
+  --line-nbrt-11d: oklch(0.787 0.058 264.2); /* #A7BAE0 */
+  --line-nbrt-11q: oklch(0.758 0.152 231.5); /* #10C0FF */
+  --line-nbrt-11w: oklch(0.462 0.130 261.6); /* #2D55A0 */
+  --line-nbrt-12a: oklch(0.434 0.102 150.2); /* #1B6031 */
+  --line-nbrt-12b: oklch(0.598 0.085 149.8); /* #598E64 */
+  --line-nbrt-12p: oklch(0.277 0.004 264.5); /* #27282A */
+  --line-nbrt-14a: oklch(0.579 0.141 49.4); /* #BA5C1D */
+  --line-nbrt-14b: oklch(0.631 0.157 49.7); /* #D2671B */
+  --line-nbrt-51st: oklch(0.577 0.143 44.1); /* #BC5827 */
+  --line-mikrotrans: oklch(0.711 0.145 231.9); /* Mikrotrans #00B0EC */
   /* Token warna resmi TransJabodetabek (referensi Modul:Adjacent_stations/Transjakarta/NBRT Wikipedia) */
   --line-tjb-b11: oklch(0.656 0.140 58.1);  /* B11 #CF7828 - Oranye Kecokelatan */
   --line-tjb-b21: oklch(0.699 0.114 175.6); /* B21 #3BB59B - Hijau Toska */
@@ -258,21 +344,105 @@
   --line-bsd-tb: oklch(0.78 0.15 88);     /* Electric Bus Intermoda - ICE - The Breeze - AEON - Kuning */
   --line-bsd-e1: oklch(0.69 0.12 215);    /* Intermoda - Eastvara - Vanya Park (Rute 1) - Teal */
   --line-bsd-e2: oklch(0.73 0.17 50);     /* Intermoda - Eastvara - Vanya Park (Rute 2) - Oranye */
-  /* Token warna resmi Koridor Utama TransJakarta (dark mode terkalibrasi dari palet Wikipedia) */
-  --line-tj-1: oklch(0.640 0.207 26.2);   /* Koridor 1 #D02127 - Merah */
-  --line-tj-2: oklch(0.620 0.145 264.4);  /* Koridor 2 #294A99 - Biru Dongker */
-  --line-tj-3: oklch(0.852 0.169 88.8);   /* Koridor 3 #FBC71F - Kuning */
-  --line-tj-4: oklch(0.620 0.115 314.9);  /* Koridor 4 #502D5F - Ungu Tua */
-  --line-tj-5: oklch(0.700 0.152 45.4);   /* Koridor 5 #CC6128 - Oranye Bata */
-  --line-tj-6: oklch(0.690 0.170 147.4);  /* Koridor 6 #2CA74A - Hijau */
-  --line-tj-7: oklch(0.680 0.215 11.4);   /* Koridor 7 #E82860 - Merah Muda */
-  --line-tj-8: oklch(0.680 0.210 350.4);  /* Koridor 8 #D73492 - Magenta */
-  --line-tj-9: oklch(0.700 0.095 189.4);  /* Koridor 9 #43A09A - Hijau Toska */
-  --line-tj-10: oklch(0.600 0.160 25.2);  /* Koridor 10 #961F22 - Merah Marun */
-  --line-tj-11: oklch(0.610 0.165 274.7); /* Koridor 11 #2E3192 - Biru Indigo */
-  --line-tj-12: oklch(0.750 0.120 144.9); /* Koridor 12 #77BB79 - Hijau Muda */
-  --line-tj-13: oklch(0.630 0.145 327.5); /* Koridor 13 #783378 - Ungu */
-  --line-tj-14: oklch(0.750 0.157 57.1);  /* Koridor 14 #ED882E - Oranye */
+  /* Token warna resmi Koridor Utama & Lintas Koridor BRT (dark mode terkalibrasi) */
+  --line-tj-1: oklch(0.651 0.208 26.1);
+  --line-tj-2: oklch(0.604 0.138 264.8);
+  --line-tj-3: oklch(0.855 0.170 89.0);
+  --line-tj-4: oklch(0.587 0.104 318.7);
+  --line-tj-5: oklch(0.659 0.143 44.1);
+  --line-tj-6: oklch(0.634 0.166 147.1);
+  --line-tj-7: oklch(0.666 0.218 12.2);
+  --line-tj-8: oklch(0.659 0.216 347.7);
+  --line-tj-9: oklch(0.674 0.082 193.1);
+  --line-tj-10: oklch(0.606 0.152 25.2);
+  --line-tj-11: oklch(0.615 0.140 265.3);
+  --line-tj-12: oklch(0.723 0.138 148.2);
+  --line-tj-13: oklch(0.610 0.161 296.3);
+  --line-tj-14: oklch(0.730 0.186 52.6);
+  --line-tjx-2a: oklch(0.700 0.116 238.2);
+  --line-tjx-3f: oklch(0.673 0.118 89.3);
+  --line-tjx-3h: oklch(0.653 0.097 70.3);
+  --line-tjx-4d: oklch(0.744 0.123 347.9);
+  --line-tjx-5c: oklch(0.823 0.058 179.5);
+  --line-tjx-6a: oklch(0.747 0.109 151.5);
+  --line-tjx-6b: oklch(0.764 0.111 131.2);
+  --line-tjx-6v: oklch(0.666 0.088 175.3);
+  --line-tjx-7f: oklch(0.657 0.236 11.6);
+  --line-tjx-9a: oklch(0.668 0.125 118.7);
+  --line-tjx-9c: oklch(0.630 0.125 155.7);
+  --line-tjx-9n: oklch(0.610 0.082 18.9);
+  --line-tjx-9st: oklch(0.674 0.082 193.1);
+  --line-tjx-10h: oklch(0.611 0.176 28.1);
+  --line-tjx-13b: oklch(0.627 0.185 333.6);
+  --line-tjx-13e: oklch(0.606 0.175 321.0);
+  --line-tjx-l13e: oklch(0.606 0.175 321.0);
+  /* Token warna resmi Non-BRT / Angkutan Pengumpan (dark mode terkalibrasi) */
+  --line-nonbrt: oklch(0.640 0.155 256.0);
+  --line-nbrt-1a: oklch(0.774 0.067 156.2);
+  --line-nbrt-1b: oklch(0.666 0.105 191.7);
+  --line-nbrt-1c: oklch(0.693 0.086 219.8);
+  --line-nbrt-1e: oklch(0.639 0.212 28.9);
+  --line-nbrt-1f: oklch(0.722 0.173 28.3);
+  --line-nbrt-1h: oklch(0.657 0.164 7.0);
+  --line-nbrt-1m: oklch(0.663 0.195 11.2);
+  --line-nbrt-1p: oklch(0.632 0.254 20.8);
+  --line-nbrt-1q: oklch(0.764 0.174 61.3);
+  --line-nbrt-1r: oklch(0.770 0.137 4.7);
+  --line-nbrt-1w: oklch(0.659 0.147 29.5);
+  --line-nbrt-2b: oklch(0.638 0.099 239.9);
+  --line-nbrt-2p: oklch(0.573 0.183 265.1);
+  --line-nbrt-2q: oklch(0.595 0.262 266.1);
+  --line-nbrt-3d: oklch(0.793 0.086 204.0);
+  --line-nbrt-3e: oklch(0.762 0.155 87.6);
+  --line-nbrt-4b: oklch(0.641 0.158 343.8);
+  --line-nbrt-4c: oklch(0.799 0.087 345.3);
+  --line-nbrt-4f: oklch(0.660 0.281 317.7);
+  --line-nbrt-4k: oklch(0.636 0.218 317.5);
+  --line-nbrt-5b: oklch(0.640 0.084 51.9);
+  --line-nbrt-5f: oklch(0.785 0.144 54.6);
+  --line-nbrt-5m: oklch(0.675 0.218 38.6);
+  --line-nbrt-5n: oklch(0.656 0.233 34.5);
+  --line-nbrt-6c: oklch(0.649 0.064 130.8);
+  --line-nbrt-6d: oklch(0.650 0.066 132.2);
+  --line-nbrt-6h: oklch(0.616 0.148 316.1);
+  --line-nbrt-6k: oklch(0.663 0.121 144.7);
+  --line-nbrt-6m: oklch(0.613 0.116 338.5);
+  --line-nbrt-6n: oklch(0.671 0.209 140.1);
+  --line-nbrt-6q: oklch(0.860 0.233 139.9);
+  --line-nbrt-6t: oklch(0.645 0.047 211.2);
+  --line-nbrt-6u: oklch(0.665 0.093 82.2);
+  --line-nbrt-6w: oklch(0.666 0.135 130.6);
+  --line-nbrt-7a: oklch(0.782 0.117 357.1);
+  --line-nbrt-7b: oklch(0.657 0.144 42.7);
+  --line-nbrt-7c: oklch(0.659 0.154 134.5);
+  --line-nbrt-7d: oklch(0.731 0.096 193.5);
+  --line-nbrt-7e: oklch(0.650 0.199 8.0);
+  --line-nbrt-7p: oklch(0.610 0.151 11.2);
+  --line-nbrt-7q: oklch(0.662 0.150 35.2);
+  --line-nbrt-7r: oklch(0.665 0.115 148.9);
+  --line-nbrt-7t: oklch(0.619 0.079 80.7);
+  --line-nbrt-7u: oklch(0.652 0.100 94.7);
+  --line-nbrt-7v: oklch(0.644 0.094 46.3);
+  --line-nbrt-7w: oklch(0.638 0.135 7.2);
+  --line-nbrt-8c: oklch(0.611 0.058 205.1);
+  --line-nbrt-8d: oklch(0.667 0.083 200.4);
+  --line-nbrt-8e: oklch(0.802 0.081 340.9);
+  --line-nbrt-8k: oklch(0.655 0.231 29.9);
+  --line-nbrt-8m: oklch(0.725 0.217 344.9);
+  --line-nbrt-8n: oklch(0.644 0.189 6.4);
+  --line-nbrt-9d: oklch(0.693 0.179 142.6);
+  --line-nbrt-9e: oklch(0.655 0.066 211.3);
+  --line-nbrt-9h: oklch(0.810 0.075 200.0);
+  --line-nbrt-11d: oklch(0.787 0.058 264.2);
+  --line-nbrt-11q: oklch(0.758 0.152 231.5);
+  --line-nbrt-11w: oklch(0.619 0.130 261.6);
+  --line-nbrt-12a: oklch(0.609 0.102 150.2);
+  --line-nbrt-12b: oklch(0.667 0.085 149.8);
+  --line-nbrt-12p: oklch(0.554 0.004 264.5);
+  --line-nbrt-14a: oklch(0.660 0.141 49.4);
+  --line-nbrt-14b: oklch(0.631 0.157 49.7);
+  --line-nbrt-51st: oklch(0.659 0.143 44.1);
+  --line-mikrotrans: oklch(0.711 0.145 231.9); /* Mikrotrans #00B0EC */
   /* Token warna resmi TransJabodetabek (dark mode terkalibrasi dari palet Wikipedia NBRT) */
   --line-tjb-b11: oklch(0.690 0.140 58.1);
   --line-tjb-b21: oklch(0.720 0.114 175.6);

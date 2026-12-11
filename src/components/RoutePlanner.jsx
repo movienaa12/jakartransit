@@ -103,6 +103,7 @@ function StopRing({ line, stop, size = "xs" }) {
   return (
     <span
       aria-hidden="true"
+      style={vis.varName ? { borderColor: `var(${vis.varName})` } : undefined}
       className={`size-3 shrink-0 rounded-full border-2 bg-card ${vis.borderClass}`}
     />
   );
@@ -163,10 +164,12 @@ function RouteLegItem({ leg, legFare, onSelectStation, onSelectLine }) {
         <ModeRingBadge mode={leg.line.mode} line={leg.line} size="sm" />
         <span
           aria-hidden="true"
+          style={vis.varName ? { backgroundColor: `var(${vis.varName})` } : undefined}
           className={`my-1.5 w-[3px] flex-1 rounded-full opacity-70 ${vis.bgClass}`}
         />
         <span
           aria-hidden="true"
+          style={vis.varName ? { borderColor: `var(${vis.varName})` } : undefined}
           className={`mb-0.5 size-3 shrink-0 rounded-full border-2 bg-card ${vis.borderClass}`}
         />
       </div>
@@ -374,6 +377,8 @@ function formatPlanDate(iso, todayIso, tomorrowIso) {
 export function HubTransitSwipeCard({
   station,
   arrivalTime = null,
+  arrivalLabel = null,
+  showCatchStatus = false,
   groups = [],
   onSelectOption,
   onOpenMore,
@@ -439,7 +444,7 @@ export function HubTransitSwipeCard({
           {!compact && <Repeat className="size-3.5 shrink-0 text-primary" aria-hidden="true" />}
           <span className="truncate">
             Lanjutan · {station.name}
-            {arrivalTime ? ` · tiba ~${arrivalTime}` : ""}
+            {arrivalLabel ? ` · ${arrivalLabel}` : arrivalTime ? ` · tiba ~${arrivalTime}` : ""}
           </span>
         </span>
         <button
@@ -531,8 +536,21 @@ export function HubTransitSwipeCard({
                         </span>
                       )}
                     </span>
-                    <span className="shrink-0 font-bold tabular-nums text-primary">
-                      {opt.departureTime}
+                    <span className="flex shrink-0 items-center gap-1.5 tabular-nums">
+                      {showCatchStatus && Number.isFinite(opt.deltaMinutes) && opt.deltaMinutes >= 0 && (
+                        <span
+                          className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                            opt.deltaMinutes <= 4
+                              ? "bg-status-warn/15 text-status-warn"
+                              : "bg-status-live/15 text-status-live"
+                          }`}
+                        >
+                          {opt.deltaMinutes <= 4
+                            ? `Mepet +${opt.deltaMinutes}m`
+                            : `Aman +${opt.deltaMinutes}m`}
+                        </span>
+                      )}
+                      <span className="font-bold text-primary">{opt.departureTime}</span>
                     </span>
                   </button>
                 ))}
@@ -562,6 +580,7 @@ export default function RoutePlanner({
   stations,
   stationById,
   searchIndex,
+  onSearchQueryChange,
   originId,
   destId,
   route,
@@ -1459,6 +1478,7 @@ export default function RoutePlanner({
                   inputClassName="bg-card"
                   onSelect={(item) => onSetOrigin(item.id)}
                   onClear={() => onSetOrigin(null)}
+                  onQueryChange={onSearchQueryChange}
                 />
 
                 <TransitSearchBox
@@ -1474,6 +1494,7 @@ export default function RoutePlanner({
                   inputClassName="bg-card"
                   onSelect={(item) => onSetDest(item.id)}
                   onClear={() => onSetDest(null)}
+                  onQueryChange={onSearchQueryChange}
                 />
               </div>
             </div>
@@ -2020,7 +2041,9 @@ export default function RoutePlanner({
                                         size="xs"
                                       />
                                       <span className="max-w-[140px] truncate">
-                                        {getLineDisplayName(leg.line).replace("Commuter Line ", "")}
+                                        {leg.line.mode === "mikrotrans"
+                                          ? "Mikrotrans"
+                                          : getLineDisplayName(leg.line).replace("Commuter Line ", "")}
                                       </span>
                                     </span>
                                   )}
