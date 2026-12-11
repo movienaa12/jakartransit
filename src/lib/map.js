@@ -355,7 +355,7 @@ export async function createTransitMap(container, data, callbacks = {}) {
   }
 
   function ensureRouteArrowImage() {
-    if (map.hasImage("ptj-route-arrow")) return;
+    if (map.hasImage("ptj-route-arrow") && map.hasImage("route-arrow")) return;
     const size = 24;
     const canvas = document.createElement("canvas");
     canvas.width = size;
@@ -376,7 +376,48 @@ export async function createTransitMap(container, data, callbacks = {}) {
     ctx.lineWidth = 2.6;
     ctx.stroke();
     const imgData = ctx.getImageData(0, 0, size, size);
-    map.addImage("ptj-route-arrow", imgData, { pixelRatio: 2 });
+    if (!map.hasImage("ptj-route-arrow")) map.addImage("ptj-route-arrow", imgData, { pixelRatio: 2 });
+    if (!map.hasImage("route-arrow")) map.addImage("route-arrow", imgData, { pixelRatio: 2 });
+  }
+
+  function syncDirectionArrows() {
+    const src = map.getSource("route-direction-arrows-src");
+    if (!src || !map.getLayer("route-direction-arrows")) return;
+    const features = [];
+
+    if (trackingLiveActive && activeRoute) {
+      const built = buildRouteGeoJson(activeRoute, userLocState);
+      for (const f of built.lines.features) {
+        if (f.properties?.kind === "ride") features.push(f);
+      }
+    } else if (selectedLineId) {
+      const line = lineById[selectedLineId];
+      const dirs = Array.isArray(line?.directions) ? line.directions : [];
+      const activeDir =
+        dirs.length === 1
+          ? dirs[0]
+          : selectedDirectionIdx !== null && dirs.length > 1
+            ? dirs[selectedDirectionIdx] || null
+            : null;
+      if (activeDir) {
+        const idx = Number.isInteger(activeDir.pathIdx) && activeDir.pathIdx >= 0 ? activeDir.pathIdx : 0;
+        const pts = line.paths?.[idx];
+        if (pts && pts.length >= 2) {
+          features.push({
+            type: "Feature",
+            properties: { id: line.id },
+            geometry: { type: "LineString", coordinates: pts.map(toLngLat) },
+          });
+        }
+      }
+    }
+
+    src.setData(features.length ? { type: "FeatureCollection", features } : EMPTY_FC);
+    map.setLayoutProperty(
+      "route-direction-arrows",
+      "visibility",
+      features.length ? "visible" : "none"
+    );
   }
 
   function buildRouteGeoJson(route, trackingPos = null) {
@@ -746,6 +787,7 @@ export async function createTransitMap(container, data, callbacks = {}) {
       map.setFilter("plang-lines-casing", plangFilter);
       map.setFilter("plang-lines", plangFilter);
     }
+    syncDirectionArrows();
   }
 
   function updateLinePaint() {
@@ -1126,6 +1168,21 @@ export async function createTransitMap(container, data, callbacks = {}) {
     });
 
     ensureRouteArrowImage();
+    map.addSource("route-direction-arrows-src", { type: "geojson", data: EMPTY_FC });
+    map.addLayer({
+      id: "route-direction-arrows",
+      type: "symbol",
+      source: "route-direction-arrows-src",
+      layout: {
+        visibility: "none",
+        "symbol-placement": "line",
+        "symbol-spacing": 90,
+        "icon-image": "route-arrow",
+        "icon-size": 0.75,
+        "icon-rotation-alignment": "map",
+        "icon-allow-overlap": true,
+      },
+    });
     const routeData = buildRouteGeoJson(activeRoute, userLocState);
     map.addSource("active-route-lines", { type: "geojson", data: routeData.lines });
     map.addSource("active-route-stops", { type: "geojson", data: routeData.stops });
@@ -2183,6 +2240,7 @@ export async function createTransitMap(container, data, callbacks = {}) {
     userLocState = { lat, lng, accuracy, lowAccuracy, snapped, heading: initialHeading };
     if (activeRoute && trackingLiveActive) {
       const derivedHeading = syncRouteSource();
+      syncDirectionArrows();
       if (!Number.isFinite(heading) && !Number.isFinite(bearing) && Number.isFinite(derivedHeading)) {
         userLocState.heading = derivedHeading;
       }
@@ -2210,6 +2268,7 @@ export async function createTransitMap(container, data, callbacks = {}) {
     if (trackingLiveActive === next) return;
     trackingLiveActive = next;
     if (activeRoute) syncRouteSource();
+    syncDirectionArrows();
   }
 
   function clearUserLocation() {

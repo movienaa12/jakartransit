@@ -296,6 +296,49 @@ test("createTransitMap boots with initialBasemap without redundant setStyle and 
     api.setMode("mrt");
     assert.equal(stats.mountedMarkers.size, 154);
 
+    // Layer route-direction-arrows tersembunyi di mode jelajah & rute dua arah, hanya tampil saat arah tunggal/1-arah dipilih
+    assert.equal(stats.layers.has("route-direction-arrows"), true);
+    assert.equal(stats.layouts.get("route-direction-arrows:visibility"), "none");
+    api.highlightLine("krl-B", { fit: false });
+    assert.equal(stats.layouts.get("route-direction-arrows:visibility"), "none");
+    const oneWayTestData = {
+      ...prodData,
+      lines: [
+        ...prodData.lines,
+        {
+          id: "test-1way",
+          mode: "nonbrt",
+          ref: "7R",
+          displayName: "7R",
+          paths: [[[-6.2, 106.8], [-6.21, 106.81]]],
+          stations: [],
+          directions: [{ id: "0", headsign: "Cibubur", pathIdx: 0, stations: [] }],
+        },
+        {
+          id: "test-2dir",
+          mode: "mikrotrans",
+          ref: "JAK.01",
+          displayName: "JAK.01",
+          paths: [
+            [[-6.1, 106.88], [-6.11, 106.89]],
+            [[-6.11, 106.89], [-6.1, 106.88]],
+          ],
+          stations: [],
+          directions: [
+            { id: "0", headsign: "Plumpang", pathIdx: 0, stations: [] },
+            { id: "1", headsign: "Priok", pathIdx: 1, stations: [] },
+          ],
+        },
+      ],
+    };
+    api.updateData(oneWayTestData);
+    api.highlightLine("test-1way", { fit: false });
+    assert.equal(stats.layouts.get("route-direction-arrows:visibility"), "visible");
+    api.highlightLine("test-2dir", { fit: false, directionIdx: 1 });
+    assert.equal(stats.layouts.get("route-direction-arrows:visibility"), "visible");
+    api.clearHighlights();
+    assert.equal(stats.layouts.get("route-direction-arrows:visibility"), "none");
+
     api.destroy();
   } finally {
     globalThis.window = prevWindow;
