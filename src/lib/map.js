@@ -18,12 +18,10 @@ import {
 const OSM_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 const OSM_ATTRIBUTION =
   '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors';
-const OPENFREEMAP_GLYPHS_URL = "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf";
 
 function makeRasterStyle(tileUrl, attribution, paint = {}) {
   return {
     version: 8,
-    glyphs: OPENFREEMAP_GLYPHS_URL,
     sources: {
       "ptj-raster": {
         type: "raster",
@@ -46,7 +44,7 @@ function makeRasterStyle(tileUrl, attribution, paint = {}) {
 
 const BASEMAPS = {
   light: {
-    getStyle: () => makeRasterStyle(OSM_TILE_URL, OSM_ATTRIBUTION),
+    url: "https://tiles.openfreemap.org/styles/liberty",
   },
   dark: {
     url: "https://tiles.openfreemap.org/styles/dark",
@@ -253,7 +251,6 @@ export async function createTransitMap(container, data, callbacks = {}) {
         continue;
       }
       const color = lineStroke(line);
-      const lineCode = getLineVisual(line, line.mode)?.code || "";
       const isTj = line.mode === "tj" || line.mode === "tj-lintas";
       const isNonBrtBus =
         line.mode === "tjb" ||
@@ -273,7 +270,6 @@ export async function createTransitMap(container, data, callbacks = {}) {
             id: line.id,
             pathIdx,
             mode: line.mode,
-            code: lineCode,
             name: getLineDisplayName(line),
             color,
             baseWidth,
@@ -544,9 +540,25 @@ export async function createTransitMap(container, data, callbacks = {}) {
     };
   }
 
+  function sync3DBuildingsVisibility(visible = map.getPitch() >= 15) {
+    const style = map.getStyle();
+    if (!style || !Array.isArray(style.layers)) return;
+    const vis = visible ? "visible" : "none";
+    for (const layer of style.layers) {
+      if (layer.type === "fill-extrusion") {
+        try {
+          map.setLayoutProperty(layer.id, "visibility", vis);
+        } catch {
+          // Abaikan jika style tidak mengizinkan perubahan visibility layer ini.
+        }
+      }
+    }
+  }
+
   function tune3DBuildings() {
     const style = map.getStyle();
     if (!style || !Array.isArray(style.layers)) return;
+    const show3D = map.getPitch() >= 15;
     let hasExtrusion = false;
 
     for (const layer of style.layers) {
@@ -577,6 +589,9 @@ export async function createTransitMap(container, data, callbacks = {}) {
             type: "fill-extrusion",
             minzoom: 14,
             filter: ["!", ["has", "hide_3d"]],
+            layout: {
+              visibility: show3D ? "visible" : "none",
+            },
             paint: {
               "fill-extrusion-color": buildingColor,
               "fill-extrusion-height": ["get", "render_height"],
@@ -590,6 +605,8 @@ export async function createTransitMap(container, data, callbacks = {}) {
         // Abaikan jika source-layer building tidak tersedia.
       }
     }
+
+    sync3DBuildingsVisibility(show3D);
   }
 
   function getActivePlangRouteLineIds() {
@@ -718,9 +735,6 @@ export async function createTransitMap(container, data, callbacks = {}) {
     map.setFilter("transit-lines-tjb", tjbFilter);
     map.setFilter("transit-lines-tj-casing", tjFilter);
     map.setFilter("transit-lines-tj", tjFilter);
-    if (map.getLayer("transit-lines-tj-label")) {
-      map.setFilter("transit-lines-tj-label", ["all", ["==", ["get", "mode"], "tj"], tjFilter]);
-    }
     map.setFilter("transit-lines-casing", notBusFilter);
     map.setFilter("transit-lines-main", notBusFilter);
     if (map.getLayer("plang-lines-casing")) {
@@ -757,9 +771,6 @@ export async function createTransitMap(container, data, callbacks = {}) {
     map.setPaintProperty("transit-lines-tj-casing", "line-opacity", casingOpacity);
     map.setPaintProperty("transit-lines-tj", "line-opacity", lineOpacity);
     map.setPaintProperty("transit-lines-tj", "line-width", lineWidth);
-    if (map.getLayer("transit-lines-tj-label")) {
-      map.setPaintProperty("transit-lines-tj-label", "text-opacity", lineOpacity);
-    }
     map.setPaintProperty("transit-lines-casing", "line-opacity", casingOpacity);
     map.setPaintProperty("transit-lines-main", "line-opacity", lineOpacity);
     map.setPaintProperty("transit-lines-main", "line-width", lineWidth);
@@ -1053,29 +1064,6 @@ export async function createTransitMap(container, data, callbacks = {}) {
         "line-color": ["get", "color"],
         "line-width": ["get", "baseWidth"],
         "line-opacity": 0.9,
-      },
-    });
-
-    map.addLayer({
-      id: "transit-lines-tj-label",
-      type: "symbol",
-      source: "transit-lines",
-      minzoom: 11.5,
-      filter: ["==", ["get", "mode"], "tj"],
-      layout: {
-        "symbol-placement": "line",
-        "symbol-spacing": 320,
-        "text-field": ["get", "code"],
-        "text-font": ["Noto Sans Bold"],
-        "text-size": ["interpolate", ["linear"], ["zoom"], 11.5, 9.5, 14, 11],
-        "text-rotation-alignment": "viewport",
-        "text-keep-upright": true,
-      },
-      paint: {
-        "text-color": "#FFFFFF",
-        "text-halo-color": ["get", "color"],
-        "text-halo-width": 2.2,
-        "text-opacity": 0.92,
       },
     });
 
@@ -1643,6 +1631,9 @@ export async function createTransitMap(container, data, callbacks = {}) {
   function emitViewChange() {
     const is3D = map.getPitch() >= 15;
     const bearing = Math.round(map.getBearing());
+    if (is3D !== lastViewIs3D) {
+      sync3DBuildingsVisibility(is3D);
+    }
     if (is3D !== lastViewIs3D || bearing !== lastViewBearing) {
       lastViewIs3D = is3D;
       lastViewBearing = bearing;
@@ -2224,6 +2215,7 @@ export async function createTransitMap(container, data, callbacks = {}) {
   }
 
   function set3D(enabled) {
+    sync3DBuildingsVisibility(Boolean(enabled));
     map.easeTo({
       pitch: enabled ? 52 : 0,
       ...(enabled ? {} : { bearing: 0 }),

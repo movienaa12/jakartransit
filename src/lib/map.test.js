@@ -55,6 +55,7 @@ function createMockMapLibre() {
     layers: new Map(),
     filters: new Map(),
     paints: new Map(),
+    layouts: new Map(),
     handlers: new Map(),
     hoveredTooltipText: null,
   };
@@ -85,7 +86,10 @@ function createMockMapLibre() {
       return this._bearing;
     }
     getStyle() {
-      return { layers: [], sources: {} };
+      return {
+        layers: [{ id: "building-3d", type: "fill-extrusion" }],
+        sources: { openmaptiles: {} },
+      };
     }
     getCanvas() {
       return this._canvas;
@@ -114,6 +118,10 @@ function createMockMapLibre() {
     getLayer(id) {
       return stats.layers.get(id) || null;
     }
+    setLayerZoomRange() {}
+    setLayoutProperty(id, prop, val) {
+      stats.layouts.set(`${id}:${prop}`, val);
+    }
     setFilter(id, expr) {
       stats.filters.set(id, expr);
     }
@@ -128,6 +136,7 @@ function createMockMapLibre() {
     }
     easeTo(opts) {
       if (Number.isFinite(opts?.zoom)) this._zoom = opts.zoom;
+      if (Number.isFinite(opts?.pitch)) this._pitch = opts.pitch;
     }
     jumpTo() {}
     fitBounds() {}
@@ -244,9 +253,10 @@ test("createTransitMap boots with initialBasemap without redundant setStyle and 
     api.setBasemap("dark");
     assert.equal(stats.setStyleCalls.length, 0);
 
-    // Ganti basemap ke light memanggil setStyle tepat 1x (<= 1x)
+    // Ganti basemap ke light memanggil setStyle tepat 1x dengan style liberty (bukan positron abu-abu)
     api.setBasemap("light");
     assert.equal(stats.setStyleCalls.length, 1);
+    assert.equal(stats.setStyleCalls[0], "https://tiles.openfreemap.org/styles/liberty");
 
     // Boot pada zoom 11: hanya 154 marker rel + Kalayang yang ter-mount di DOM; 241 halte TJ BRT di-mount malas saat zoom dekat / dipilih
     const railAndKalayangCount = prodData.stations.filter(
@@ -256,13 +266,19 @@ test("createTransitMap boots with initialBasemap without redundant setStyle and 
     assert.equal(stats.mountedMarkers.size, 154);
     assert.equal(stats.markers.length, 154 + 241);
 
-    // Trigger style.load -> cek label koridor BRT sepanjang garis & ekspresi radius valid
+    // Trigger style.load -> gedung 3D (fill-extrusion) tersembunyi di mode 2D, hanya tampil saat 3D aktif
     for (const fn of stats.handlers.get("style.load") || []) fn();
-    const tjLineLabelLayer = stats.layers.get("transit-lines-tj-label");
-    assert.ok(tjLineLabelLayer, "expected WebGL line symbol layer transit-lines-tj-label");
-    assert.equal(tjLineLabelLayer.type, "symbol");
-    assert.equal(tjLineLabelLayer.layout?.["symbol-placement"], "line");
-    assert.deepEqual(tjLineLabelLayer.layout?.["text-field"], ["get", "code"]);
+    assert.equal(stats.layouts.get("building-3d:visibility"), "none");
+    assert.equal(stats.layers.has("tj-brt-circle"), false);
+    assert.equal(stats.layers.has("tj-brt-label"), false);
+    assert.equal(stats.layers.has("transit-lines-tj-label"), false);
+    assert.equal(stats.layers.has("simple-halte-circle"), true);
+    assert.equal(stats.layers.has("plang-stops-circle"), true);
+
+    api.set3D(true);
+    assert.equal(stats.layouts.get("building-3d:visibility"), "visible");
+    api.set3D(false);
+    assert.equal(stats.layouts.get("building-3d:visibility"), "none");
 
     // Fokus pada halte TJ BRT me-mount DOM badge-nya (berisi ptj-stn-badge--filled) & menjaga opacity jalur lain tetap tegas (0.48)
     const sampleTj = prodData.stations.find((s) => s.mode === "tj");
@@ -277,7 +293,6 @@ test("createTransitMap boots with initialBasemap without redundant setStyle and 
     // lalu ganti ke mode MRT melepas seluruh 241 halte TJ BRT kembali ke 154 marker ter-mount
     api.setMode("tj");
     assert.equal(stats.mountedMarkers.size, 154 + 241);
-    assert.ok(stats.filters.get("transit-lines-tj-label"), "expected filter on transit-lines-tj-label");
     api.setMode("mrt");
     assert.equal(stats.mountedMarkers.size, 154);
 
