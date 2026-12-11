@@ -52,6 +52,7 @@ import {
   GPS_HUB_DEPART_HYSTERESIS_METERS,
   GPS_HUB_TRANSIT_RADIUS_METERS,
   GPS_LOW_ACCURACY_METERS,
+  GPS_SEQUENTIAL_ARRIVE_RADIUS_METERS,
   GPS_SNAP_TOLERANCE_METERS,
   GPS_SPEED_MAX_KMH,
   GPS_SPEED_STOP_THRESHOLD_KMH,
@@ -81,6 +82,7 @@ import {
   serializeTrackingSnapshot,
   snapPointToPolylines,
   sortLines,
+  splitPolylineAtPoint,
   TRACKING_SNAPSHOT_MAX_AGE_MS,
   updateTrackingDestination,
 } from "./transit.js";
@@ -5372,4 +5374,90 @@ test("All-mode Nearby Radar, Quick Onboard ('Sudah di transportasi'), and contex
   } finally {
     globalThis.window = prevWindow;
   }
+});
+
+test("sequential bus tracking locks active direction_id, holds SDN Pisangan Timur without jumping to Flyover Jatinegara 1, advances +1 after <=70m arrival+departure, and splits route geometry cleanly", async () => {
+  const mikroChunk = await loadLazyTransitMode("mikrotrans");
+  const merged = mergeLazyTransitData(data, [mikroChunk]);
+  const mergedStById = Object.fromEntries(merged.stations.map((s) => [s.id, s]));
+  const mergedLineById = Object.fromEntries(merged.lines.map((l) => [l.id, l]));
+
+  const startPlang = mergedStById["mikro-B05075P"]; // Simpang Pisangan Lama III Selatan (stop 21)
+  const sdnPisangan = mergedStById["mikro-B03411P"]; // SDN Pisangan Timur 05/07 (stop 22)
+  const flyoverJng1 = mergedStById["mikro-B00354P"]; // Flyover Jatinegara 1 (stop 23)
+  assert.ok(startPlang && sdnPisangan && flyoverJng1);
+  assert.equal(GPS_SEQUENTIAL_ARRIVE_RADIUS_METERS, 70);
+
+  const opts = getQuickOnboardOptions(startPlang, {
+    stationById: mergedStById,
+    lineById: mergedLineById,
+    now: { sec: 8 * 3600, dow: 2, d: 11, m: 12, y: 2026 },
+  });
+  const jak41Dir1 = opts.find((o) => o.lineId === "mikro-JAK.41" && /Melayu/i.test(o.dest));
+  assert.ok(jak41Dir1, "expected JAK.41 Arah Kp. Melayu option from Simpang Pisangan Lama III Selatan");
+  assert.equal(String(jak41Dir1.directionId), "1");
+  assert.equal(jak41Dir1.pathIdx, 1);
+
+  const route = buildQuickOnboardRoute(jak41Dir1);
+  assert.ok(route);
+  assert.equal(String(route.legs[0].directionId), "1");
+  assert.equal(route.legs[0].pathIdx, 1);
+  assert.equal(route.legs[0].stops[0].id, startPlang.id);
+  assert.equal(route.legs[0].stops[1].id, sdnPisangan.id);
+  assert.equal(route.legs[0].stops[2].id, flyoverJng1.id);
+
+  // Geometri 1 arah: polyline leg hanya mengikuti pathIdx 1 dan dapat di-split belakang/depan
+  const legPts = extractLegPath(route.legs[0].line, route.legs[0].stops, {
+    directionId: route.legs[0].directionId,
+    pathIdx: route.legs[0].pathIdx,
+  });
+  assert.ok(legPts.length >= 10);
+  const split = splitPolylineAtPoint(legPts, { lat: sdnPisangan.lat, lng: sdnPisangan.lng });
+  assert.ok(split.passed.length >= 2 && split.remaining.length >= 2);
+  assert.ok(Number.isFinite(split.headingDeg) && split.headingDeg >= 0 && split.headingDeg < 360);
+
+  const session = createTrackingSession(route, { isQuickOnboard: true });
+  const t0 = 8 * 3600;
+
+  // 1. GPS di titik awal -> Berikutnya harus SDN Pisangan Timur 05/07
+  const p0 = evaluateTrackingProgress(
+    session,
+    { lat: startPlang.lat, lng: startPlang.lng, accuracy: 15, timestamp: 1700000000000 },
+    null,
+    t0
+  );
+  assert.equal(p0.passedStopIndex, 0);
+  assert.equal(p0.nextStop?.stationId, sdnPisangan.id);
+
+  // 2. GPS dekat jalur paralel/berputar ke arah Flyover Jatinegara 1 (belum pernah masuk <=70m SDN Pisangan Timur)
+  //    TIDAK boleh melompat melewati SDN Pisangan Timur ke Flyover Jatinegara 1!
+  const pNearFlyover = evaluateTrackingProgress(
+    session,
+    { lat: flyoverJng1.lat, lng: flyoverJng1.lng, accuracy: 15, timestamp: 1700000010000 },
+    p0,
+    t0 + 10
+  );
+  assert.equal(pNearFlyover.passedStopIndex, 0);
+  assert.equal(pNearFlyover.nextStop?.stationId, sdnPisangan.id);
+
+  // 3. GPS masuk radius kedatangan <= 70m di SDN Pisangan Timur 05/07 -> tercatat arrivedStopIdx = 1, belum lompat
+  const pArriveSdn = evaluateTrackingProgress(
+    session,
+    { lat: sdnPisangan.lat, lng: sdnPisangan.lng, accuracy: 12, timestamp: 1700000030000 },
+    pNearFlyover,
+    t0 + 30
+  );
+  assert.equal(pArriveSdn.passedStopIndex, 0);
+  assert.equal(pArriveSdn.arrivedStopIdx, 1);
+
+  // 4. GPS mulai menjauhi SDN Pisangan Timur (> 70m menuju Flyover Jatinegara 1) -> naik +1 ke Flyover Jatinegara 1
+  const departSdn = {
+    lat: sdnPisangan.lat + (flyoverJng1.lat - sdnPisangan.lat) * 0.4,
+    lng: sdnPisangan.lng + (flyoverJng1.lng - sdnPisangan.lng) * 0.4,
+    accuracy: 12,
+    timestamp: 1700000050000,
+  };
+  const pDepartSdn = evaluateTrackingProgress(session, departSdn, pArriveSdn, t0 + 50);
+  assert.equal(pDepartSdn.passedStopIndex, 1);
+  assert.equal(pDepartSdn.nextStop?.stationId, flyoverJng1.id);
 });

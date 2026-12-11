@@ -2181,7 +2181,7 @@ export default function RoutePlanner({
                           onClick={() => onStartTracking?.(route)}
                           className="h-10 w-full cursor-pointer rounded-full bg-primary-foreground px-2.5 text-xs font-bold text-primary hover:bg-primary-foreground/90 disabled:cursor-not-allowed disabled:opacity-55 dark:bg-primary dark:text-primary-foreground dark:hover:bg-primary/90 md:h-9"
                         >
-                          <Radio className="size-3.5 shrink-0" aria-hidden="true" />
+                          <Navigation className="size-3.5 shrink-0 fill-current" aria-hidden="true" />
                           <span className="truncate">Lacak GPS</span>
                         </Button>
                       )}

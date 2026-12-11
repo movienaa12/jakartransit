@@ -3701,10 +3701,56 @@ function sliceAlongPath(path, a, b) {
   return pts;
 }
 
-export function extractLegPath(line, stops) {
+export function extractLegPath(line, stops, options = {}) {
   if (!stops || stops.length < 2) return (stops || []).map((s) => [s.lat, s.lng]);
-  const rawPaths = (line?.paths || []).filter((p) => p && p.length >= 2);
-  if (!rawPaths.length) return stops.map((s) => [s.lat, s.lng]);
+  const allPaths = (line?.paths || []).filter((p) => p && p.length >= 2);
+  if (!allPaths.length) return stops.map((s) => [s.lat, s.lng]);
+
+  // Kunci geometri ke satu direction_id / pathIdx aktif agar arah berangkat & balik tidak bercampur.
+  let lockedPath = null;
+  if (Number.isInteger(options?.pathIdx) && line?.paths?.[options.pathIdx]?.length >= 2) {
+    lockedPath = line.paths[options.pathIdx];
+  } else if (
+    options?.directionId !== null &&
+    options?.directionId !== undefined &&
+    Array.isArray(line?.directions)
+  ) {
+    const matchedDir = line.directions.find((d) => String(d.id) === String(options.directionId));
+    if (matchedDir && Number.isInteger(matchedDir.pathIdx) && line.paths?.[matchedDir.pathIdx]?.length >= 2) {
+      lockedPath = line.paths[matchedDir.pathIdx];
+    }
+  } else if (Array.isArray(line?.directions) && line.directions.length > 1) {
+    const stopIds = stops.map((s) => s?.id).filter(Boolean);
+    let bestDir = null;
+    let bestScore = -1;
+    for (const d of line.directions) {
+      if (!Array.isArray(d.stations) || !Number.isInteger(d.pathIdx) || !(line.paths?.[d.pathIdx]?.length >= 2)) {
+        continue;
+      }
+      let cursor = -1;
+      let matched = 0;
+      for (const sid of stopIds) {
+        const idx = d.stations.indexOf(sid, cursor + 1);
+        if (idx >= 0) {
+          cursor = idx;
+          matched++;
+        }
+      }
+      if (matched > bestScore) {
+        bestScore = matched;
+        bestDir = d;
+      }
+    }
+    if (bestDir && bestScore >= Math.min(2, stopIds.length)) {
+      lockedPath = line.paths[bestDir.pathIdx];
+    }
+  }
+
+  const rawPaths = lockedPath ? [lockedPath] : allPaths;
+  const enforceForward =
+    Boolean(lockedPath) &&
+    rawPaths.length === 1 &&
+    ((Array.isArray(line?.directions) && line.directions.length > 0) || isBusMode(line?.mode));
 
   const prepared = rawPaths.map((path) => {
     const cum = new Array(path.length);
@@ -3737,6 +3783,8 @@ export function extractLegPath(line, stops) {
     }
   };
 
+  let prevPathPos = -Infinity;
+
   for (let s = 0; s < stops.length - 1; s++) {
     const u = stops[s];
     const v = stops[s + 1];
@@ -3745,6 +3793,7 @@ export function extractLegPath(line, stops) {
 
     let bestLen = Infinity;
     let bestPts = null;
+    let bestEndPos = prevPathPos;
 
     for (const { path, cum, total, closed } of prepared) {
       const uHits = findTrackMatches(u, path, cum);
@@ -3753,13 +3802,16 @@ export function extractLegPath(line, stops) {
       if (!vHits.length) continue;
 
       for (const a of uHits) {
+        if (enforceForward && Number.isFinite(prevPathPos) && a.pos < prevPathPos - 150) continue;
         for (const b of vHits) {
+          if (enforceForward && !closed && b.pos < a.pos - 40) continue;
           const directLen = Math.abs(b.pos - a.pos);
           if (directLen < bestLen) {
             bestLen = directLen;
             bestPts = sliceAlongPath(path, a, b);
+            bestEndPos = b.pos;
           }
-          if (closed) {
+          if (closed && !enforceForward) {
             const wrapLen = total - directLen;
             if (wrapLen < bestLen) {
               bestLen = wrapLen;
@@ -3774,6 +3826,7 @@ export function extractLegPath(line, stops) {
                 a.pos <= b.pos
                   ? [...sliceAlongPath(path, a, startEnd), ...sliceAlongPath(path, tailEnd, b)]
                   : [...sliceAlongPath(path, a, tailEnd), ...sliceAlongPath(path, startEnd, b)];
+              bestEndPos = b.pos;
             }
           }
         }
@@ -3782,6 +3835,7 @@ export function extractLegPath(line, stops) {
 
     if (bestPts && bestLen <= maxAllowed) {
       appendPts(bestPts);
+      if (enforceForward) prevPathPos = bestEndPos;
     } else {
       appendPts([
         [u.lat, u.lng],
@@ -5494,12 +5548,17 @@ export function blendNextStopEtaWithSpeed({
   return Math.max(60, Math.round(baseRemainingSec * (1 - w) + clampedSpeedSec * w));
 }
 
+export const GPS_SEQUENTIAL_ARRIVE_RADIUS_METERS = 70;
+
 export function extractRoutePolylines(route) {
   if (!route || !Array.isArray(route.legs)) return [];
   const polylines = [];
   for (const leg of route.legs) {
     if (leg.type === "ride" && leg.line && Array.isArray(leg.stops) && leg.stops.length >= 2) {
-      const pts = extractLegPath(leg.line, leg.stops);
+      const pts = extractLegPath(leg.line, leg.stops, {
+        directionId: leg.directionId ?? null,
+        pathIdx: leg.pathIdx ?? null,
+      });
       if (pts.length >= 2) polylines.push(pts);
     } else if (
       leg.type === "walk" &&
@@ -5515,6 +5574,52 @@ export function extractRoutePolylines(route) {
     }
   }
   return polylines;
+}
+
+export function splitPolylineAtPoint(pts, point) {
+  if (!Array.isArray(pts) || pts.length < 2 || !Number.isFinite(point?.lat) || !Number.isFinite(point?.lng)) {
+    return { passed: [], remaining: Array.isArray(pts) ? pts : [], headingDeg: null };
+  }
+  const cosLat = Math.cos((point.lat * Math.PI) / 180);
+  let bestDistSq = Infinity;
+  let bestIdx = 0;
+  let bestLat = pts[0][0];
+  let bestLng = pts[0][1];
+
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const abx = (b[1] - a[1]) * cosLat;
+    const aby = b[0] - a[0];
+    const apx = (point.lng - a[1]) * cosLat;
+    const apy = point.lat - a[0];
+    const lenSq = abx * abx + aby * aby;
+    const t = lenSq > 0 ? Math.max(0, Math.min(1, (apx * abx + apy * aby) / lenSq)) : 0;
+    const projLat = a[0] + t * (b[0] - a[0]);
+    const projLng = a[1] + t * (b[1] - a[1]);
+    const dx = (point.lng - projLng) * cosLat;
+    const dy = point.lat - projLat;
+    const dSq = dx * dx + dy * dy;
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      bestIdx = i;
+      bestLat = projLat;
+      bestLng = projLng;
+    }
+  }
+
+  const splitPt = [bestLat, bestLng];
+  const passed = [...pts.slice(0, bestIdx + 1), splitPt];
+  const remaining = [splitPt, ...pts.slice(bestIdx + 1)];
+
+  const a = pts[bestIdx];
+  const b = pts[bestIdx + 1];
+  const hx = (b[1] - a[1]) * cosLat;
+  const hy = b[0] - a[0];
+  const headingDeg =
+    Math.hypot(hx, hy) > 1e-9 ? ((Math.atan2(hx, hy) * 180) / Math.PI + 360) % 360 : null;
+
+  return { passed, remaining, headingDeg };
 }
 
 export function snapPointToPolylines(
@@ -7163,6 +7268,12 @@ export function evaluateTrackingProgress(
 
   let passedStopIndex = Math.min(lastIdx, Math.max(0, previousProgress?.passedStopIndex ?? 0));
   let pendingStopAdvanceIdx = previousProgress?.pendingStopAdvanceIdx ?? null;
+  let arrivedStopIdx = Number.isInteger(previousProgress?.arrivedStopIdx)
+    ? previousProgress.arrivedStopIdx
+    : null;
+  let arrivedStopMinDist = Number.isFinite(previousProgress?.arrivedStopMinDist)
+    ? previousProgress.arrivedStopMinDist
+    : null;
   let isArrived = Boolean(previousProgress?.isArrived);
   let shouldAutoStop = false;
   let distanceToNearestMeters = previousProgress?.distanceToNearestMeters ?? null;
@@ -7242,7 +7353,41 @@ export function evaluateTrackingProgress(
         : Infinity;
     distanceToDestinationMeters = Number.isFinite(distToDest) ? Math.round(distToDest) : null;
 
-    if (bestDist <= GPS_CORRIDOR_MAX_METERS) {
+    const activeStopLeg = session.route?.legs?.[stops[passedStopIndex]?.legIndex];
+    const isStrictSequential = Boolean(activeStopLeg?.line && isBusMode(activeStopLeg.line.mode));
+
+    if (isStrictSequential) {
+      // Progresi stop berurutan ketat (+1) untuk rute bus/plang yang berputar/paralel:
+      // hanya naik +1 setelah GPS masuk radius kedatangan stop berikutnya (<= 70m) lalu mulai menjauhinya.
+      const nextIdx = passedStopIndex + 1;
+      pendingStopAdvanceIdx = null;
+      if (nextIdx <= lastIdx) {
+        const nextSt = stops[nextIdx]?.station;
+        if (nextSt && Number.isFinite(nextSt.lat) && Number.isFinite(nextSt.lng)) {
+          const distToNext = haversineMeters(coords, nextSt);
+          if (distToNext <= GPS_SEQUENTIAL_ARRIVE_RADIUS_METERS) {
+            if (arrivedStopIdx !== nextIdx) {
+              arrivedStopIdx = nextIdx;
+              arrivedStopMinDist = distToNext;
+            } else {
+              const prevMin = Number.isFinite(arrivedStopMinDist) ? arrivedStopMinDist : distToNext;
+              if (distToNext < prevMin) {
+                arrivedStopMinDist = distToNext;
+              } else if (distToNext >= prevMin + 15) {
+                passedStopIndex = nextIdx;
+                arrivedStopIdx = null;
+                arrivedStopMinDist = null;
+              }
+            }
+          } else if (arrivedStopIdx === nextIdx) {
+            // Sudah sempat masuk <= 70m dan kini menjauhi (> 70m) -> lanjut ke stop berikutnya (+1).
+            passedStopIndex = nextIdx;
+            arrivedStopIdx = null;
+            arrivedStopMinDist = null;
+          }
+        }
+      }
+    } else if (bestDist <= GPS_CORRIDOR_MAX_METERS) {
       // Maju indeks stasiun secara berurutan setelah snap-to-line dengan debounce di tepi segmen
       // agar noise GPS tidak memicu bolak-balik maupun melompati stasiun antara.
       let resolvedPassedIdx = previousProgress
@@ -7436,8 +7581,11 @@ export function evaluateTrackingProgress(
       }
     }
 
-    const movedTowardDest = passedStopIndex > 0 || distToDest < distToOrigin;
-    if (hasDistinctDestination && movedTowardDest && distToDest <= GPS_ARRIVAL_RADIUS_METERS) {
+    const movedTowardDest = isStrictSequential
+      ? passedStopIndex >= lastIdx - 1 || stops.length <= 2
+      : passedStopIndex > 0 || distToDest < distToOrigin;
+    const arrivalRadius = isStrictSequential ? GPS_SEQUENTIAL_ARRIVE_RADIUS_METERS : GPS_ARRIVAL_RADIUS_METERS;
+    if (hasDistinctDestination && movedTowardDest && distToDest <= arrivalRadius) {
       passedStopIndex = lastIdx;
       isArrived = true;
       shouldAutoStop = true;
@@ -7890,6 +8038,8 @@ export function evaluateTrackingProgress(
     coords,
     passedStopIndex,
     pendingStopAdvanceIdx,
+    arrivedStopIdx,
+    arrivedStopMinDist,
     firstEvalRelSec,
     currentStop,
     nextStop,
@@ -8651,7 +8801,7 @@ export function getQuickOnboardOptions(
       .slice()
       .sort(sortLines);
 
-    const buildBusOption = (line, stopList, dirLabel, dirKey) => {
+    const buildBusOption = (line, stopList, dirLabel, dirKey, dirMeta = null) => {
       if (!stopList || stopList.length < 2) return null;
       const defaultDestStation = stopList[stopList.length - 1];
       if (!defaultDestStation || defaultDestStation.id === station.id) return null;
@@ -8710,6 +8860,8 @@ export function getQuickOnboardOptions(
         trainId: "",
         isWithinWindow: true,
         isBusOption: true,
+        directionId: dirMeta?.id ?? null,
+        pathIdx: Number.isInteger(dirMeta?.pathIdx) ? dirMeta.pathIdx : null,
         stops: timedStops,
         defaultDestStation,
       };
@@ -8724,7 +8876,7 @@ export function getQuickOnboardOptions(
             .filter((s) => s && isStationOperational(s));
           const idx = stopObjs.findIndex((s) => s.id === station.id);
           if (idx >= 0 && idx < stopObjs.length - 1) {
-            const opt = buildBusOption(line, stopObjs.slice(idx), d.headsign || stopObjs.at(-1).name, `d${d.id}`);
+            const opt = buildBusOption(line, stopObjs.slice(idx), d.headsign || stopObjs.at(-1).name, `d${d.id}`, d);
             if (opt) busOptions.push(opt);
           }
         }
@@ -9144,6 +9296,8 @@ export function buildQuickOnboardRoute(option, destStationId = null) {
       {
         type: "ride",
         line: option.line,
+        directionId: option.directionId ?? null,
+        pathIdx: Number.isInteger(option.pathIdx) ? option.pathIdx : null,
         trainId: option.trainId || null,
         trainDest: option.dest,
         departSec: depSec,

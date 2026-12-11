@@ -19,6 +19,7 @@ import {
   Maximize2,
   Minus,
   Moon,
+  Navigation,
   Pause,
   Play,
   Plus,
@@ -969,6 +970,7 @@ export default function App() {
         lng: pos.coords.longitude,
         accuracy: pos.coords.accuracy,
         speed: pos.coords.speed,
+        heading: Number.isFinite(pos.coords.heading) ? pos.coords.heading : null,
         timestamp: pos.timestamp || Date.now(),
       };
       lastGpsFixRef.current = fix;
@@ -982,6 +984,8 @@ export default function App() {
         follow: currentSession.isFollowingMap,
         lowAccuracy,
         snapped: displayPos.snapped,
+        heading: fix.heading,
+        trackingActive: true,
       });
       let activeSession = currentSession;
       let nextProgress = evaluateTrackingProgress(
@@ -1147,7 +1151,8 @@ export default function App() {
       });
       if (!session) return false;
 
-      lastGpsFixRef.current = null;
+      const prevFix = lastGpsFixRef.current;
+      lastGpsFixRef.current = prevFix;
       lastHiddenAtRef.current = null;
       trackingSessionRef.current = session;
       const initialProgress = evaluateTrackingProgress(session, null, null, null, {
@@ -1161,7 +1166,33 @@ export default function App() {
       setActiveTrackingSession(session);
       setTrackingProgress(initialProgress);
       persistTrackingSnapshot(session, initialProgress, { force: true });
-      mapApiRef.current?.highlightRoute(session.route);
+      const hasInitialAnchor = Boolean(
+        (prevFix && Number.isFinite(prevFix.lat) && Number.isFinite(prevFix.lng)) ||
+          (Number.isFinite(session.route?.from?.lat) && Number.isFinite(session.route?.from?.lng))
+      );
+      mapApiRef.current?.highlightRoute(session.route, { fit: !hasInitialAnchor });
+      mapApiRef.current?.setTrackingActive(true);
+      if (prevFix && Number.isFinite(prevFix.lat) && Number.isFinite(prevFix.lng)) {
+        const lowAcc = Number.isFinite(prevFix.accuracy) && prevFix.accuracy > GPS_LOW_ACCURACY_METERS;
+        const pos =
+          !lowAcc && session.polylines?.length
+            ? snapPointToPolylines(prevFix, session.polylines)
+            : { lat: prevFix.lat, lng: prevFix.lng, snapped: false };
+        mapApiRef.current?.showUserLocation(pos.lat, pos.lng, prevFix.accuracy, {
+          follow: true,
+          lowAccuracy: lowAcc,
+          snapped: pos.snapped,
+          heading: prevFix.heading ?? null,
+          trackingActive: true,
+        });
+      } else if (Number.isFinite(session.route?.from?.lat) && Number.isFinite(session.route?.from?.lng)) {
+        mapApiRef.current?.showUserLocation(session.route.from.lat, session.route.from.lng, 30, {
+          follow: true,
+          lowAccuracy: false,
+          snapped: true,
+          trackingActive: true,
+        });
+      }
       showToast(toastMsg || `Live tracking aktif (${session.departureTime})`, 3200);
 
       startGpsWatch();
@@ -1329,6 +1360,8 @@ export default function App() {
         duration: moveDuration,
         pitch: 56,
         bearing: camBearing,
+        heading: camBearing,
+        trackingActive: true,
         instant,
       });
 
@@ -1993,6 +2026,7 @@ export default function App() {
     lastHiddenAtRef.current = null;
     trackingSessionRef.current = null;
     trackingProgressRef.current = null;
+    mapApiRef.current?.setTrackingActive(false);
     clearTrackingSnapshot();
     setTrainSwitchOpen(false);
     setHubTransitPreview(null);
@@ -3825,32 +3859,45 @@ export default function App() {
               aria-pressed={quickOnboard.open}
               disabled={quickOnboard.locating}
               onClick={handleToggleQuickOnboard}
-              className={`h-11 w-11 cursor-pointer touch-manipulation rounded-2xl border shadow-md backdrop-blur-md md:size-10 md:rounded-xl ${quickOnboard.open
-                  ? "border-primary bg-primary text-primary-foreground hover:bg-primary/90"
-                  : "border-border/80 bg-card/95 text-foreground hover:bg-muted dark:hover:bg-muted"
-                }`}
+              className={`h-11 w-11 cursor-pointer touch-manipulation rounded-full border border-primary bg-primary text-primary-foreground shadow-md backdrop-blur-md hover:bg-primary/90 md:size-10 ${
+                quickOnboard.open ? "ring-2 ring-primary/40 ring-offset-2 ring-offset-background" : ""
+              }`}
             >
-              <ModeIcon
-                mode="all"
-                className={`size-4 ${quickOnboard.locating ? "animate-pulse" : ""}`}
+              <Navigation
+                className={`size-4 fill-current ${quickOnboard.locating ? "animate-pulse" : ""}`}
+                aria-hidden="true"
               />
             </Button>
           )}
 
-          {/* Lokasi saya (pre-boarding: pusatkan + buka kartu transportasi terdekat; in-transit: pusatkan ke posisi) */}
+          {/* Lokasi saya (pre-boarding: pusatkan + buka kartu transportasi terdekat; in-transit: auto-follow aktif / pusatkan ke posisi) */}
           <Button
             type="button"
             variant="ghost"
             size="icon"
-            title={activeTrackingSession ? "Pusatkan ke posisi saat ini" : "Lokasi saya & transportasi terdekat"}
-            aria-label={activeTrackingSession ? "Pusatkan peta ke posisi saat ini" : "Lokasi saya dan transportasi terdekat"}
-            aria-pressed={!activeTrackingSession && nearbyRadar.open}
+            title={
+              activeTrackingSession
+                ? activeTrackingSession.isFollowingMap
+                  ? "Mengikuti lokasi GPS (aktif)"
+                  : "Pusatkan & ikuti lokasi GPS"
+                : "Lokasi saya & transportasi terdekat"
+            }
+            aria-label={
+              activeTrackingSession
+                ? activeTrackingSession.isFollowingMap
+                  ? "Mengikuti lokasi GPS aktif"
+                  : "Pusatkan peta ke posisi saat ini"
+                : "Lokasi saya dan transportasi terdekat"
+            }
+            aria-pressed={activeTrackingSession ? activeTrackingSession.isFollowingMap : nearbyRadar.open}
             disabled={locating || (!activeTrackingSession && nearbyRadar.locating)}
             onClick={() => handleLocate(false)}
-            className={`h-11 w-11 cursor-pointer touch-manipulation rounded-2xl border shadow-md backdrop-blur-md md:size-10 md:rounded-xl ${!activeTrackingSession && nearbyRadar.open
+            className={`h-11 w-11 cursor-pointer touch-manipulation rounded-2xl border shadow-md backdrop-blur-md md:size-10 md:rounded-xl ${
+              (activeTrackingSession && activeTrackingSession.isFollowingMap) ||
+              (!activeTrackingSession && nearbyRadar.open)
                 ? "border-primary bg-primary text-primary-foreground hover:bg-primary/90"
                 : "border-border/80 bg-card/95 text-foreground hover:bg-muted dark:hover:bg-muted"
-              }`}
+            }`}
           >
             <Crosshair
               className={`size-4 ${locating || (!activeTrackingSession && nearbyRadar.locating) ? "animate-spin" : ""}`}

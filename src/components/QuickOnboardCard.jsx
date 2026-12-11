@@ -3,7 +3,7 @@ import {
   AlertTriangle,
   ChevronLeft,
   ChevronRight,
-  Radio,
+  Navigation,
   Search,
   X,
 } from "lucide-react";
@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ModeIcon, ModeRingBadge, StationRingCluster } from "@/components/DetailPanels.jsx";
+import { ModeRingBadge, StationRingCluster } from "@/components/DetailPanels.jsx";
 import TransitSearchBox from "@/components/TransitSearchBox.jsx";
 import {
   getStationCodes,
@@ -104,7 +104,7 @@ function QuickOnboardSlide({
                   </div>
                 </div>
                 <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-primary">
-                  <Radio className="size-3.5" aria-hidden="true" />
+                  <Navigation className="size-3.5 fill-current" aria-hidden="true" />
                   GPS
                 </span>
               </div>
@@ -245,9 +245,9 @@ export default function QuickOnboardCard({
               aria-hidden="true"
               className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/12 text-primary"
             >
-              <ModeIcon
-                mode="all"
-                className={`size-4 ${quickOnboard.locating ? "animate-pulse" : ""}`}
+              <Navigation
+                className={`size-4 fill-current ${quickOnboard.locating ? "animate-pulse" : ""}`}
+                aria-hidden="true"
               />
             </span>
           )}

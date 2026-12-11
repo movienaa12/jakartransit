@@ -1370,8 +1370,92 @@
   }
 
   .animate-spin,
-  .animate-ping {
+  .animate-ping,
+  .ptj-gps-pulse {
     animation: none !important;
+  }
+}
+
+/* Marker GPS user: pulse halo biru menyala + indikator heading + inti kontras tinggi (berbeda tegas dari titik plang). */
+.ptj-gps-marker {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+}
+
+.ptj-gps-pulse {
+  position: absolute;
+  inset: 4px;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--primary) 38%, transparent);
+  animation: ptj-gps-pulse-ring 1.9s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.ptj-gps-heading {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 24px;
+  height: 24px;
+  margin-left: -12px;
+  transform-origin: 50% 22px;
+  transition: transform 0.2s ease, opacity 0.2s ease;
+  opacity: 0;
+}
+
+.ptj-gps-heading::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 0;
+  height: 0;
+  transform: translateX(-50%);
+  border-left: 7px solid transparent;
+  border-right: 7px solid transparent;
+  border-bottom: 13px solid var(--primary);
+  filter: drop-shadow(0 1px 2px color-mix(in oklch, var(--card) 95%, transparent));
+}
+
+.ptj-gps-core {
+  position: relative;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--primary);
+  border: 3px solid var(--card);
+  box-shadow:
+    0 0 0 2px color-mix(in oklch, var(--primary) 45%, transparent),
+    0 2px 8px color-mix(in oklch, var(--foreground) 32%, transparent);
+}
+
+.ptj-gps-marker.is-low-accuracy .ptj-gps-core {
+  background: var(--muted-foreground);
+  box-shadow: 0 0 0 2px color-mix(in oklch, var(--muted-foreground) 35%, transparent);
+}
+
+.ptj-gps-marker.is-low-accuracy .ptj-gps-pulse {
+  background: color-mix(in oklch, var(--muted-foreground) 26%, transparent);
+}
+
+.ptj-gps-marker.is-low-accuracy .ptj-gps-heading::before {
+  border-bottom-color: var(--muted-foreground);
+}
+
+@keyframes ptj-gps-pulse-ring {
+  0% {
+    transform: scale(0.55);
+    opacity: 0.85;
+  }
+  70% {
+    transform: scale(1.35);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.35);
+    opacity: 0;
   }
 }
 
