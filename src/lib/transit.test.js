@@ -87,6 +87,9 @@ import {
   updateTrackingDestination,
 } from "./transit.js";
 
+const masterData = JSON.parse(
+  fs.readFileSync(new URL("../../data/transit.json", import.meta.url), "utf8")
+);
 const rawData = JSON.parse(
   fs
     .readFileSync(new URL("../../js/data.js", import.meta.url), "utf8")
@@ -1028,7 +1031,7 @@ test("LRT Jakarta (lrt-S) includes all 11 stations with Manggarai & Rawamangun a
 });
 
 test("BSD Link corridors from OSM connect to Stasiun Cisauk via Intermoda walking transfer", () => {
-  const bsdData = filterTransitData(rawData, [...MODE_ORDER, "bsd"]);
+  const bsdData = filterTransitData(masterData, [...MODE_ORDER, "bsd"]);
   const bsdLineById = Object.fromEntries(bsdData.lines.map((l) => [l.id, l]));
   const bsdLines = bsdData.lines.filter((l) => l.mode === "bsd");
   assert.deepEqual(
@@ -1236,7 +1239,7 @@ test("estimateRouteFare calculates exact MRT matrix, free BSD Link, KA Lokal, LR
   assert.equal(mrtShortFare.minPrepaidBalance, 14000);
 
   // 3. BSD Link (saat diaktifkan) = Rp 0 gratis dan tidak perlu kartu untuk tap
-  const bsdData = filterTransitData(rawData, [...MODE_ORDER, "bsd"]);
+  const bsdData = filterTransitData(masterData, [...MODE_ORDER, "bsd"]);
   const bsdIntermoda = bsdData.stations.find((s) => s.mode === "bsd" && s.name === "Terminal Intermoda BSD");
   const bsdAeon = bsdData.stations.find((s) => s.mode === "bsd" && s.name === "AEON Mall 1");
   const bsdRoute = findRoute(bsdData, bsdIntermoda.id, bsdAeon.id);
@@ -1590,7 +1593,7 @@ test("estimateRouteFare computes optimal gate-by-gate safe card balances for one
   assert.equal(lrtJkt.roundTrip.remainingAfterPrepaid, 3500);
 
   // 4. BSD Link (saat diaktifkan) PP tetap Rp 0 & tanpa kartu tap
-  const bsdData = filterTransitData(rawData, [...MODE_ORDER, "bsd"]);
+  const bsdData = filterTransitData(masterData, [...MODE_ORDER, "bsd"]);
   const bsdA = bsdData.stations.find((s) => s.mode === "bsd" && s.name === "Terminal Intermoda BSD");
   const bsdB = bsdData.stations.find((s) => s.mode === "bsd" && s.name === "AEON Mall 1");
   const bsdPp = estimateRouteFare(findRoute(bsdData, bsdA.id, bsdB.id));

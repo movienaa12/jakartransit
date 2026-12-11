@@ -19,7 +19,7 @@ import subprocess
 import sys
 import time
 
-from path_geometry import clean_bus_path, haversine_m, perp_dist_m, turn_angle_deg
+from path_geometry import clean_bus_path, haversine_m, perp_dist_m, turn_angle_deg, write_production_data_js
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 TRANSIT_JSON = os.path.join(ROOT, "data", "transit.json")
@@ -323,10 +323,7 @@ def main():
     if only_modes & {"tjb", "royaltrans", "tj-lintas"}:
         with open(TRANSIT_JSON, "w", encoding="utf-8") as f:
             json.dump(transit, f, ensure_ascii=False, separators=(",", ":"))
-        with open(DATA_JS, "w", encoding="utf-8") as f:
-            f.write("window.TRANSIT_DATA=")
-            json.dump(transit, f, ensure_ascii=False, separators=(",", ":"))
-            f.write(";\n")
+        write_production_data_js(transit, DATA_JS)
     if "nonbrt" in only_modes:
         save_js_bundle(NONBRT_JS, nb_pre, nonbrt, nb_suf)
     if "mikrotrans" in only_modes:

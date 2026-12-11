@@ -746,6 +746,46 @@ export function filterTransitData(data, allowedModes = MODE_ORDER) {
 }
 
 const lazyModeCache = new Map();
+let schedulesPromise = null;
+let schedulesReady = false;
+
+export function areSchedulesLoaded() {
+  if (schedulesReady) return true;
+  if (
+    typeof window !== "undefined" &&
+    window.TRANSIT_GAPEKA &&
+    window.TRANSIT_TIMETABLES &&
+    window.TRANSIT_SCHEDULES &&
+    window.TRANSIT_RELASI &&
+    window.TRANSIT_PLATFORMS
+  ) {
+    schedulesReady = true;
+    return true;
+  }
+  return false;
+}
+
+export function ensureSchedulesLoaded() {
+  if (areSchedulesLoaded()) return Promise.resolve(true);
+  if (!schedulesPromise) {
+    schedulesPromise = Promise.all([
+      import("../../js/schedules.js"),
+      import("../../js/gapeka.js"),
+      import("../../js/relasi.js"),
+      import("../../js/timetables.js"),
+      import("../../js/platforms.js"),
+    ])
+      .then(() => {
+        schedulesReady = true;
+        return true;
+      })
+      .catch((err) => {
+        schedulesPromise = null;
+        throw err;
+      });
+  }
+  return schedulesPromise;
+}
 
 export async function loadLazyTransitMode(modeId) {
   if (modeId !== "nonbrt" && modeId !== "mikrotrans") return null;
@@ -2081,6 +2121,8 @@ export function buildSearchIndex(data) {
       operational,
       primaryLineId,
       codes,
+      normName: normalize(s.name),
+      lowerCodes: codes.map((c) => c.code.toLowerCase()),
       haystack: normalize(
         `${s.name} ${codeTokens} ${modes.map((m) => MODE_META[m]?.label || m).join(" ")} ${
           modes.includes("krl") ? "krl commuter" : ""

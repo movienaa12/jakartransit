@@ -20,7 +20,7 @@ import math
 import os
 import re
 
-from path_geometry import clean_bus_path
+from path_geometry import clean_bus_path, write_production_data_js
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 OSM_PATH = os.path.join(ROOT, "data", "bsdlink_osm.json")
@@ -963,8 +963,7 @@ def main():
     compact = json.dumps(transit, ensure_ascii=False, separators=(",", ":"))
     with open(TRANSIT_JSON, "w", encoding="utf-8") as f:
         f.write(compact)
-    with open(DATA_JS, "w", encoding="utf-8") as f:
-        f.write("window.TRANSIT_DATA=" + compact + ";\n")
+    write_production_data_js(transit, DATA_JS)
 
     # Perbarui js/schedules.js untuk lin bsd-*
     with open(SCHEDULES_JS, encoding="utf-8") as f:

@@ -14,6 +14,72 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 TRANSIT_JSON = os.path.join(ROOT, "data", "transit.json")
 DATA_JS = os.path.join(ROOT, "js", "data.js")
 
+PROD_ALLOWED_MODES = {
+    "mrt",
+    "krl",
+    "lrt",
+    "lrt-jabodebek",
+    "lrt-jakarta",
+    "kalayang",
+    "tj",
+    "tj-lintas",
+    "nonbrt",
+    "mikrotrans",
+    "tjb",
+    "royaltrans",
+}
+PROD_ACTIVE_MRT_LINES = {"mrt-M"}
+PROD_ACTIVE_TJ_LINES = {f"tj-{i}" for i in range(1, 15)}
+PROD_TJ_STATION_EXTRA_LINES = {"11619467644": ["tj-9"]}
+
+
+def filter_production_transit(data):
+    """Saring jalur & simpul nonaktif (mis. BSD Link, MRT TB, koridor TJ duplikat) sebelum menulis js/data.js."""
+    kept_lines = []
+    for line in data.get("lines", []):
+        mode = line.get("mode")
+        if mode not in PROD_ALLOWED_MODES:
+            continue
+        if mode == "mrt" and line.get("id") not in PROD_ACTIVE_MRT_LINES:
+            continue
+        if mode == "tj" and line.get("id") not in PROD_ACTIVE_TJ_LINES:
+            continue
+        kept_lines.append(line)
+
+    valid_line_ids = {l["id"] for l in kept_lines}
+    kept_stations = []
+    for st in data.get("stations", []):
+        raw_lines = st.get("lines") or []
+        extra = PROD_TJ_STATION_EXTRA_LINES.get(st.get("id"), [])
+        cand_lines = list(dict.fromkeys(list(raw_lines) + extra))
+        valid_lines = [lid for lid in cand_lines if lid in valid_line_ids]
+        if not valid_lines:
+            continue
+        st_copy = dict(st)
+        st_copy["lines"] = [lid for lid in raw_lines if lid in valid_line_ids]
+        if st_copy.get("modes"):
+            st_copy["modes"] = [m for m in st_copy["modes"] if m in PROD_ALLOWED_MODES]
+        kept_stations.append(st_copy)
+
+    valid_station_ids = {s["id"] for s in kept_stations}
+    out_lines = [
+        dict(l, stations=[sid for sid in (l.get("stations") or []) if sid in valid_station_ids])
+        for l in kept_lines
+    ]
+    out = dict(data)
+    out["lines"] = out_lines
+    out["stations"] = kept_stations
+    return out
+
+
+def write_production_data_js(data, path=DATA_JS):
+    prod = filter_production_transit(data)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("window.TRANSIT_DATA=")
+        json.dump(prod, f, ensure_ascii=False, separators=(",", ":"))
+        f.write(";\n")
+    return prod
+
 
 def haversine_m(a, b):
     r = 6371000.0
@@ -268,12 +334,13 @@ def main():
 
     with open(TRANSIT_JSON, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
-    with open(DATA_JS, "w", encoding="utf-8") as f:
-        f.write("window.TRANSIT_DATA=")
-        json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
-        f.write(";\n")
+    prod = write_production_data_js(data, DATA_JS)
 
-    print(f"OK: {tj_fixed} koridor TJ & {rail_fixed} lin rel dibersihkan di transit.json & js/data.js")
+    print(
+        f"OK: {tj_fixed} koridor TJ & {rail_fixed} lin rel dibersihkan; "
+        f"js/data.js aktif: {len(prod['lines'])} lin, {len(prod['stations'])} simpul "
+        f"(disaring {len(data['lines']) - len(prod['lines'])} lin, {len(data['stations']) - len(prod['stations'])} simpul nonaktif)"
+    )
 
 
 if __name__ == "__main__":

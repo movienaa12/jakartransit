@@ -16,7 +16,7 @@ import os
 import re
 from collections import defaultdict
 
-from path_geometry import clean_bus_path, haversine_m, strip_backtracks
+from path_geometry import clean_bus_path, haversine_m, strip_backtracks, write_production_data_js
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 GTFS_DIR = os.path.join(ROOT, "gtfs_tj")
@@ -652,10 +652,7 @@ def main():
     transit["lines"] = transit["lines"] + lintas_lines
     with open(TRANSIT_JSON, "w", encoding="utf-8") as f:
         json.dump(transit, f, ensure_ascii=False, separators=(",", ":"))
-    with open(DATA_JS, "w", encoding="utf-8") as f:
-        f.write("window.TRANSIT_DATA=")
-        json.dump(transit, f, ensure_ascii=False, separators=(",", ":"))
-        f.write(";\n")
+    write_production_data_js(transit, DATA_JS)
 
     # 8. Helper untuk bangun lazy-load bundle Non-BRT Reguler & Mikrotrans
     def build_lazy_bundle(routes_dict, mode_id, id_prefix, stop_prefix, display_prefix):

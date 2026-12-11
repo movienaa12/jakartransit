@@ -20,6 +20,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   BSD_LINE_META,
   getDepartureTripStops,
@@ -1223,6 +1224,7 @@ export function StationDetailPanel({
   station,
   lineById,
   stationById = {},
+  schedulesReady = true,
   onClose,
   onSelectLine,
   onSelectStation,
@@ -1258,7 +1260,9 @@ export function StationDetailPanel({
     .filter((l) => !codedLineIds.has(l.id) && (l.mode === "nonbrt" || l.mode === "mikrotrans"))
     .sort(sortLines);
   const modes = Array.from(new Set([station.mode, ...(station.modes || [])]));
-  const board = getStationBoard(station, lineById);
+  const board = schedulesReady
+    ? getStationBoard(station, lineById)
+    : { hasData: false, items: [], allItems: [], extraCount: 0, srcs: [], notes: [], dateLabel: "" };
   const fareGroups = getStationFareGroups(station, lineById);
 
   const visibleCodes =
@@ -1496,6 +1500,14 @@ export function StationDetailPanel({
               Stasiun ini belum melayani naik-turun penumpang. Rangkaian kereta saat ini melintas
               tanpa berhenti sambil menunggu penyelesaian fasilitas akses stasiun.
             </p>
+          </CardContent>
+        </Card>
+      ) : !schedulesReady && (!isBusMode(station.mode) || station.mode === "bsd") ? (
+        <Card size="sm" className="rounded-3xl border border-border/80 bg-card py-4 shadow-xs ring-0">
+          <CardContent className="space-y-2.5 px-4">
+            <Skeleton className="h-4 w-36 rounded-md" />
+            <Skeleton className="h-10 w-full rounded-xl" />
+            <Skeleton className="h-10 w-full rounded-xl" />
           </CardContent>
         </Card>
       ) : !board.hasData ? (

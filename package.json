@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test src/lib/transit.test.js"
+    "test": "node --test src/lib/transit.test.js src/lib/map.test.js"
   },
   "dependencies": {
     "class-variance-authority": "^0.7.1",

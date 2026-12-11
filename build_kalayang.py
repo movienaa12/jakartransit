@@ -16,6 +16,7 @@ Jalankan:
 """
 import json
 import os
+from path_geometry import write_production_data_js
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 OSM_PATH = os.path.join(ROOT, "data", "kalayang_osm.json")
@@ -105,11 +106,8 @@ def main():
     with open(TRANSIT_JSON, "w", encoding="utf-8") as f:
         json.dump(transit, f, ensure_ascii=False, separators=(",", ":"))
 
-    # 2. Perbarui js/data.js
-    with open(DATA_JS, "w", encoding="utf-8") as f:
-        f.write("window.TRANSIT_DATA=")
-        json.dump(transit, f, ensure_ascii=False, separators=(",", ":"))
-        f.write(";\n")
+    # 2. Perbarui js/data.js (tersaring produksi)
+    write_production_data_js(transit, DATA_JS)
 
     # 3. Perbarui js/schedules.js
     sched_prefix, sched = load_js_json(SCHEDULES_JS)
