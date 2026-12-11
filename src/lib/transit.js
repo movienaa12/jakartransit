@@ -360,6 +360,26 @@ export function isStationOperational(station) {
   return station?.operational !== false;
 }
 
+const ONE_WAY_STATION_INFO = {
+  "krl:pasar senen": {
+    shortTag: "1 arah",
+    directionLabel: "Gang Sentiong / Jatinegara / Cikarang",
+    bypassLabel: "Kemayoran / Kampung Bandan",
+    summary: "Hanya berhenti arah Gang Sentiong / Jatinegara / Cikarang.",
+    detail: "Kereta arah sebaliknya (menuju Kemayoran / Kampung Bandan) melintas langsung tanpa berhenti.",
+    alternative: "Ingin menuju Kemayoran / Kampung Bandan? Naik dari Stasiun Gang Sentiong atau Kemayoran.",
+    bearingDeg: 170,
+  },
+};
+
+export function getStationOneWayInfo(station) {
+  if (!station || !isStationOperational(station)) return null;
+  if (station.oneWay && typeof station.oneWay === "object") return station.oneWay;
+  const mode = String(station.mode || "").toLowerCase();
+  const nameKey = String(station.name || "").trim().toLowerCase();
+  return ONE_WAY_STATION_INFO[`${mode}:${nameKey}`] || null;
+}
+
 // Lin MRT yang sudah beroperasi (hanya Lin Utara–Selatan; Lin Timur–Barat belum beroperasi).
 const ACTIVE_MRT_LINES = new Set(["mrt-M"]);
 

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowRight,
   ChevronDown,
   ChevronRight,
   ChevronUp,
@@ -35,6 +36,7 @@ import {
   getStationCodes,
   getStationFareGroups,
   getStationLineCode,
+  getStationOneWayInfo,
   isBusMode,
   isPlangMode,
   isStationOperational,
@@ -276,6 +278,35 @@ export function FareInfoCard({ fareInfo, className = "" }) {
             {fareInfo.note}
           </p>
         )}
+      </CardContent>
+    </Card>
+  );
+}
+
+export function OneWayStationNotice({ info, className = "" }) {
+  if (!info) return null;
+  return (
+    <Card
+      size="sm"
+      role="note"
+      className={`gap-0 rounded-2xl border border-border/80 bg-muted/45 py-3 shadow-none ring-0 ${className}`}
+    >
+      <CardContent className="flex items-start gap-2.5 px-3.5 text-xs leading-relaxed text-muted-foreground">
+        <span
+          aria-hidden="true"
+          className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-card text-foreground shadow-2xs"
+        >
+          <ArrowRight className="size-3.5" />
+        </span>
+        <div className="min-w-0 space-y-1">
+          <p className="font-bold text-foreground">Stasiun satu arah ({info.directionLabel})</p>
+          <p className="text-[11.5px] leading-relaxed text-muted-foreground">{info.detail}</p>
+          {info.alternative && (
+            <p className="text-[11.5px] font-medium leading-relaxed text-foreground/85">
+              {info.alternative}
+            </p>
+          )}
+        </div>
       </CardContent>
     </Card>
   );
@@ -1247,6 +1278,7 @@ export function StationDetailPanel({
 
   const meta = MODE_META[station.mode] || MODE_META.tj;
   const isOperational = isStationOperational(station);
+  const oneWayInfo = getStationOneWayInfo(station);
   const isPlang = Boolean(station.isPlang || isPlangMode(station.mode));
   const lines = (station.lines || []).map((id) => lineById[id]).filter(Boolean);
   const stationCodes = getStationCodes(station);
@@ -1296,6 +1328,15 @@ export function StationDetailPanel({
                     Belum beroperasi
                   </Badge>
                 )}
+                {oneWayInfo && (
+                  <Badge
+                    variant="outline"
+                    className="h-5 gap-1 whitespace-nowrap border-border bg-muted/70 px-2 text-[11px] font-bold text-foreground"
+                  >
+                    <ArrowRight className="size-3 shrink-0" aria-hidden="true" />
+                    <span>{oneWayInfo.shortTag || "1 arah"}</span>
+                  </Badge>
+                )}
               </div>
               <h2 className="mt-0.5 break-words text-lg font-extrabold leading-tight tracking-tight text-foreground">
                 {station.name}
@@ -1324,6 +1365,7 @@ export function StationDetailPanel({
           </div>
 
           {/* Daftar Cincin Kode Stasiun Resmi — konsisten untuk 1 maupun banyak jalur */}
+          {oneWayInfo && <OneWayStationNotice info={oneWayInfo} />}
           {stationCodes.length > 0 && (
             <div
               role="group"

@@ -8,6 +8,7 @@ import {
   getMapTopologyMeta,
   getModeIconPath,
   getStationCodes,
+  getStationOneWayInfo,
   isBusMode,
   isPlangMode,
   isStationOperational,
@@ -1195,6 +1196,7 @@ export function createTransitMap(container, data, callbacks = {}) {
   function buildPopup(st) {
     const meta = MODE_META[st.mode] || MODE_META.tj;
     const isOperational = isStationOperational(st);
+    const oneWay = getStationOneWayInfo(st);
     const topo = stationMeta[st.id];
     const lines = (st.lines || []).map((id) => lineById[id]).filter(Boolean);
     const kindLabel =
@@ -1218,6 +1220,15 @@ export function createTransitMap(container, data, callbacks = {}) {
         : "";
     const inactiveNote = !isOperational
       ? "Belum melayani naik-turun penumpang (kereta melintas tanpa berhenti)"
+      : "";
+    const oneWayHtml = oneWay
+      ? `<div class="ptj-popup-oneway-note" role="note">
+          <span class="ptj-popup-oneway-badge">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+            ${escapeHtml(oneWay.shortTag || "1 arah")}
+          </span>
+          <span class="ptj-popup-oneway-text">${escapeHtml(oneWay.summary)}</span>
+        </div>`
       : "";
     const codes = getStationCodes(st);
 
@@ -1301,6 +1312,7 @@ export function createTransitMap(container, data, callbacks = {}) {
             <div class="ptj-popup-sub">${escapeHtml(sub)}</div>
             ${connectNote ? `<div class="ptj-popup-connect">${escapeHtml(connectNote)}</div>` : ""}
             ${inactiveNote ? `<div class="ptj-popup-inactive-note">${escapeHtml(inactiveNote)}</div>` : ""}
+            ${oneWayHtml}
           </div>
           ${ringsHtml ? `<div class="ptj-popup-rings">${ringsHtml}</div>` : ""}
         </div>
@@ -1369,6 +1381,7 @@ export function createTransitMap(container, data, callbacks = {}) {
     const meta = MODE_META[st.mode] || MODE_META.tj;
     const isHalte = meta.kind === "halte";
     const isOperational = isStationOperational(st);
+    const oneWay = getStationOneWayInfo(st);
     const topo = stationMeta[st.id] || {
       role: isOperational ? "regular" : "inactive",
       isOperational,
@@ -1443,13 +1456,31 @@ export function createTransitMap(container, data, callbacks = {}) {
       }
     }
 
-    const roleCls = `station--${topo.role}${topo.isConnecting ? " station--connecting" : ""}`;
+    const roleCls = `station--${topo.role}${topo.isConnecting ? " station--connecting" : ""}${
+      oneWay ? " station--one-way" : ""
+    }`;
     const el = document.createElement("div");
     el.className = `station-marker station--${st.mode} ${roleCls}`;
     el.style.zIndex = String(zOff);
     el.setAttribute("role", "button");
     el.setAttribute("tabindex", "0");
-    el.setAttribute("aria-label", isOperational ? st.name : `${st.name} (belum beroperasi)`);
+    el.setAttribute(
+      "aria-label",
+      !isOperational
+        ? `${st.name} (belum beroperasi)`
+        : oneWay
+          ? `${st.name} (${oneWay.shortTag || "1 arah"} — ${oneWay.summary})`
+          : st.name
+    );
+
+    const oneWayArrowHtml = oneWay
+      ? `<span class="ptj-stn-oneway-arrow" style="--ptj-oneway-rot:${
+          Number.isFinite(oneWay.bearingDeg) ? oneWay.bearingDeg - 90 : 0
+        }deg" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></span>`
+      : "";
+    const oneWayTagHtml = oneWay
+      ? `<span class="ptj-stn-oneway-tag">${escapeHtml(oneWay.shortTag || "1 arah")}</span>`
+      : "";
 
     const labelCls = !isOperational
       ? "station-label station-label--inactive"
@@ -1459,9 +1490,9 @@ export function createTransitMap(container, data, callbacks = {}) {
     const labelHtml = !isHalte
       ? `<span class="${labelCls}">${escapeHtml(
           isOperational ? st.name : `${st.name} (belum beroperasi)`
-        )}</span>`
+        )}${oneWayTagHtml}</span>`
       : "";
-    el.innerHTML = `${markerHtml}${labelHtml}`;
+    el.innerHTML = `${markerHtml}${oneWayArrowHtml}${labelHtml}`;
 
     const handleActivate = (ev) => {
       ev.stopPropagation();
