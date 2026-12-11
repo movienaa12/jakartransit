@@ -615,6 +615,7 @@ export default function App() {
 
   useEffect(() => {
     return () => {
+      clearTimeout(toastTimerRef.current);
       if (watchIdRef.current !== null && navigator.geolocation) {
         navigator.geolocation.clearWatch(watchIdRef.current);
         watchIdRef.current = null;
@@ -1162,6 +1163,8 @@ export default function App() {
           navigator.geolocation.clearWatch(watchIdRef.current);
           watchIdRef.current = null;
         }
+        releaseWakeLock();
+        setKeepScreenOn(false);
         const stationName =
           nextProgress.arrivedStationName || activeSession.route.to?.name || "tujuan";
         lastGpsFixRef.current = null;
@@ -2009,8 +2012,9 @@ export default function App() {
   );
 
   const handleOpenHubTransit = useCallback(
-    (station) => {
+    async (station) => {
       if (!station) return;
+      await loadSchedules().catch(() => {});
       const currentLineId =
         trackingSessionRef.current?.route?.legs?.find((l) => l.type === "ride")?.line?.id || null;
       const isAtHub = Boolean(trackingProgressRef.current?.quickHubTransit?.station);
@@ -2045,7 +2049,7 @@ export default function App() {
         options,
       });
     },
-    [stationById, lineById]
+    [stationById, lineById, loadSchedules]
   );
 
   const trainSwitchContext = useMemo(() => {
@@ -2138,6 +2142,8 @@ export default function App() {
       navigator.geolocation.clearWatch(watchIdRef.current);
       watchIdRef.current = null;
     }
+    releaseWakeLock();
+    setKeepScreenOn(false);
     simTrackRef.current = null;
     simProgressRef.current = 0;
     simDwellUntilRef.current = 0;
@@ -2208,6 +2214,7 @@ export default function App() {
 
     let cancelled = false;
     let api = null;
+    let highlightTimer = null;
     const onResize = () => api?.invalidateSize();
 
     createTransitMap(mapContainerRef.current, baseData, {
@@ -2241,17 +2248,25 @@ export default function App() {
           if (key === "lin") {
             if (val.startsWith("nbrt-")) {
               ensureLazyMode("nonbrt").then(() => {
+                if (cancelled) return;
                 setTab("jalur");
                 setSelectedLineId(val);
                 setSheetOpen(true);
-                setTimeout(() => api.highlightLine(val, { fit: true }), 0);
+                clearTimeout(highlightTimer);
+                highlightTimer = setTimeout(() => {
+                  if (!cancelled) api.highlightLine(val, { fit: true });
+                }, 0);
               });
             } else if (val.startsWith("mikro-")) {
               ensureLazyMode("mikrotrans").then(() => {
+                if (cancelled) return;
                 setTab("jalur");
                 setSelectedLineId(val);
                 setSheetOpen(true);
-                setTimeout(() => api.highlightLine(val, { fit: true }), 0);
+                clearTimeout(highlightTimer);
+                highlightTimer = setTimeout(() => {
+                  if (!cancelled) api.highlightLine(val, { fit: true });
+                }, 0);
               });
             } else if (baseData.lines.some((l) => l.id === val)) {
               setTab("jalur");
@@ -2286,6 +2301,7 @@ export default function App() {
 
     return () => {
       cancelled = true;
+      clearTimeout(highlightTimer);
       window.removeEventListener("resize", onResize);
       if (api) {
         api.destroy();
@@ -2399,10 +2415,13 @@ export default function App() {
           }));
         }
       };
+      const schedTask = loadSchedules().catch(() => {});
       if (lazyPromise) {
-        lazyPromise.then(() => ensureAllLazyData().then(applyRadar));
+        Promise.all([lazyPromise.then(() => ensureAllLazyData()), schedTask]).then(([fullData]) =>
+          applyRadar(fullData || data)
+        );
       } else {
-        applyRadar(data);
+        schedTask.then(() => applyRadar(data));
       }
     }
     if (selectedLineId && nextMode !== "all" && lineById[selectedLineId]?.mode !== nextMode) {
@@ -2588,8 +2607,9 @@ export default function App() {
   };
 
   const handleSelectNearbyRadarStation = useCallback(
-    (stationId) => {
+    async (stationId) => {
       if (!data || !nearbyRadar.userCoords) return;
+      await loadSchedules().catch(() => {});
       const { lat, lng } = nearbyRadar.userCoords;
       const result = getNearestStationRadar(data, lat, lng, {
         lineById,
@@ -2614,7 +2634,7 @@ export default function App() {
         mapApiRef.current?.focusStation(result.active.station.id, { openPopup: false });
       }
     },
-    [data, lineById, mode, nearbyRadar.userCoords]
+    [data, lineById, mode, nearbyRadar.userCoords, loadSchedules]
   );
 
   const handleStartNearbyDepartureTracking = useCallback(
@@ -2948,6 +2968,7 @@ export default function App() {
               <LineDetailPanel
                 line={selectedLine}
                 stationById={stationById}
+                schedulesReady={schedulesLoaded}
                 onClose={() => {
                   setSelectedLineId(null);
                   mapApiRef.current?.clearHighlights();
@@ -2970,6 +2991,7 @@ export default function App() {
                     stations={data?.stations || []}
                     stationById={stationById}
                     searchIndex={searchIndex}
+                    schedulesReady={schedulesLoaded}
                     onSearchQueryChange={handleRouteSearchQueryChange}
                     originId={originId}
                     destId={destId}

@@ -29,6 +29,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   BsdLinkNotice,
   DEPARTURE_PERIODS,
@@ -580,6 +581,7 @@ export default function RoutePlanner({
   stations,
   stationById,
   searchIndex,
+  schedulesReady = true,
   onSearchQueryChange,
   originId,
   destId,
@@ -2535,6 +2537,14 @@ export default function RoutePlanner({
               {!isPlanAhead && dayDeparturesCard}
             </div>
           )
+        ) : !schedulesReady ? (
+          <Card size="sm" className="rounded-3xl border border-border/80 bg-card py-4 shadow-xs ring-0">
+            <CardContent className="space-y-2.5 px-4">
+              <Skeleton className="h-4 w-36 rounded-md" />
+              <Skeleton className="h-14 w-full rounded-2xl" />
+              <Skeleton className="h-10 w-full rounded-xl" />
+            </CardContent>
+          </Card>
         ) : (
           <Card size="sm" className="rounded-3xl border border-border/80 bg-card py-5 text-center shadow-xs ring-0">
             <CardContent className="px-4">

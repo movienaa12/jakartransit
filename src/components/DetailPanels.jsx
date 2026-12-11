@@ -651,6 +651,7 @@ export function StationRingCluster({ station, size = "md", preferredMode, muted 
 export function LineDetailPanel({
   line,
   stationById,
+  schedulesReady = true,
   onClose,
   onFocusLine,
   onSelectDirection,
@@ -674,7 +675,7 @@ export function LineDetailPanel({
   const hasMultiDir = directions.length >= 2;
   const safeDirIdx = hasMultiDir ? Math.min(activeDirIdx, directions.length - 1) : 0;
   const stations = getDisplayLineStations(line, stationById, safeDirIdx);
-  const sched = getLineSchedule(line.id);
+  const sched = schedulesReady ? getLineSchedule(line.id) : null;
   const fareInfo = getLineFareInfo(line, line.mode);
 
   const handleDirectionChange = (idx) => {
@@ -746,7 +747,14 @@ export function LineDetailPanel({
       <FareInfoCard fareInfo={fareInfo} />
 
       {/* Kartu Jadwal Operasi */}
-      {sched && (
+      {!schedulesReady ? (
+        <Card size="sm" className="rounded-3xl border border-border/80 bg-card py-4 shadow-xs ring-0">
+          <CardContent className="space-y-2 px-4">
+            <Skeleton className="h-4 w-32 rounded-md" />
+            <Skeleton className="h-10 w-full rounded-xl" />
+          </CardContent>
+        </Card>
+      ) : sched && (
         <Card size="sm" className="gap-0 rounded-3xl border border-border/80 bg-card py-0 shadow-xs ring-0">
           <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pt-4 pb-2.5">
             <CardTitle className="inline-flex items-center gap-2 text-[13.5px] font-bold text-foreground">

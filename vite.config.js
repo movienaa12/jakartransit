@@ -59,7 +59,7 @@ export default defineConfig({
             options: {
               cacheName: "map-tiles-cache",
               expiration: {
-                maxEntries: 180,
+                maxEntries: 360,
                 maxAgeSeconds: 60 * 60 * 24 * 14,
               },
               cacheableResponse: { statuses: [0, 200] },

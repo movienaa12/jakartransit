@@ -192,6 +192,7 @@ export async function createTransitMap(container, data, callbacks = {}) {
   const stationEntries = Object.create(null);
   const routeMarkers = [];
   let activePopup = null;
+  let popupTimerId = null;
 
   const { stationMeta } = getMapTopologyMeta(currentData);
 
@@ -230,6 +231,10 @@ export async function createTransitMap(container, data, callbacks = {}) {
   }
 
   function closePopup() {
+    if (popupTimerId !== null) {
+      clearTimeout(popupTimerId);
+      popupTimerId = null;
+    }
     if (activePopup) {
       activePopup.remove();
       activePopup = null;
@@ -1947,6 +1952,10 @@ export async function createTransitMap(container, data, callbacks = {}) {
   }
 
   function focusStation(stationId, { openPopup = true } = {}) {
+    if (popupTimerId !== null) {
+      clearTimeout(popupTimerId);
+      popupTimerId = null;
+    }
     const st = stationById[stationId];
     if (!st) return;
 
@@ -1984,7 +1993,10 @@ export async function createTransitMap(container, data, callbacks = {}) {
     }
 
     if (openPopup && !isMobile()) {
-      setTimeout(() => openStationPopup(st), animMs(260));
+      popupTimerId = setTimeout(() => {
+        popupTimerId = null;
+        openStationPopup(st);
+      }, animMs(260));
     }
   }
 
