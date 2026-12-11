@@ -254,6 +254,59 @@ function ModeFilterPills({ mode, onChange, elevated = false }) {
   );
 }
 
+function MapCompassResetControl({ is3D, bearingRef, onReset }) {
+  const [rotated, setRotated] = useState(false);
+  const lastBearingRef = useRef(0);
+  const iconRef = useRef(null);
+
+  useEffect(() => {
+    const updateBearing = (nextBearing) => {
+      const deg = nextBearing || 0;
+      lastBearingRef.current = deg;
+      if (iconRef.current) {
+        iconRef.current.style.transform = `rotate(${-deg}deg)`;
+      }
+      const nextRotated = Math.abs(deg) > 1;
+      setRotated((prev) => (prev === nextRotated ? prev : nextRotated));
+    };
+    bearingRef.current = updateBearing;
+    return () => {
+      if (bearingRef.current === updateBearing) bearingRef.current = null;
+    };
+  }, [bearingRef]);
+
+  const visible = is3D || rotated;
+  useEffect(() => {
+    if (visible && iconRef.current) {
+      iconRef.current.style.transform = `rotate(${-lastBearingRef.current}deg)`;
+    }
+  }, [visible]);
+
+  if (!visible) return null;
+
+  return (
+    <>
+      <Separator />
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        title="Reset arah utara peta"
+        aria-label="Reset arah utara peta"
+        onClick={onReset}
+        className="size-11 cursor-pointer rounded-none text-foreground hover:bg-muted dark:hover:bg-muted md:size-10"
+      >
+        <Compass
+          ref={iconRef}
+          className="size-4 transition-transform duration-150"
+          style={{ transform: `rotate(${-lastBearingRef.current}deg)` }}
+          aria-hidden="true"
+        />
+      </Button>
+    </>
+  );
+}
+
 export default function App() {
   const rawData = typeof window !== "undefined" ? window.TRANSIT_DATA : null;
   const baseData = useMemo(() => filterTransitData(rawData), [rawData]);
@@ -357,7 +410,7 @@ export default function App() {
   });
 
   const [is3D, setIs3D] = useState(false);
-  const [mapBearing, setMapBearing] = useState(0);
+  const compassBearingRef = useRef(null);
 
   const [tab, setTab] = useState("stasiun");
   const [mode, setMode] = useState("all");
@@ -2166,8 +2219,9 @@ export default function App() {
       onToast: (msg, ms) => mapCallbacksRef.current.onToast?.(msg, ms),
       onMapDragStart: () => mapCallbacksRef.current.onMapDragStart?.(),
       onViewChange: ({ is3D: next3D, bearing }) => {
-        setIs3D(Boolean(next3D));
-        setMapBearing(bearing || 0);
+        const flag = Boolean(next3D);
+        setIs3D((prev) => (prev === flag ? prev : flag));
+        compassBearingRef.current?.(bearing || 0);
       },
     })
       .then((created) => {
@@ -4072,26 +4126,11 @@ export default function App() {
             >
               {is3D ? "2D" : "3D"}
             </Button>
-            {(is3D || Math.abs(mapBearing) > 1) && (
-              <>
-                <Separator />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  title="Reset arah utara peta"
-                  aria-label="Reset arah utara peta"
-                  onClick={() => mapApiRef.current?.resetBearing()}
-                  className="size-11 cursor-pointer rounded-none text-foreground hover:bg-muted dark:hover:bg-muted md:size-10"
-                >
-                  <Compass
-                    className="size-4 transition-transform duration-150"
-                    style={{ transform: `rotate(${-mapBearing}deg)` }}
-                    aria-hidden="true"
-                  />
-                </Button>
-              </>
-            )}
+            <MapCompassResetControl
+              is3D={is3D}
+              bearingRef={compassBearingRef}
+              onReset={() => mapApiRef.current?.resetBearing()}
+            />
           </div>
 
           {/* Tampilkan semua + Popover Legenda & Basemap */}
