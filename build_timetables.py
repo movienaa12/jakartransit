@@ -25,6 +25,7 @@ import os
 import re
 import statistics
 from collections import defaultdict
+from path_geometry import filter_production_timetables
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 TEMP = r"C:\Users\Fathan\AppData\Local\Temp\opencode\jakarta-transit"
@@ -37,9 +38,7 @@ ASOF_KRL_WD = "12 Okt 2026"
 ASOF_KRL_SU = "11 Okt 2026"
 ASOF_TJ = "16 Nov 2026"
 
-TJ_OUR_REFS = ["1", "10", "10H", "11", "12", "13", "13B", "14", "2", "2A", "3",
-               "3F", "3H", "4", "4D", "5", "5C", "6", "6A", "6B", "6V", "7",
-               "7F", "8", "9", "9A", "9C", "9N", "L13E"]
+TJ_OUR_REFS = [str(i) for i in range(1, 15)]
 
 KA_LINE = {
     "COMMUTER LINE BOGOR": "krl-B",
@@ -649,7 +648,7 @@ def main():
                  "resmi.")
     notes.append("Posisi/keberangkatan menurut jadwal rencana, bukan realtime.")
 
-    payload = {
+    payload = filter_production_timetables({
         "_meta": {
             "generated": "2026-11-16",
             "disclaimer": "Jadwal rencana, bukan realtime. Dapat berubah sewaktu-waktu.",
@@ -664,7 +663,7 @@ def main():
         "krl": krl,
         "tj": tj,
         "synth": synth,
-    }
+    })
 
     with open(OUT, "w", encoding="utf-8") as f:
         f.write("// Dihasilkan build_timetables.py — jadwal rencana (bukan realtime).\n")

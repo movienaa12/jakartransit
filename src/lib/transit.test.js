@@ -1101,12 +1101,43 @@ test("BSD Link corridors from OSM connect to Stasiun Cisauk via Intermoda walkin
   assert.ok(thbToAeon && thbToAeon.transfers === 1);
   assert.ok(thbToAeon.legs.some((l) => l.type === "ride" && l.line.id === "bsd-TB"));
 
-  // Jadwal operasi & keberangkatan BSD Link tersedia di js/schedules.js dan js/timetables.js
-  const schedTxt = fs.readFileSync(new URL("../../js/schedules.js", import.meta.url), "utf8");
-  const sched = JSON.parse(schedTxt.slice(schedTxt.indexOf("{"), schedTxt.lastIndexOf("}") + 1));
+  // Jadwal operasi & keberangkatan BSD Link tersimpan di arsip data/bsdlink_compiled.json (bundel produksi js/schedules.js & js/timetables.js bersih dari jalur nonaktif)
+  const bsdCompiled = JSON.parse(
+    fs.readFileSync(new URL("../../data/bsdlink_compiled.json", import.meta.url), "utf8")
+  );
+  const sched = bsdCompiled.schedules;
   for (const id of ["bsd-AS", "bsd-GS", "bsd-D1", "bsd-D2", "bsd-BA", "bsd-TB", "bsd-E1", "bsd-E2"]) {
     assert.ok(sched[id]?.groups?.length > 0, `expected schedule entry for ${id}`);
   }
+  // Pastikan bundel produksi js/schedules.js dan js/timetables.js tidak memuat jalur nonaktif (bsd-*, mrt-TB, tj-* duplikat)
+  const prodSchedTxt = fs.readFileSync(new URL("../../js/schedules.js", import.meta.url), "utf8");
+  const prodSched = JSON.parse(
+    prodSchedTxt.slice(prodSchedTxt.indexOf("{"), prodSchedTxt.lastIndexOf("}") + 1)
+  );
+  for (const k of Object.keys(prodSched)) {
+    if (k === "_meta") continue;
+    assert.equal(k.startsWith("bsd-"), false, `unexpected inactive ${k} in js/schedules.js`);
+    assert.notEqual(k, "mrt-TB", "unexpected inactive mrt-TB in js/schedules.js");
+    assert.equal(
+      k.startsWith("tj-") && !/^tj-(?:[1-9]|1[0-4])$/.test(k),
+      false,
+      `unexpected duplicate ${k} in js/schedules.js`
+    );
+  }
+  const prodTtTxt = fs.readFileSync(new URL("../../js/timetables.js", import.meta.url), "utf8");
+  const prodTt = JSON.parse(
+    prodTtTxt.slice(prodTtTxt.indexOf("{"), prodTtTxt.lastIndexOf("}") + 1)
+  );
+  assert.equal(
+    Object.keys(prodTt.synth?.lines || {}).some((k) => k.startsWith("bsd-")),
+    false,
+    "js/timetables.js synth should not contain inactive bsd-* lines"
+  );
+  assert.equal(
+    (prodTt.tj?.line || []).some((k) => !/^tj-(?:[1-9]|1[0-4])$/.test(k)),
+    false,
+    "js/timetables.js tj.line should only contain active corridors tj-1..tj-14"
+  );
   // Sesuai papan jadwal resmi Terminal Intermoda BSD
   assert.equal(sched["bsd-AS"].groups[0].dirs.length, 2);
   assert.equal(sched["bsd-AS"].groups[0].dirs[0].first, "06:00");
@@ -1139,8 +1170,7 @@ test("BSD Link corridors from OSM connect to Stasiun Cisauk via Intermoda walkin
   assert.equal(sched["bsd-E2"].groups[0].dirs[0].last, "19:55");
   assert.equal(sched["bsd-E2"].groups[0].dirs[0].hw, "80 mnt");
 
-  const ttTxt = fs.readFileSync(new URL("../../js/timetables.js", import.meta.url), "utf8");
-  const tt = JSON.parse(ttTxt.slice(ttTxt.indexOf("{"), ttTxt.lastIndexOf("}") + 1));
+  const tt = bsdCompiled.timetables;
   const prevWindow = globalThis.window;
   globalThis.window = { TRANSIT_TIMETABLES: tt };
   try {

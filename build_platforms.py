@@ -374,27 +374,35 @@ def main():
     def process_one(sid):
         name = st_by_id[sid]["name"]
         if sid in STATION_PLATFORM_OVERRIDES:
-            return sid, name, "override", STATION_PLATFORM_OVERRIDES[sid]
+            return sid, name, "override", STATION_PLATFORM_OVERRIDES[sid], 0, None
         mode = st_mode[sid]
         lines = st_lines[sid]
+        err_count = 0
+        last_err = None
         for title in candidate_titles(mode, name):
             try:
                 resolved, page_html = fetch_wiki_html(title)
-            except Exception:
+            except Exception as exc:
+                err_count += 1
+                last_err = f"{type(exc).__name__}: {exc}"
                 continue
             if not page_html:
                 continue
             rules = extract_platforms_from_html(page_html, lines)
             if rules:
-                return sid, name, resolved, rules
-        return sid, name, None, []
+                return sid, name, resolved, rules, err_count, last_err
+        return sid, name, None, [], err_count, last_err
 
     stations_out = {}
     missing = []
+    fetch_errors = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
         futs = [ex.submit(process_one, sid) for sid in sorted(st_lines)]
         for fut in concurrent.futures.as_completed(futs):
-            sid, name, title, rules = fut.result()
+            sid, name, title, rules, err_count, last_err = fut.result()
+            if err_count:
+                fetch_errors.append((sid, name, err_count, last_err))
+                print(f"  [WARN] {sid} ({name}): {err_count} kegagalan unduh Wikipedia ({last_err})")
             if rules:
                 stations_out[sid] = rules
             else:
@@ -418,6 +426,9 @@ def main():
         fh.write("window.TRANSIT_PLATFORMS=" + body + ";\n")
 
     print(f"OUT {OUT}  matched={len(stations_sorted)}/{len(st_lines)}  missing={len(missing)}")
+    if fetch_errors:
+        total_err = sum(e[2] for e in fetch_errors)
+        print(f"PERINGATAN: {total_err} kegagalan unduh Wikipedia pada {len(fetch_errors)} stasiun.")
     if missing:
         print("Missing:", ", ".join(f"{m}:{n}" for _, m, n in sorted(missing)))
     for sample_id in ("4797813240", "4815286700", "5579655834"):

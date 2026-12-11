@@ -131,7 +131,7 @@ export function PeriodFilterTabs({
             aria-pressed={active}
             title={`${p.label} (${p.range} WIB) · ${count} jadwal`}
             onClick={() => onSelect(p.id)}
-            className={`flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 transition-all md:min-h-10 ${itemClassName} ${
+            className={`flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 py-1.5 transition-all md:min-h-10 ${itemClassName} ${
               disabled
                 ? "cursor-not-allowed text-muted-foreground opacity-50"
                 : active
@@ -139,14 +139,14 @@ export function PeriodFilterTabs({
                 : `cursor-pointer text-muted-foreground ${inactiveClassName}`
             }`}
           >
-            <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-bold leading-none">
+            <span className="inline-flex items-center gap-0.5 whitespace-nowrap text-[11px] font-bold leading-none tabular-nums sm:gap-1 sm:text-xs">
               <PeriodIcon
-                className={`size-3.5 shrink-0 ${active ? "text-primary" : ""}`}
+                className={`size-3 shrink-0 sm:size-3.5 ${active ? "text-primary" : ""}`}
                 aria-hidden="true"
               />
               <span>{p.label}</span>
             </span>
-            <span className="whitespace-nowrap text-[11px] font-medium leading-none tabular-nums text-muted-foreground">
+            <span className="whitespace-nowrap text-[10px] font-medium leading-none tabular-nums text-muted-foreground sm:text-[11px]">
               {p.range}
             </span>
           </button>
@@ -942,6 +942,16 @@ export function LineDetailPanel({
         >
           {directions.slice(0, 2).map((d, idx) => {
             const active = safeDirIdx === idx;
+            const rawDest =
+              d.headsign ||
+              String(d.label || "")
+                .replace(/^arah\s+/i, "")
+                .split(/\s+[–—-]\s+/)
+                .pop()
+                ?.trim() ||
+              stationById[d.stations?.[d.stations.length - 1]]?.name ||
+              "";
+            const compactLabel = rawDest ? `Arah ${rawDest}` : d.label;
             return (
               <button
                 key={d.id ?? idx}
@@ -949,13 +959,13 @@ export function LineDetailPanel({
                 aria-pressed={active}
                 title={`${d.label} (${(d.stations || []).length} titik)`}
                 onClick={() => handleDirectionChange(idx)}
-                className={`flex min-h-11 min-w-0 cursor-pointer items-center justify-center rounded-xl px-2.5 py-1.5 text-center text-xs font-bold transition-colors md:min-h-9 ${
+                className={`flex min-h-11 min-w-0 cursor-pointer items-center justify-center rounded-xl px-2 py-1.5 text-center text-xs font-bold transition-colors md:min-h-9 ${
                   active
                     ? "bg-card text-foreground shadow-xs"
                     : "text-muted-foreground hover:text-foreground"
                 }`}
               >
-                <span className="truncate">{d.label}</span>
+                <span className="line-clamp-2 leading-tight">{compactLabel}</span>
               </button>
             );
           })}

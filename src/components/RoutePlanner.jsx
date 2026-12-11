@@ -831,7 +831,8 @@ export default function RoutePlanner({
             setDepLimit(8);
             if (isPeriodFilter) onChangeScheduleTimeFilter?.(id);
           }}
-          className="grid grid-cols-4 gap-2 border-b border-border/60 bg-muted/25 p-1.5"
+          className="grid grid-cols-4 gap-1 border-b border-border/60 bg-muted/25 p-1.5 sm:gap-2"
+          itemClassName="px-1.5 text-[11px] tabular-nums"
           inactiveClassName="hover:bg-muted/60 hover:text-foreground"
         />
       )}
@@ -1707,7 +1708,7 @@ export default function RoutePlanner({
                     <div
                       role="group"
                       aria-label="Filter periode waktu keberangkatan"
-                      className="grid grid-cols-4 gap-1.5 rounded-xl bg-muted/70 p-1"
+                      className="grid grid-cols-4 gap-1 rounded-xl bg-muted/70 p-1 sm:gap-1.5"
                     >
                       {DEPARTURE_PERIODS.map((p) => {
                         const active = scheduleTimeFilter === p.id;
@@ -1717,7 +1718,7 @@ export default function RoutePlanner({
                             type="button"
                             aria-pressed={active}
                             onClick={() => onChangeScheduleTimeFilter?.(p.id)}
-                            className={`min-h-11 cursor-pointer rounded-lg px-1.5 text-xs font-bold transition-all md:h-8 md:min-h-0 ${
+                            className={`min-h-11 min-w-0 cursor-pointer whitespace-nowrap rounded-lg px-1.5 text-[11px] font-bold tabular-nums transition-all sm:text-xs md:h-8 md:min-h-0 ${
                               active
                                 ? "bg-card text-foreground shadow-2xs"
                                 : "text-muted-foreground hover:text-foreground"

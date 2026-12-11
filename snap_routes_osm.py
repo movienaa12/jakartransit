@@ -90,7 +90,7 @@ def prepare_trace(pts, min_straight_m=45.0, max_seg_m=180.0):
     return out
 
 
-def query_valhalla(trace, costing="bus", retries=3):
+def query_valhalla(trace, costing="bus", retries=3, errors=None):
     body = json.dumps(
         {
             "shape": [{"lat": round(lat, 6), "lon": round(lng, 6)} for lat, lng in trace],
@@ -140,8 +140,9 @@ def query_valhalla(trace, costing="bus", retries=3):
                 err_code = j.get("status_code")
                 if err_code and err_code < 500 and err_code != 429:
                     return None
-        except Exception:
-            pass
+        except Exception as exc:
+            if errors is not None:
+                errors.append(f"{type(exc).__name__}: {exc}")
         time.sleep(0.8 * (attempt + 1))
     return None
 
@@ -208,16 +209,17 @@ def is_valid_match(orig, matched, max_dev_m=55.0, max_end_m=65.0):
 
 def snap_single_path(orig, costing="bus"):
     """Tempelkan satu polyline ke jalan OSM; fallback ke potongan lokal bila ada ruas busway/gang buntu."""
+    errors = []
     if len(orig) < 3 or path_len_m(orig) < 80.0:
-        return orig, "skip"
+        return orig, "skip", errors
 
     trace = prepare_trace(orig)
     # 1. Coba langsung seluruh lintasan jika <= 600 titik trace
     if len(trace) <= 600:
-        matched = query_valhalla(trace, costing=costing)
+        matched = query_valhalla(trace, costing=costing, errors=errors)
         if is_valid_match(orig, matched):
             cleaned = clean_bus_path(matched, eps_m=1.5, angle_deg=115.0, precision=6)
-            return cleaned, "full"
+            return cleaned, "full", errors
 
     # 2. Fallback: pecah per potongan ~30 titik asal (tumpang tindih 1 titik) agar ruas bermasalah terisolasi
     chunk_size = 30
@@ -233,7 +235,7 @@ def snap_single_path(orig, costing="bus"):
         sub = orig[i:end]
         total_chunks += 1
         sub_trace = prepare_trace(sub, min_straight_m=35.0, max_seg_m=150.0)
-        sub_m = query_valhalla(sub_trace, costing=costing)
+        sub_m = query_valhalla(sub_trace, costing=costing, errors=errors)
         if is_valid_match(sub, sub_m, max_dev_m=45.0, max_end_m=45.0):
             piece = sub_m
             snapped_chunks += 1
@@ -251,9 +253,9 @@ def snap_single_path(orig, costing="bus"):
         i = end - 1
 
     if snapped_chunks == 0:
-        return orig, "orig"
+        return orig, "orig", errors
     cleaned = clean_bus_path(merged, eps_m=1.5, angle_deg=115.0, precision=6)
-    return cleaned, f"chunk({snapped_chunks}/{total_chunks})"
+    return cleaned, f"chunk({snapped_chunks}/{total_chunks})", errors
 
 
 def load_js_bundle(path):
@@ -296,21 +298,29 @@ def main():
 
     print(f"Menempelkan {len(jobs)} polyline ke jalan OSM via Valhalla (modes={sorted(only_modes)})...")
     t0 = time.time()
-    stats = {"full": 0, "chunk": 0, "orig": 0, "skip": 0}
+    stats = {"full": 0, "chunk": 0, "orig": 0, "skip": 0, "errors": 0}
+    route_errors = []
 
     def run_job(job):
         bname, line, pi, pts = job
         # Mikrotrans sering masuk jalan kecil/pemukiman -> costing 'auto' lebih toleran daripada 'bus'
         costing = "auto" if line.get("mode") == "mikrotrans" else "bus"
-        new_pts, status = snap_single_path(pts, costing=costing)
-        return bname, line, pi, new_pts, status
+        new_pts, status, errs = snap_single_path(pts, costing=costing)
+        return bname, line, pi, new_pts, status, errs
 
     done = 0
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
-        for bname, line, pi, new_pts, status in ex.map(run_job, jobs):
+        for bname, line, pi, new_pts, status, errs in ex.map(run_job, jobs):
             line["paths"][pi] = new_pts
             key = "chunk" if status.startswith("chunk") else status
             stats[key] = stats.get(key, 0) + 1
+            if errs:
+                stats["errors"] += len(errs)
+                route_errors.append((line.get("id"), pi, len(errs), errs[-1]))
+                print(
+                    f"  [WARN] {line.get('id')} path[{pi}]: {len(errs)} kegagalan Valhalla ({errs[-1]})",
+                    flush=True,
+                )
             done += 1
             if done % 40 == 0 or done == len(jobs):
                 print(
@@ -331,7 +341,7 @@ def main():
 
     print(
         f"SELESAI dalam {time.time() - t0:.1f}s: full={stats['full']}, chunk={stats['chunk']}, "
-        f"orig={stats['orig']}, skip={stats['skip']}"
+        f"orig={stats['orig']}, skip={stats['skip']}, errors={stats['errors']} ({len(route_errors)} jalur terdampak)"
     )
 
 

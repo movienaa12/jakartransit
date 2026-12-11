@@ -20,7 +20,12 @@ import math
 import os
 import re
 
-from path_geometry import clean_bus_path, write_production_data_js
+from path_geometry import (
+    clean_bus_path,
+    filter_production_schedules,
+    filter_production_timetables,
+    write_production_data_js,
+)
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 OSM_PATH = os.path.join(ROOT, "data", "bsdlink_osm.json")
@@ -1069,17 +1074,19 @@ def main():
                 "note": "Jam operasional bersumber dari OpenStreetMap (ODbL). Jadwal rinci per keberangkatan akan ditambahkan setelah jadwal resmi tersedia.",
             }
 
-    ordered_sched = {"_meta": sched["_meta"], **{k: sched[k] for k in sorted(sched) if k != "_meta"}}
+    bsd_sched_only = {k: sched[k] for k in sorted(sched) if k.startswith("bsd-")}
+    prod_sched = filter_production_schedules(sched)
     with open(SCHEDULES_JS, "w", encoding="utf-8") as f:
-        f.write(sprefix + json.dumps(ordered_sched, ensure_ascii=False, indent=1) + ";\n")
+        f.write(sprefix + json.dumps(prod_sched, ensure_ascii=False, indent=1) + ";\n")
 
-    # Perbarui js/timetables.js (synth.lines & synth.index untuk bsd-*)
+    # Bangun timetable BSD Link & simpan terpisah ke data/bsdlink_compiled.json agar tidak mencemari bundel produksi
+    bsd_tt_archive = {"lines": {}, "index": {}}
     if os.path.exists(TIMETABLES_JS) and opt_sched.get("routes"):
         with open(TIMETABLES_JS, encoding="utf-8") as f:
             traw = f.read()
         tprefix = traw[: traw.index("{")]
         tt = json.loads(traw[traw.index("{") : traw.rindex("}") + 1])
-        synth = tt.setdefault("synth", {"lines": {}, "index": {}})
+        synth = bsd_tt_archive
 
         # Bersihkan entri bsd-* lama sebelum membangun ulang
         for lid in list(synth["lines"].keys()):
@@ -1228,9 +1235,18 @@ def main():
             if dirs:
                 synth["lines"][lid] = {"dirs": dirs}
 
+        prod_tt = filter_production_timetables(tt)
         with open(TIMETABLES_JS, "w", encoding="utf-8") as f:
-            f.write(tprefix + json.dumps(tt, ensure_ascii=False, separators=(",", ":")) + ";\n")
-        print(f"OK timetables: {sum(1 for k in synth['lines'] if k.startswith('bsd-'))} koridor BSD Link di {TIMETABLES_JS}")
+            f.write(tprefix + json.dumps(prod_tt, ensure_ascii=False, separators=(",", ":")) + ";\n")
+        bsd_compiled_path = os.path.join(ROOT, "data", "bsdlink_compiled.json")
+        with open(bsd_compiled_path, "w", encoding="utf-8") as f:
+            json.dump(
+                {"schedules": bsd_sched_only, "timetables": {"synth": bsd_tt_archive}},
+                f,
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
+        print(f"OK arsip BSD Link ({len(bsd_tt_archive['lines'])} koridor) -> {bsd_compiled_path}")
 
     print(f"OK: {len(bsd_lines)} koridor BSD Link, {len(bsd_stations)} halte unik")
     for l in bsd_lines:
