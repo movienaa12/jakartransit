@@ -251,20 +251,43 @@ test("createTransitMap boots with initialBasemap without redundant setStyle and 
     assert.equal(stats.markers.length, railAndKalayangCount);
     assert.equal(stats.markers.length, 154);
 
-    // Trigger style.load -> pastikan 241 halte TJ BRT masuk ke source WebGL tj-brt-stops
+    // Trigger style.load -> pastikan 241 halte TJ BRT masuk ke source WebGL tj-brt-stops + label angka koridor
     for (const fn of stats.handlers.get("style.load") || []) fn();
     const tjSrc = stats.sources.get("tj-brt-stops");
     assert.ok(tjSrc, "expected WebGL source tj-brt-stops");
     assert.equal(tjSrc.data.features.length, 241);
+    assert.ok(
+      tjSrc.data.features.every((f) => /^(?:[1-9]|1[0-4])$/.test(String(f.properties?.code || ""))),
+      "every TJ BRT stop feature must carry corridor code 1-14"
+    );
     assert.ok(stats.layers.has("tj-brt-circle"));
     assert.ok(stats.layers.has("tj-brt-focus-halo"));
 
-    // Fokus pada halte TJ BRT menyalakan filter halo fokus & ekspresi radius valid (zoom di top-level)
+    const tjLabelLayer = stats.layers.get("tj-brt-label");
+    assert.ok(tjLabelLayer, "expected WebGL symbol layer tj-brt-label");
+    assert.equal(tjLabelLayer.type, "symbol");
+    assert.deepEqual(tjLabelLayer.layout?.["text-field"], ["get", "code"]);
+    assert.equal(tjLabelLayer.layout?.["text-allow-overlap"], true);
+    assert.equal(tjLabelLayer.layout?.["text-ignore-placement"], true);
+    assert.equal(tjLabelLayer.paint?.["text-color"], "#FFFFFF");
+
+    const tjLineLabelLayer = stats.layers.get("transit-lines-tj-label");
+    assert.ok(tjLineLabelLayer, "expected WebGL line symbol layer transit-lines-tj-label");
+    assert.equal(tjLineLabelLayer.type, "symbol");
+    assert.equal(tjLineLabelLayer.layout?.["symbol-placement"], "line");
+    assert.deepEqual(tjLineLabelLayer.layout?.["text-field"], ["get", "code"]);
+
+    // Fokus pada halte TJ BRT menyalakan filter halo fokus, sinkron label angka, & ekspresi radius valid
     const sampleTj = prodData.stations.find((s) => s.mode === "tj");
     api.focusStation(sampleTj.id, { openPopup: false });
     assert.deepEqual(stats.filters.get("tj-brt-focus-halo"), ["==", ["get", "id"], sampleTj.id]);
+    assert.deepEqual(stats.filters.get("tj-brt-label"), stats.filters.get("tj-brt-circle"));
     assert.equal(stats.paints.get("tj-brt-circle:circle-radius")?.[0], "interpolate");
     assert.equal(stats.paints.get("simple-halte-circle:circle-radius")?.[0], "interpolate");
+
+    // Mode TJ mempertahankan label garis koridor BRT aktif
+    api.setMode("tj");
+    assert.ok(stats.filters.get("transit-lines-tj-label"), "expected filter on transit-lines-tj-label");
 
     api.destroy();
   } finally {
