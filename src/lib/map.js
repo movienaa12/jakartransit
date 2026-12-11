@@ -121,16 +121,22 @@ function circlePolygonGeoJson(lng, lat, radiusMeters, steps = 40) {
   return { type: "Polygon", coordinates: [coords] };
 }
 
-export function createTransitMap(container, data, callbacks = {}) {
-  const maplibregl = window.maplibregl;
-  if (!maplibregl || !container) return null;
+export async function createTransitMap(container, data, callbacks = {}) {
+  if (!container) return null;
+  const [maplibreMod] = await Promise.all([
+    import("maplibre-gl"),
+    import("maplibre-gl/dist/maplibre-gl.css"),
+  ]);
+  const maplibregl = maplibreMod.default || maplibreMod;
+  if (!maplibregl) return null;
 
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const isMobile = () => window.matchMedia("(max-width: 767px)").matches;
   const animMs = (ms) => (reduceMotion ? 0 : ms);
 
+  const initialBasemap = BASEMAPS[callbacks.initialBasemap] ? callbacks.initialBasemap : "light";
   let currentData = data;
-  let currentBasemap = null;
+  let currentBasemap = initialBasemap;
   let currentMode = "all";
   let selectedLineId = null;
   let selectedDirectionIdx = null;
@@ -167,9 +173,10 @@ export function createTransitMap(container, data, callbacks = {}) {
   for (const line of currentData.lines || []) lineById[line.id] = line;
   for (const st of currentData.stations || []) stationById[st.id] = st;
 
+  const initialBasemapCfg = BASEMAPS[initialBasemap];
   const map = new maplibregl.Map({
     container,
-    style: BASEMAPS.light.getStyle(),
+    style: initialBasemapCfg.url || initialBasemapCfg.getStyle(),
     center: [106.825, -6.19],
     zoom: 11,
     minZoom: 9,
@@ -1399,12 +1406,6 @@ export function createTransitMap(container, data, callbacks = {}) {
         } else {
           markerHtml = `<div class="ptj-stn ptj-stn--halte-tj" style="--ptj-marker-color:var(${topo.primaryVar})"></div>`;
         }
-      } else if (st.mode === "tjb") {
-        zOff = 6;
-        markerHtml = `<div class="ptj-stn ptj-stn--halte-tjb" style="--ptj-marker-color:var(${topo.primaryVar})"></div>`;
-      } else if (st.mode === "royaltrans") {
-        zOff = 7;
-        markerHtml = `<div class="ptj-stn ptj-stn--halte-rt" style="--ptj-marker-color:var(${topo.primaryVar})"></div>`;
       } else {
         const iconPath = getModeIconPath(st.mode);
         markerHtml = `<div class="ptj-map-icon ptj-map-icon--halte" style="--ptj-marker-color:var(${topo.primaryVar});background:var(${topo.primaryVar})"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="${iconPath}"/></svg></div>`;
@@ -1509,10 +1510,6 @@ export function createTransitMap(container, data, callbacks = {}) {
       z >= 13 ||
       ((currentMode === "tj" || currentMode === "tj-lintas") && z >= 12) ||
       forceTjHalte;
-    const showTjbHalte =
-      (currentMode === "tjb" && z >= 12) || selectedLineMode === "tjb" || z >= 14;
-    const showRtHalte =
-      (currentMode === "royaltrans" && z >= 11.5) || selectedLineMode === "royaltrans" || z >= 14;
 
     for (const entry of Object.values(stationEntries)) {
       const isRelatedBrt =
@@ -1528,11 +1525,7 @@ export function createTransitMap(container, data, callbacks = {}) {
         !entry.isHalte ||
         entry.el.classList.contains("is-focused") ||
         isRelatedBrt ||
-        (entry.mode === "tjb"
-          ? showTjbHalte
-          : entry.mode === "royaltrans"
-            ? showRtHalte
-            : showTjHalte);
+        showTjHalte;
       const visible = modeOk && halteOk;
       entry.el.style.display = visible ? "" : "none";
     }

@@ -851,6 +851,11 @@ export default function App() {
     return { totalLines, railStations, tjHaltes };
   }, [data]);
 
+  const didInitThemeRef = useRef(false);
+  const didInitDataRef = useRef(false);
+  const basemapRef = useRef(basemap);
+  basemapRef.current = basemap;
+
   // Sinkronisasi tema terang/gelap ke class `.dark` (shadcn) dan `data-theme`
   useEffect(() => {
     const root = document.documentElement;
@@ -860,7 +865,11 @@ export default function App() {
     if (basemap === "light" || basemap === "dark") {
       setBasemap(theme === "dark" ? "dark" : "light");
     }
-    requestAnimationFrame(() => mapApiRef.current?.refreshColors());
+    if (didInitThemeRef.current) {
+      requestAnimationFrame(() => mapApiRef.current?.refreshColors());
+    } else {
+      didInitThemeRef.current = true;
+    }
   }, [theme]);
 
   // Sinkronisasi basemap ke MapLibre
@@ -2078,12 +2087,13 @@ export default function App() {
       setMapError("Data transit tidak ditemukan.");
       return;
     }
-    if (typeof window.maplibregl === "undefined") {
-      setMapError("Gagal memuat peta. Periksa koneksi internet (MapLibre CDN).");
-      return;
-    }
 
-    const api = createTransitMap(mapContainerRef.current, baseData, {
+    let cancelled = false;
+    let api = null;
+    const onResize = () => api?.invalidateSize();
+
+    createTransitMap(mapContainerRef.current, baseData, {
+      initialBasemap: basemapRef.current,
       onSelectLine: (id, opts) => mapCallbacksRef.current.onSelectLine?.(id, opts),
       onSelectStation: (id, opts) => mapCallbacksRef.current.onSelectStation?.(id, opts),
       onSetOrigin: (id) => mapCallbacksRef.current.onSetOrigin?.(id),
@@ -2094,69 +2104,90 @@ export default function App() {
         setIs3D(Boolean(next3D));
         setMapBearing(bearing || 0);
       },
-    });
-
-    if (!api) return;
-    mapApiRef.current = api;
-    api.setBasemap(basemap);
-    setMapReady(true);
-
-    const h = location.hash.replace(/^#/, "");
-    if (h) {
-      const firstPart = h.split("&")[0];
-      const [key, rawVal] = firstPart.split("=");
-      const val = decodeURIComponent(rawVal || "");
-      if (key === "lin") {
-        if (val.startsWith("nbrt-")) {
-          ensureLazyMode("nonbrt").then(() => {
-            setTab("jalur");
-            setSelectedLineId(val);
-            setSheetOpen(true);
-            setTimeout(() => api.highlightLine(val, { fit: true }), 0);
-          });
-        } else if (val.startsWith("mikro-")) {
-          ensureLazyMode("mikrotrans").then(() => {
-            setTab("jalur");
-            setSelectedLineId(val);
-            setSheetOpen(true);
-            setTimeout(() => api.highlightLine(val, { fit: true }), 0);
-          });
-        } else if (baseData.lines.some((l) => l.id === val)) {
-          setTab("jalur");
-          setSelectedLineId(val);
-          setSheetOpen(true);
-          api.highlightLine(val, { fit: true });
+    })
+      .then((created) => {
+        if (!created) return;
+        if (cancelled) {
+          created.destroy();
+          return;
         }
-      } else if (key === "stasiun" && baseData.stations.some((s) => s.id === val)) {
-        setTab("stasiun");
-        setSelectedStationId(val);
-        setSheetOpen(true);
-        api.focusStation(val, { openPopup: false });
-      } else if (key === "tab") {
-        if (val === "rute") {
-          setTab("rute");
-          setSheetOpen(true);
-        } else if (val === "jalur") {
-          setTab("jalur");
-          setSheetOpen(true);
-        } else if (val === "stasiun" || val === "halte") {
-          setTab("stasiun");
-          setSheetOpen(true);
-        }
-      }
-    }
+        api = created;
+        mapApiRef.current = api;
+        api.setBasemap(basemapRef.current);
+        setMapReady(true);
 
-    const onResize = () => api.invalidateSize();
-    window.addEventListener("resize", onResize);
+        const h = location.hash.replace(/^#/, "");
+        if (h) {
+          const firstPart = h.split("&")[0];
+          const [key, rawVal] = firstPart.split("=");
+          let val = "";
+          try {
+            val = decodeURIComponent(rawVal || "");
+          } catch {
+            val = "";
+          }
+          if (key === "lin") {
+            if (val.startsWith("nbrt-")) {
+              ensureLazyMode("nonbrt").then(() => {
+                setTab("jalur");
+                setSelectedLineId(val);
+                setSheetOpen(true);
+                setTimeout(() => api.highlightLine(val, { fit: true }), 0);
+              });
+            } else if (val.startsWith("mikro-")) {
+              ensureLazyMode("mikrotrans").then(() => {
+                setTab("jalur");
+                setSelectedLineId(val);
+                setSheetOpen(true);
+                setTimeout(() => api.highlightLine(val, { fit: true }), 0);
+              });
+            } else if (baseData.lines.some((l) => l.id === val)) {
+              setTab("jalur");
+              setSelectedLineId(val);
+              setSheetOpen(true);
+              api.highlightLine(val, { fit: true });
+            }
+          } else if (key === "stasiun" && baseData.stations.some((s) => s.id === val)) {
+            setTab("stasiun");
+            setSelectedStationId(val);
+            setSheetOpen(true);
+            api.focusStation(val, { openPopup: false });
+          } else if (key === "tab") {
+            if (val === "rute") {
+              setTab("rute");
+              setSheetOpen(true);
+            } else if (val === "jalur") {
+              setTab("jalur");
+              setSheetOpen(true);
+            } else if (val === "stasiun" || val === "halte") {
+              setTab("stasiun");
+              setSheetOpen(true);
+            }
+          }
+        }
+
+        window.addEventListener("resize", onResize);
+      })
+      .catch(() => {
+        if (!cancelled) setMapError("Gagal memuat peta.");
+      });
+
     return () => {
+      cancelled = true;
       window.removeEventListener("resize", onResize);
-      api.destroy();
-      mapApiRef.current = null;
+      if (api) {
+        api.destroy();
+        mapApiRef.current = null;
+      }
     };
   }, [baseData]);
 
   // Sinkronkan data lazy-load (Non-BRT / Mikrotrans) ke source WebGL peta tanpa me-mount ulang peta
   useEffect(() => {
+    if (!didInitDataRef.current) {
+      didInitDataRef.current = true;
+      return;
+    }
     mapApiRef.current?.updateData(data);
   }, [data]);
 
