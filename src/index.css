@@ -1069,19 +1069,25 @@
   z-index: 1;
 }
 
-/* Penunjuk arah stasiun satu arah (mis. Pasar Senen, JIS) — selalu terlihat jelas dari zoom jauh maupun dekat */
+/* Penunjuk arah stasiun satu arah (mis. Pasar Senen, JIS) — chevron melengkung konsentris mengikuti bulatan badge */
 .ptj-stn-oneway-ptr {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 15px;
-  height: 12px;
+  width: 38px;
+  height: 38px;
   pointer-events: none;
   z-index: 2;
   transform: translate(-50%, -50%)
+    rotate(calc(var(--ptj-oneway-deg, 0deg) - var(--ptj-map-bearing, 0deg)));
+  filter: drop-shadow(0 1px 1.5px color-mix(in oklch, var(--foreground) 22%, transparent));
+  transition: transform 0.15s ease;
+}
+
+.station-marker.is-focused .ptj-stn-oneway-ptr {
+  transform: translate(-50%, -50%)
     rotate(calc(var(--ptj-oneway-deg, 0deg) - var(--ptj-map-bearing, 0deg)))
-    translateY(-16px);
-  filter: drop-shadow(0 1px 2px color-mix(in oklch, var(--foreground) 25%, transparent));
+    scale(1.12);
 }
 
 .ptj-stn-oneway-ptr svg {
@@ -1092,19 +1098,13 @@
 }
 
 .map-zoom-mid .ptj-stn-oneway-ptr {
-  width: 14px;
-  height: 11px;
-  transform: translate(-50%, -50%)
-    rotate(calc(var(--ptj-oneway-deg, 0deg) - var(--ptj-map-bearing, 0deg)))
-    translateY(-14px);
+  width: 32px;
+  height: 32px;
 }
 
 .map-zoom-compact .ptj-stn-oneway-ptr {
-  width: 12px;
-  height: 10px;
-  transform: translate(-50%, -50%)
-    rotate(calc(var(--ptj-oneway-deg, 0deg) - var(--ptj-map-bearing, 0deg)))
-    translateY(-9px);
+  width: 22px;
+  height: 22px;
 }
 
 .ptj-stn-badge {

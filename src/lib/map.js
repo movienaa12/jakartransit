@@ -1725,7 +1725,7 @@ export async function createTransitMap(container, data, callbacks = {}) {
       oneWayMarkerNote && Number.isFinite(oneWayBearing)
         ? `<span class="ptj-stn-oneway-ptr" aria-hidden="true" style="--ptj-oneway-deg:${Math.round(
             oneWayBearing
-          )}deg;--ptj-oneway-color:var(${oneWayLineVis?.varName || topo.primaryVar})"><svg viewBox="0 0 18 14" fill="none"><path d="M9 1.5L16.5 12.5H1.5L9 1.5Z" fill="var(--ptj-oneway-color)" stroke="var(--card)" stroke-width="2.2" stroke-linejoin="round"/></svg></span>`
+          )}deg;--ptj-oneway-color:var(${oneWayLineVis?.varName || topo.primaryVar})"><svg viewBox="0 0 40 40" fill="none"><path d="M10.2 8.6 Q15.8 3.2 19.2 -3.6 Q20 -5.0 20.8 -3.6 Q24.2 3.2 29.8 8.6 A15 15 0 0 0 10.2 8.6 Z" fill="var(--ptj-oneway-color)" stroke="var(--card)" stroke-width="2" stroke-linejoin="round" paint-order="stroke fill"/></svg></span>`
         : "";
     if (oneWayPtrHtml) {
       el.classList.add("station--oneway");
