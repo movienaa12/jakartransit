@@ -12,9 +12,10 @@ Jalankan:
 """
 import csv
 import json
-import math
 import os
 from collections import defaultdict
+
+from path_geometry import clean_bus_path
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 GTFS_DIR = os.path.join(ROOT, "gtfs_tj")
@@ -32,26 +33,9 @@ TJB_CODES = [
 TJB_SET = set(TJB_CODES)
 
 
-def haversine_m(a, b):
-    r = 6371000.0
-    p1, p2 = math.radians(a[0]), math.radians(b[0])
-    dp = math.radians(b[0] - a[0])
-    dl = math.radians(b[1] - a[1])
-    x = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
-    return 2 * r * math.asin(math.sqrt(x))
-
-
-def simplify_path(pts, min_step_m=35.0):
-    """Ringkas titik polyline GTFS yang sangat rapat agar ukuran data.js tetap ramping."""
-    if len(pts) <= 2:
-        return [[round(p[0], 6), round(p[1], 6)] for p in pts]
-    out = [pts[0]]
-    for pt in pts[1:-1]:
-        if haversine_m(out[-1], pt) >= min_step_m:
-            out.append(pt)
-    if haversine_m(out[-1], pts[-1]) > 5.0:
-        out.append(pts[-1])
-    return [[round(p[0], 6), round(p[1], 6)] for p in out]
+def simplify_path(pts):
+    """Pertahankan tikungan/putar-balik asli GTFS dengan RDP + buang spike balik."""
+    return clean_bus_path(pts, eps_m=2.0, angle_deg=115.0, precision=6)
 
 
 def clean_stop_name(raw_name):

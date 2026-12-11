@@ -20,6 +20,8 @@ import math
 import os
 import re
 
+from path_geometry import clean_bus_path
+
 ROOT = os.path.dirname(os.path.abspath(__file__))
 OSM_PATH = os.path.join(ROOT, "data", "bsdlink_osm.json")
 WEST_OSM_PATH = os.path.join(ROOT, "data", "bsdlink_west_osm.json")
@@ -213,14 +215,9 @@ def chain_relation_ways(rel, nodes, ways):
 
 
 def simplify_path(pts, min_step_m=15.0):
-    if len(pts) <= 2:
-        return pts
-    out = [pts[0]]
-    for p in pts[1:-1]:
-        if haversine(out[-1], p) >= min_step_m:
-            out.append(p)
-    out.append(pts[-1])
-    return out
+    # Parameter min_step_m dipertahankan untuk kompatibilitas pemanggil, namun penyederhanaan
+    # memakai RDP berbasis jarak tegak lurus agar kurva/U-turn OSM tidak menjadi lancip.
+    return clean_bus_path(pts, eps_m=2.0, angle_deg=115.0, precision=6, max_seg_m=240.0)
 
 
 def project_stops_on_chains(chains, stops, max_dist_m=20.0):

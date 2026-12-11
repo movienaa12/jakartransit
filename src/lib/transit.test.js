@@ -4874,3 +4874,41 @@ test("Royaltrans loads 10 canonical premium routes with Wikipedia NBRT roundel s
   assert.equal(rtHits.length, 8); // default limit 8
   assert.ok(runSearch(idx, "B13", { type: "line" }).some((h) => h.id === "rt-B13"));
 });
+
+test("route polylines have no sharp hairpin turns (>= 115°) on bus lines or exact backtrack spikes on rail lines", () => {
+  const busModes = new Set(["tj", "tjb", "royaltrans", "bsd"]);
+  const turnAngleDeg = (a, b, c) => {
+    const cosLat = Math.cos((b[0] * Math.PI) / 180);
+    const v1x = (b[1] - a[1]) * cosLat;
+    const v1y = b[0] - a[0];
+    const v2x = (c[1] - b[1]) * cosLat;
+    const v2y = c[0] - b[0];
+    const n1 = Math.hypot(v1x, v1y);
+    const n2 = Math.hypot(v2x, v2y);
+    if (!n1 || !n2) return 0;
+    const dot = Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y) / (n1 * n2)));
+    return (Math.acos(dot) * 180) / Math.PI;
+  };
+
+  const sharpBus = [];
+  const railSpikes = [];
+  for (const line of rawData.lines || []) {
+    for (let pi = 0; pi < (line.paths || []).length; pi++) {
+      const path = line.paths[pi];
+      for (let i = 1; i < path.length - 1; i++) {
+        const ang = turnAngleDeg(path[i - 1], path[i], path[i + 1]);
+        if (busModes.has(line.mode)) {
+          if (ang >= 115) sharpBus.push(`${line.id}[${pi}:${i}]=${ang.toFixed(1)}°`);
+        } else if (ang >= 170) {
+          const d13 = Math.hypot(
+            (path[i + 1][1] - path[i - 1][1]) * Math.cos((path[i][0] * Math.PI) / 180),
+            path[i + 1][0] - path[i - 1][0]
+          ) * 111320;
+          if (d13 <= 2) railSpikes.push(`${line.id}[${pi}:${i}]=${ang.toFixed(1)}°`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(sharpBus, [], `Sharp bus turns found: ${sharpBus.slice(0, 5).join(", ")}`);
+  assert.deepEqual(railSpikes, [], `Rail backtrack spikes found: ${railSpikes.join(", ")}`);
+});
