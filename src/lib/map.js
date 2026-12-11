@@ -16,15 +16,8 @@ import {
 } from "./transit.js";
 
 const OSM_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
-const CARTO_DARK_TILE_URL =
-  "https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png";
-
 const OSM_ATTRIBUTION =
   '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors';
-const CARTO_ATTRIBUTION =
-  '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>';
-const OPENFREEMAP_ATTRIBUTION =
-  '&copy; <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors';
 
 function makeRasterStyle(tileUrl, attribution, paint = {}) {
   return {
@@ -54,64 +47,24 @@ const BASEMAPS = {
     getStyle: () => makeRasterStyle(OSM_TILE_URL, OSM_ATTRIBUTION),
   },
   dark: {
-    getStyle: () => makeRasterStyle(CARTO_DARK_TILE_URL, CARTO_ATTRIBUTION),
+    url: "https://tiles.openfreemap.org/styles/dark",
   },
   osm: {
     getStyle: () => makeRasterStyle(OSM_TILE_URL, OSM_ATTRIBUTION),
   },
   positron: {
     url: "https://tiles.openfreemap.org/styles/positron",
-    attribution: OPENFREEMAP_ATTRIBUTION,
   },
   bright: {
     url: "https://tiles.openfreemap.org/styles/bright",
-    attribution: OPENFREEMAP_ATTRIBUTION,
   },
   liberty: {
     url: "https://tiles.openfreemap.org/styles/liberty",
-    attribution: OPENFREEMAP_ATTRIBUTION,
   },
   dark3d: {
-    darkVector: true,
-    url: "https://tiles.openfreemap.org/styles/positron",
-    attribution: OPENFREEMAP_ATTRIBUTION,
+    url: "https://tiles.openfreemap.org/styles/fiord",
   },
 };
-
-let dark3dStyleCache = null;
-async function loadDarkVectorStyle() {
-  if (dark3dStyleCache) return structuredClone(dark3dStyleCache);
-  const res = await fetch(BASEMAPS.dark3d.url);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const style = await res.json();
-  // Ubah palet Positron menjadi tema gelap kontras agar cocok dengan jalur transit & gedung 3D.
-  const layers = (style.layers || []).map((layer) => {
-    const id = String(layer.id || "").toLowerCase();
-    const next = { ...layer, paint: layer.paint ? { ...layer.paint } : {} };
-    if (next.type === "background") {
-      next.paint["background-color"] = "#0f172a";
-    } else if (next.type === "fill") {
-      if (id.includes("water")) next.paint["fill-color"] = "#0b2239";
-      else if (id.includes("park") || id.includes("green") || id.includes("wood") || id.includes("grass"))
-        next.paint["fill-color"] = "#132620";
-      else if (id.includes("building")) next.paint["fill-color"] = "#1e293b";
-      else next.paint["fill-color"] = "#162033";
-    } else if (next.type === "line") {
-      if (id.includes("water")) next.paint["line-color"] = "#0b2239";
-      else if (id.includes("highway") || id.includes("motorway") || id.includes("trunk") || id.includes("primary"))
-        next.paint["line-color"] = "#334155";
-      else if (id.includes("boundary")) next.paint["line-color"] = "#334155";
-      else next.paint["line-color"] = "#243247";
-    } else if (next.type === "symbol") {
-      if ("text-color" in next.paint) next.paint["text-color"] = "#cbd5e1";
-      if ("text-halo-color" in next.paint) next.paint["text-halo-color"] = "#0f172a";
-    }
-    return next;
-  });
-  style.layers = layers;
-  dark3dStyleCache = style;
-  return structuredClone(style);
-}
 
 function cssToken(name, fallback = "currentColor") {
   const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -178,7 +131,6 @@ export function createTransitMap(container, data, callbacks = {}) {
 
   let currentData = data;
   let currentBasemap = null;
-  let basemapReqId = 0;
   let currentMode = "all";
   let selectedLineId = null;
   let selectedDirectionIdx = null;
@@ -577,7 +529,9 @@ export function createTransitMap(container, data, callbacks = {}) {
     if (!hasExtrusion && style.sources?.openmaptiles && !map.getLayer("ptj-3d-buildings")) {
       const labelLayer = style.layers.find((l) => l.type === "symbol" && l.layout?.["text-field"]);
       const buildingColor =
-        currentBasemap === "dark3d" ? "rgb(45, 62, 88)" : "rgb(203, 213, 225)";
+        currentBasemap === "dark" || currentBasemap === "dark3d"
+          ? "rgb(45, 62, 88)"
+          : "rgb(203, 213, 225)";
       try {
         map.addLayer(
           {
@@ -1767,20 +1721,7 @@ export function createTransitMap(container, data, callbacks = {}) {
     const resolved = BASEMAPS[kind] ? kind : "light";
     if (currentBasemap === resolved) return;
     currentBasemap = resolved;
-    const reqId = ++basemapReqId;
     const cfg = BASEMAPS[resolved];
-    if (cfg.darkVector) {
-      loadDarkVectorStyle()
-        .then((styleObj) => {
-          if (reqId !== basemapReqId) return;
-          map.setStyle(styleObj, { diff: false });
-        })
-        .catch(() => {
-          if (reqId !== basemapReqId) return;
-          map.setStyle(BASEMAPS.dark.getStyle(), { diff: false });
-        });
-      return;
-    }
     map.setStyle(cfg.url || cfg.getStyle(), { diff: false });
   }
 

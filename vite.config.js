@@ -53,7 +53,7 @@ export default defineConfig({
             },
           },
           {
-            urlPattern: /^https:\/\/([a-z0-9-]+\.)?(tile\.openstreetmap\.org|basemaps\.cartocdn\.com|tiles\.openfreemap\.org)\/.*/i,
+            urlPattern: /^https:\/\/([a-z0-9-]+\.)?(tile\.openstreetmap\.org|tiles\.openfreemap\.org)\/.*/i,
             handler: "CacheFirst",
             options: {
               cacheName: "map-tiles-cache",
