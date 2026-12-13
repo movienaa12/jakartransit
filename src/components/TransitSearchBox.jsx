@@ -96,9 +96,9 @@ export default function TransitSearchBox({
               : undefined
           }
           aria-autocomplete="list"
-          className={`h-11 w-full rounded-xl border-border/70 text-base font-medium shadow-none md:h-10 md:text-sm ${
+          className={`h-10 w-full rounded-xl border-border/70 text-sm font-medium shadow-none ${
             leadingIcon ? "pl-9" : ""
-          } ${rightAction ? "pr-20" : "pr-12"} ${inputClassName}`}
+          } ${rightAction ? "pr-20" : "pr-11"} ${inputClassName}`}
           onFocus={() => {
             if (query.trim()) setOpen(true);
           }}
@@ -139,7 +139,7 @@ export default function TransitSearchBox({
               variant="ghost"
               size="icon-sm"
               aria-label={`Hapus ${label}`}
-              className="size-10 cursor-pointer rounded-full text-muted-foreground hover:text-foreground md:size-8"
+              className="size-9 cursor-pointer rounded-full text-muted-foreground hover:text-foreground md:size-8"
               onClick={() => {
                 setQuery("");
                 setOpen(false);

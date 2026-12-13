@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowLeftRight,
-  ArrowUp,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -3158,7 +3157,7 @@ export default function App() {
                       onChange={(e) => setLineQuery(e.target.value)}
                       placeholder="Cari jalur rel, BRT, Non-BRT, atau JAK…"
                       aria-label="Cari jalur transportasi"
-                      className="h-11 rounded-2xl border-border/80 bg-card pr-12 pl-10 text-base font-medium shadow-2xs focus-visible:border-primary/50 md:h-10 md:text-sm"
+                      className="h-10 rounded-2xl border-border/80 bg-card pr-11 pl-9 text-sm font-medium shadow-2xs focus-visible:border-primary/50"
                     />
                     {lineQuery && (
                       <Button
@@ -3167,7 +3166,7 @@ export default function App() {
                         size="icon-sm"
                         aria-label="Hapus pencarian jalur"
                         onClick={() => setLineQuery("")}
-                        className="absolute right-1 size-10 cursor-pointer rounded-full md:size-8"
+                        className="absolute right-1 size-9 cursor-pointer rounded-full md:size-8"
                       >
                         <X className="size-4 md:size-3.5" aria-hidden="true" />
                       </Button>
@@ -3288,7 +3287,7 @@ export default function App() {
                         onChange={(e) => setStationQuery(e.target.value)}
                         placeholder="Cari stasiun atau kode (mis. C26)…"
                         aria-label="Cari stasiun atau kode stasiun"
-                        className="h-11 rounded-2xl border-border/80 bg-card pr-12 pl-10 text-base font-medium shadow-2xs focus-visible:border-primary/50 md:h-10 md:text-sm"
+                        className="h-10 rounded-2xl border-border/80 bg-card pr-11 pl-9 text-sm font-medium shadow-2xs focus-visible:border-primary/50"
                       />
                       <div className="absolute right-1 flex items-center">
                         {stationQuery ? (
@@ -3298,7 +3297,7 @@ export default function App() {
                             size="icon-sm"
                             aria-label="Hapus pencarian stasiun"
                             onClick={() => setStationQuery("")}
-                            className="size-10 cursor-pointer rounded-full md:size-8"
+                            className="size-9 cursor-pointer rounded-full md:size-8"
                           >
                             <X className="size-4 md:size-3.5" aria-hidden="true" />
                           </Button>
@@ -3521,19 +3520,19 @@ export default function App() {
             if (!showTopTripCard) {
               return (
                 <div
-                  className={`flex items-center gap-2 rounded-2xl border border-border/80 bg-card/95 p-1.5 shadow-lg backdrop-blur-md ${sheetOpen ? "pointer-events-none" : "pointer-events-auto"
+                  className={`flex items-center gap-1.5 rounded-2xl border border-border/80 bg-card/95 p-1 shadow-lg backdrop-blur-md ${sheetOpen ? "pointer-events-none" : "pointer-events-auto"
                     }`}
                 >
                   <button
                     type="button"
                     tabIndex={sheetOpen ? -1 : 0}
                     onClick={openMobileQuickSearch}
-                    className="flex min-h-10 min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-xl px-1 text-left transition-colors active:bg-muted/70"
+                    className="flex min-h-9 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-xl px-1 text-left transition-colors active:bg-muted/70"
                   >
-                    <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-2xs">
-                      <ModeIcon mode="all" className="size-4" />
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-2xs">
+                      <ModeIcon mode="all" className="size-3.5" />
                     </span>
-                    <span className="min-w-0 flex-1 truncate text-[13.5px] font-bold text-foreground">
+                    <span className="min-w-0 flex-1 truncate text-[13px] font-bold text-foreground">
                       {mobileSearchLabel}
                     </span>
                     <Search className="mr-1 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -3546,7 +3545,7 @@ export default function App() {
                     tabIndex={sheetOpen ? -1 : 0}
                     aria-label="Ganti tema terang/gelap"
                     onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
-                    className="size-10 shrink-0 cursor-pointer rounded-xl"
+                    className="size-9 shrink-0 cursor-pointer rounded-xl"
                   >
                     {theme === "dark" ? (
                       <Sun className="size-4" aria-hidden="true" />
@@ -3604,20 +3603,11 @@ export default function App() {
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex min-w-0 items-center gap-2.5 py-1.5">
-                    {isActiveTrip ? (
-                      isArrived ? (
-                        <CheckCircle2
-                          className="size-4 shrink-0 text-primary"
-                          aria-hidden="true"
-                        />
-                      ) : (
-                        <span
-                          aria-hidden="true"
-                          className="flex size-4 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground"
-                        >
-                          <ArrowUp className="size-2.5 stroke-[2.75]" />
-                        </span>
-                      )
+                    {isActiveTrip && isArrived ? (
+                      <CheckCircle2
+                        className="size-4 shrink-0 text-primary"
+                        aria-hidden="true"
+                      />
                     ) : (
                       <svg
                         viewBox="0 0 16 16"
