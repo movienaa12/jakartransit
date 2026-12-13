@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowLeftRight,
+  ArrowUp,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -23,6 +24,7 @@ import {
   Moon,
   Navigation,
   Pause,
+  Pencil,
   Play,
   Plus,
   Repeat,
@@ -3499,47 +3501,171 @@ export default function App() {
           className="isolate z-0 size-full"
         />
 
-        {/* Bar Pencarian & Filter Moda Mengambang Khusus Mobile (saat peta tampil penuh) */}
+        {/* Bar Pencarian / Kartu Origin-Destination & Filter Moda Mengambang Khusus Mobile (saat peta tampil penuh) */}
         <div
           aria-hidden={sheetOpen}
           className={`pointer-events-none absolute inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-20 space-y-2 transition-all duration-200 motion-reduce:transition-none md:hidden ${sheetOpen ? "-translate-y-4 opacity-0" : "translate-y-0 opacity-100"
             }`}
         >
-          <div
-            className={`flex items-center gap-2 rounded-2xl border border-border/80 bg-card/95 p-1.5 shadow-lg backdrop-blur-md ${sheetOpen ? "pointer-events-none" : "pointer-events-auto"
-              }`}
-          >
-            <button
-              type="button"
-              tabIndex={sheetOpen ? -1 : 0}
-              onClick={openMobileQuickSearch}
-              className="flex min-h-10 min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-xl px-1 text-left transition-colors active:bg-muted/70"
-            >
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-2xs">
-                <ModeIcon mode="all" className="size-4" />
-              </span>
-              <span className="min-w-0 flex-1 truncate text-[13.5px] font-bold text-foreground">
-                {mobileSearchLabel}
-              </span>
-              <Search className="mr-1 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-            </button>
+          {(() => {
+            const isActiveTrip = Boolean(activeTrackingSession && trackingProgress);
+            const isRoutePreview = Boolean(
+              !activeTrackingSession &&
+                originId &&
+                destId &&
+                !quickOnboard.open &&
+                !nearbyRadar.open
+            );
+            const showTopTripCard = isActiveTrip || isRoutePreview;
 
-            <Button
-              type="button"
-              variant="secondary"
-              size="icon"
-              tabIndex={sheetOpen ? -1 : 0}
-              aria-label="Ganti tema terang/gelap"
-              onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
-              className="size-10 shrink-0 cursor-pointer rounded-xl"
-            >
-              {theme === "dark" ? (
-                <Sun className="size-4" aria-hidden="true" />
-              ) : (
-                <Moon className="size-4" aria-hidden="true" />
-              )}
-            </Button>
-          </div>
+            if (!showTopTripCard) {
+              return (
+                <div
+                  className={`flex items-center gap-2 rounded-2xl border border-border/80 bg-card/95 p-1.5 shadow-lg backdrop-blur-md ${sheetOpen ? "pointer-events-none" : "pointer-events-auto"
+                    }`}
+                >
+                  <button
+                    type="button"
+                    tabIndex={sheetOpen ? -1 : 0}
+                    onClick={openMobileQuickSearch}
+                    className="flex min-h-10 min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-xl px-1 text-left transition-colors active:bg-muted/70"
+                  >
+                    <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-2xs">
+                      <ModeIcon mode="all" className="size-4" />
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-[13.5px] font-bold text-foreground">
+                      {mobileSearchLabel}
+                    </span>
+                    <Search className="mr-1 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  </button>
+
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="icon"
+                    tabIndex={sheetOpen ? -1 : 0}
+                    aria-label="Ganti tema terang/gelap"
+                    onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+                    className="size-10 shrink-0 cursor-pointer rounded-xl"
+                  >
+                    {theme === "dark" ? (
+                      <Sun className="size-4" aria-hidden="true" />
+                    ) : (
+                      <Moon className="size-4" aria-hidden="true" />
+                    )}
+                  </Button>
+                </div>
+              );
+            }
+
+            const destName = isActiveTrip
+              ? trackingProgress.destinationStationName ||
+                activeTrackingSession.route.to?.name ||
+                "Tujuan"
+              : stationById[destId]?.name || "Tujuan";
+            const isArrived = isActiveTrip && Boolean(trackingProgress.isArrived);
+            const isWalkPhase =
+              isActiveTrip &&
+              !isArrived &&
+              ((simState.active && simState.guidance?.kind === "walk") ||
+                (hubTransitMeta?.isBusToRail && hubTransitMeta?.isAtHub));
+            const walkHubName = shortTransitHubName(
+              hubTransitStation?.name || simState.guidance?.title || ""
+            );
+            const walkMins = hubTransitMeta?.walkMinutes || 3;
+            const topRowText = isActiveTrip
+              ? isArrived
+                ? `Tiba di ${destName}`
+                : isWalkPhase
+                  ? `Jalan kaki ke ${walkHubName || "hub"} · ~${walkMins} mnt`
+                  : trackingProgress.nextStop?.stationName ||
+                    trackingProgress.currentStop?.stationName ||
+                    activeTrackingSession.route.from?.name ||
+                    "Asal"
+              : stationById[originId]?.name || "Asal";
+
+            const handleTopCardEdit = () => {
+              if (isActiveTrip && !isArrived && !activeTrackingSession.isSimulation) {
+                setTrainSwitchOpen(true);
+                return;
+              }
+              setSelectedStationId(null);
+              setSelectedLineId(null);
+              setTab("rute");
+              setSheetOpen(true);
+            };
+
+            return (
+              <div
+                role="region"
+                aria-label={isActiveTrip ? "Ringkasan perjalanan aktif" : "Ringkasan rute"}
+                className={`flex items-center gap-3 rounded-2xl border border-border/80 bg-card/95 px-3.5 py-1.5 shadow-lg backdrop-blur-md ${sheetOpen ? "pointer-events-none" : "pointer-events-auto"
+                  }`}
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex min-w-0 items-center gap-2.5 py-1.5">
+                    {isActiveTrip ? (
+                      isArrived ? (
+                        <CheckCircle2
+                          className="size-4 shrink-0 text-primary"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <span
+                          aria-hidden="true"
+                          className="flex size-4 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground"
+                        >
+                          <ArrowUp className="size-2.5 stroke-[2.75]" />
+                        </span>
+                      )
+                    ) : (
+                      <svg
+                        viewBox="0 0 16 16"
+                        className="size-4 shrink-0"
+                        fill="none"
+                        aria-hidden="true"
+                      >
+                        <circle cx="8" cy="8" r="6.5" className="fill-card stroke-primary" strokeWidth="2" />
+                        <circle cx="8" cy="8" r="3" className="fill-primary" />
+                      </svg>
+                    )}
+                    <p className="min-w-0 flex-1 truncate text-[13px] font-bold leading-snug text-foreground">
+                      {topRowText}
+                    </p>
+                  </div>
+
+                  <div className="ml-6.5 border-t border-border/60" aria-hidden="true" />
+
+                  <div className="flex min-w-0 items-center gap-2.5 py-1.5">
+                    <svg
+                      viewBox="0 0 16 16"
+                      className="size-4 shrink-0"
+                      fill="none"
+                      aria-hidden="true"
+                    >
+                      <circle cx="8" cy="8" r="7.5" className="fill-destructive" />
+                      <circle cx="8" cy="8" r="3" className="fill-card" />
+                    </svg>
+                    <p className="min-w-0 flex-1 truncate text-[13px] font-semibold leading-snug text-muted-foreground">
+                      {destName}
+                    </p>
+                  </div>
+                </div>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  tabIndex={sheetOpen ? -1 : 0}
+                  onClick={handleTopCardEdit}
+                  className="min-h-10 shrink-0 cursor-pointer touch-manipulation gap-1.5 rounded-full border-border/80 bg-background/80 px-3 text-xs font-bold text-primary hover:bg-muted"
+                >
+                  <Pencil className="size-3.5 shrink-0" aria-hidden="true" />
+                  Edit
+                </Button>
+              </div>
+            );
+          })()}
 
           {isOffline && (
             <div
@@ -3553,7 +3679,7 @@ export default function App() {
             </div>
           )}
 
-          {!activeTrackingSession && (
+          {!activeTrackingSession && !(originId && destId && !quickOnboard.open && !nearbyRadar.open) && (
             <div className={sheetOpen ? "pointer-events-none" : "pointer-events-auto"}>
               <ModeFilterPills mode={mode} onChange={handleModeChange} elevated />
             </div>
@@ -3793,10 +3919,10 @@ export default function App() {
                         aria-label="Ubah tujuan atau armada"
                         title="Ubah tujuan atau armada"
                         onClick={() => setTrainSwitchOpen(true)}
-                        className="size-10 shrink-0 cursor-pointer touch-manipulation rounded-full px-0 text-[11px] font-semibold md:h-7 md:w-auto md:px-2.5"
+                        className="hidden shrink-0 cursor-pointer touch-manipulation rounded-full px-2.5 text-[11px] font-semibold md:inline-flex md:h-7"
                       >
-                        <ArrowLeftRight className="size-3.5 md:size-3" aria-hidden="true" />
-                        <span className="hidden md:inline">Ubah</span>
+                        <ArrowLeftRight className="size-3" aria-hidden="true" />
+                        <span>Ubah</span>
                       </Button>
                     )}
                     <Button
@@ -3804,7 +3930,7 @@ export default function App() {
                       variant="secondary"
                       size="xs"
                       onClick={handleStopTracking}
-                      className="h-10 shrink-0 cursor-pointer touch-manipulation rounded-full px-3 text-[11px] font-semibold md:h-7 md:px-2.5"
+                      className="min-h-10 shrink-0 cursor-pointer touch-manipulation rounded-full px-3 text-[11px] font-semibold md:h-7 md:min-h-0 md:px-2.5"
                     >
                       Selesai
                     </Button>
@@ -3859,7 +3985,7 @@ export default function App() {
                   </div>
                 )}
 
-                {/* Baris 2: Fokus utama lebar penuh — Stasiun berikutnya + Tiba */}
+                {/* Baris 2: Ringkasan ETA kompak (Berikutnya & Tujuan sudah tampil di kartu atas mobile) */}
                 <div className="mt-2">
                   {trackingProgress.isArrived ? (
                     <div className="flex items-baseline justify-between gap-2">
@@ -3871,44 +3997,20 @@ export default function App() {
                       </span>
                     </div>
                   ) : (
-                    <>
-                      <div className="flex items-baseline justify-between gap-2">
-                        <p className="flex min-w-0 items-center gap-1 text-sm font-extrabold leading-tight text-foreground">
-                          <CornerDownRight
-                            className="size-3 shrink-0 text-muted-foreground"
-                            aria-label="Berikutnya"
-                          />
-                          <span className="truncate">
-                            {trackingProgress.nextStop?.stationName ||
-                              trackingProgress.currentStop?.stationName ||
-                              activeTrackingSession.route.from?.name}
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 tabular-nums">
+                      <span className="text-xs font-extrabold text-primary">
+                        Tiba ~{trackingProgress.nextStopEtaTime || trackingProgress.etaTime}
+                        {Number.isFinite(trackingProgress.nextStopRemainingMinutes) && (
+                          <span className="ml-1 text-[11px] font-semibold text-muted-foreground">
+                            · {trackingProgress.nextStopRemainingMinutes} mnt
                           </span>
-                        </p>
-                        <span className="shrink-0 text-xs font-extrabold tabular-nums text-primary">
-                          Tiba ~{trackingProgress.nextStopEtaTime || trackingProgress.etaTime}
-                          {Number.isFinite(trackingProgress.nextStopRemainingMinutes) && (
-                            <span className="ml-1 text-[11px] font-semibold text-muted-foreground">
-                              · {trackingProgress.nextStopRemainingMinutes}m
-                            </span>
-                          )}
-                        </span>
-                      </div>
-
-                      {/* Baris 3: Tujuan akhir lebar penuh, jam Tiba tidak pernah terpotong */}
-                      <div className="mt-1.5 flex items-baseline justify-between gap-2 text-[11px] tabular-nums text-muted-foreground">
-                        <span className="flex min-w-0 items-center gap-1">
-                          <Flag className="size-3 shrink-0" aria-label="Tujuan" />
-                          <span className="truncate font-semibold text-foreground">{hudDestName}</span>
-                        </span>
-                        <span className="shrink-0">
-                          <span className="font-semibold text-foreground">
-                            ~{trackingProgress.etaTime}
-                          </span>
-                          {" · "}
-                          {trackingProgress.remainingStops} {stopUnitLabel}
-                        </span>
-                      </div>
-                    </>
+                        )}
+                      </span>
+                      <span className="shrink-0 text-[11px] font-semibold text-muted-foreground">
+                        {trackingProgress.remainingStops} {stopUnitLabel} ·{" "}
+                        <span className="text-foreground">Tiba ~{trackingProgress.etaTime}</span>
+                      </span>
+                    </div>
                   )}
                 </div>
 
