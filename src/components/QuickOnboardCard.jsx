@@ -137,13 +137,13 @@ export default function QuickOnboardCard({
   const [showManualStation, setShowManualStation] = useState(false);
   const [manualQuery, setManualQuery] = useState("");
   const [filterQuery, setFilterQuery] = useState("");
-  const trackRef = useRef(null);
+  const listRef = useRef(null);
   const chromeSwipeRef = useRef(null);
+  const wheelLockRef = useRef(0);
   const firstSlideId = slides[0]?.station?.id || "";
 
   useEffect(() => {
     setSlideIdx(0);
-    if (trackRef.current) trackRef.current.scrollLeft = 0;
   }, [firstSlideId, slides.length, modeFilter]);
 
   useEffect(() => {
@@ -162,6 +162,7 @@ export default function QuickOnboardCard({
 
   useEffect(() => {
     setFilterQuery("");
+    if (listRef.current) listRef.current.scrollTop = 0;
   }, [activeStation?.id]);
 
   const manualResults = useMemo(() => {
@@ -204,42 +205,46 @@ export default function QuickOnboardCard({
     if (slides.length <= 1) return;
     const clamped = Math.max(0, Math.min(slides.length - 1, idx));
     setSlideIdx(clamped);
-    const el = trackRef.current;
-    if (!el) return;
-    const reduceMotion =
-      typeof window !== "undefined" &&
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    el.scrollTo({
-      left: clamped * el.clientWidth,
-      behavior: reduceMotion ? "auto" : "smooth",
-    });
+    if (listRef.current) listRef.current.scrollTop = 0;
   };
 
-  const handleTrackScroll = () => {
-    const el = trackRef.current;
-    if (!el || el.clientWidth <= 0) return;
-    const nextIdx = Math.max(
-      0,
-      Math.min(slides.length - 1, Math.round(el.scrollLeft / el.clientWidth))
-    );
-    if (nextIdx !== slideIdx) setSlideIdx(nextIdx);
+  // Pointer Events: jalan untuk sentuhan, mouse (DevTools Responsive), dan pen.
+  const handleSwipePointerDown = (e) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    chromeSwipeRef.current = { x: e.clientX, y: e.clientY, swiped: false };
   };
 
-  const handleChromeTouchStart = (e) => {
-    const t = e.touches?.[0];
-    chromeSwipeRef.current = t ? { x: t.clientX, y: t.clientY } : null;
-  };
-
-  const handleChromeTouchEnd = (e) => {
+  const handleSwipePointerUp = (e) => {
     const start = chromeSwipeRef.current;
-    chromeSwipeRef.current = null;
     if (!start || slides.length <= 1) return;
-    const t = e.changedTouches?.[0];
-    if (!t) return;
-    const dx = t.clientX - start.x;
-    const dy = t.clientY - start.y;
-    if (Math.abs(dx) < 36 || Math.abs(dx) <= Math.abs(dy) * 1.3) return;
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+    if (Math.abs(dx) < 36 || Math.abs(dx) <= Math.abs(dy) * 1.3) {
+      chromeSwipeRef.current = null;
+      return;
+    }
+    // Tandai swipe agar klik di baris koridor tidak ikut memulai tracking.
+    chromeSwipeRef.current = { ...start, swiped: true };
     goToSlide(dx < 0 ? safeIdx + 1 : safeIdx - 1);
+  };
+
+  const handleSwipeClickCapture = (e) => {
+    if (chromeSwipeRef.current?.swiped) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    chromeSwipeRef.current = null;
+  };
+
+  // Geser horizontal trackpad / Shift+scroll.
+  const handleSwipeWheel = (e) => {
+    if (slides.length <= 1) return;
+    const dx = e.deltaX || (e.shiftKey ? e.deltaY : 0);
+    if (Math.abs(dx) < 30 || Math.abs(dx) <= Math.abs(e.shiftKey ? 0 : e.deltaY)) return;
+    const now = Date.now();
+    if (now - wheelLockRef.current < 450) return;
+    wheelLockRef.current = now;
+    goToSlide(dx > 0 ? safeIdx + 1 : safeIdx - 1);
   };
 
   return (
@@ -247,13 +252,16 @@ export default function QuickOnboardCard({
       size="sm"
       role="region"
       aria-label="Sudah di transportasi"
+      onPointerDown={handleSwipePointerDown}
+      onPointerUp={handleSwipePointerUp}
+      onPointerCancel={() => {
+        chromeSwipeRef.current = null;
+      }}
+      onClickCapture={handleSwipeClickCapture}
+      onWheel={handleSwipeWheel}
       className="flex max-h-[min(46dvh,370px)] flex-col gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card/95 py-0 shadow-lg ring-0 backdrop-blur-md"
     >
-      <div
-        onTouchStart={handleChromeTouchStart}
-        onTouchEnd={handleChromeTouchEnd}
-        className="shrink-0 bg-muted/40"
-      >
+      <div className="shrink-0 bg-muted/40">
         <CardHeader className="flex flex-row items-center justify-between gap-1.5 px-3 py-2">
           <div className="flex min-w-0 items-center gap-2">
             {activeStation && !quickOnboard.locating ? (
@@ -543,107 +551,87 @@ export default function QuickOnboardCard({
             </div>
           ) : (
             <div
-              ref={trackRef}
-              onScroll={handleTrackScroll}
-              className="ptj-no-scrollbar flex min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden overscroll-x-contain"
+              ref={listRef}
+              className="min-h-0 flex-1 select-none overflow-y-auto overscroll-contain touch-pan-y px-3 py-2"
             >
-              {slides.map((slide, idx) => {
-                const groups =
-                  idx === safeIdx
-                    ? corridorGroups
-                    : groupQuickOnboardByCorridor(slide.options || []).sort((a, b) =>
-                        Boolean(a.movedTowardNextStop) !== Boolean(b.movedTowardNextStop)
-                          ? a.movedTowardNextStop
-                            ? -1
-                            : 1
-                          : 0
-                      );
-                return (
-                  <div
-                    key={slide.station.id}
-                    className="h-full w-full shrink-0 snap-start snap-always overflow-y-auto overscroll-y-contain px-3 py-2"
-                  >
-                    {groups.length > 0 ? (
-                      <div className="space-y-1.5">
-                        {groups.map((grp) => (
-                          <button
-                            key={grp.key}
-                            type="button"
-                            onClick={() =>
-                              onConfirm?.(grp.selectedOption, null, {
-                                shortTurnWarning: grp.shortTurnWarning,
-                                shortTurnStopId: grp.shortTurnStopId,
-                                corridorStops: grp.longestOption?.stops || null,
-                              })
-                            }
-                            className="flex min-h-12 w-full cursor-pointer touch-manipulation flex-col gap-1 rounded-xl border border-border/70 bg-background/70 px-2.5 py-2 text-left transition-colors hover:bg-muted/60 active:bg-muted"
-                          >
-                            <div className="flex w-full items-center justify-between gap-2">
-                              <div className="flex min-w-0 flex-1 items-center gap-2">
-                                <ModeRingBadge
-                                  mode={grp.line?.mode || "krl"}
-                                  line={grp.line}
-                                  size="xs"
-                                />
-                                <div className="min-w-0 flex-1">
-                                  <div className="flex flex-wrap items-center gap-1.5">
-                                    <span className="truncate text-xs font-bold text-foreground">
-                                      {formatQuickOnboardDirection(grp.corridorLabel)}
-                                    </span>
-                                    {grp.movedTowardNextStop && (
-                                      <Badge
-                                        variant="secondary"
-                                        className="h-4 shrink-0 px-1.5 text-[10px] font-bold text-primary"
-                                      >
-                                        Searah GPS
-                                      </Badge>
-                                    )}
-                                  </div>
-                                  <p className="flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground">
-                                    {grp.nextStopName && (
-                                      <CornerDownRight
-                                        className="size-3 shrink-0"
-                                        aria-label="Berikutnya"
-                                      />
-                                    )}
-                                    <span className="truncate">
-                                      {grp.nextStopName || grp.lineName}
-                                      {grp.nextStopName && grp.lineName
-                                        ? ` · ${grp.lineName.replace("Commuter Line ", "")}`
-                                        : ""}
-                                    </span>
-                                  </p>
-                                </div>
-                              </div>
-                              <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-primary">
-                                <Navigation className="size-3.5 fill-current" aria-hidden="true" />
-                                GPS
+              {corridorGroups.length > 0 ? (
+                <div className="space-y-1.5">
+                  {corridorGroups.map((grp) => (
+                    <button
+                      key={grp.key}
+                      type="button"
+                      onClick={() =>
+                        onConfirm?.(grp.selectedOption, null, {
+                          shortTurnWarning: grp.shortTurnWarning,
+                          shortTurnStopId: grp.shortTurnStopId,
+                          corridorStops: grp.longestOption?.stops || null,
+                        })
+                      }
+                      className="flex min-h-12 w-full cursor-pointer touch-manipulation flex-col gap-1 rounded-xl border border-border/70 bg-background/70 px-2.5 py-2 text-left transition-colors hover:bg-muted/60 active:bg-muted"
+                    >
+                      <div className="flex w-full items-center justify-between gap-2">
+                        <div className="flex min-w-0 flex-1 items-center gap-2">
+                          <ModeRingBadge
+                            mode={grp.line?.mode || "krl"}
+                            line={grp.line}
+                            size="xs"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="truncate text-xs font-bold text-foreground">
+                                {formatQuickOnboardDirection(grp.corridorLabel)}
                               </span>
+                              {grp.movedTowardNextStop && (
+                                <Badge
+                                  variant="secondary"
+                                  className="h-4 shrink-0 px-1.5 text-[10px] font-bold text-primary"
+                                >
+                                  Searah GPS
+                                </Badge>
+                              )}
                             </div>
+                            <p className="flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground">
+                              {grp.nextStopName && (
+                                <CornerDownRight
+                                  className="size-3 shrink-0"
+                                  aria-label="Berikutnya"
+                                />
+                              )}
+                              <span className="truncate">
+                                {grp.nextStopName || grp.lineName}
+                                {grp.nextStopName && grp.lineName
+                                  ? ` · ${grp.lineName.replace("Commuter Line ", "")}`
+                                  : ""}
+                              </span>
+                            </p>
+                          </div>
+                        </div>
+                        <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-primary">
+                          <Navigation className="size-3.5 fill-current" aria-hidden="true" />
+                          GPS
+                        </span>
+                      </div>
 
-                            {grp.shortTurnWarning && (
-                              <p className="flex items-center gap-1 text-[11px] font-semibold leading-snug text-status-warn">
-                                <AlertTriangle className="size-3 shrink-0" aria-hidden="true" />
-                                <span>{grp.shortTurnWarning}</span>
-                              </p>
-                            )}
-                          </button>
-                        ))}
-                      </div>
-                    ) : idx === safeIdx && filterQuery.trim() ? (
-                      <div className="rounded-xl border border-border/70 bg-muted/40 px-3 py-2.5 text-center text-xs text-muted-foreground">
-                        Tidak ada koridor cocok dengan{" "}
-                        <span className="font-semibold text-foreground">“{filterQuery.trim()}”</span>{" "}
-                        di {slide.station.name}.
-                      </div>
-                    ) : (
-                      <div className="rounded-xl border border-border/70 bg-muted/40 px-3 py-2.5 text-center text-xs text-muted-foreground">
-                        Belum ada keberangkatan aktif di sekitar {slide.station.name} saat ini.
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
+                      {grp.shortTurnWarning && (
+                        <p className="flex items-center gap-1 text-[11px] font-semibold leading-snug text-status-warn">
+                          <AlertTriangle className="size-3 shrink-0" aria-hidden="true" />
+                          <span>{grp.shortTurnWarning}</span>
+                        </p>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              ) : filterQuery.trim() ? (
+                <div className="rounded-xl border border-border/70 bg-muted/40 px-3 py-2.5 text-center text-xs text-muted-foreground">
+                  Tidak ada koridor cocok dengan{" "}
+                  <span className="font-semibold text-foreground">“{filterQuery.trim()}”</span>{" "}
+                  di {currentSlide?.station?.name}.
+                </div>
+              ) : (
+                <div className="rounded-xl border border-border/70 bg-muted/40 px-3 py-2.5 text-center text-xs text-muted-foreground">
+                  Belum ada keberangkatan aktif di sekitar {currentSlide?.station?.name} saat ini.
+                </div>
+              )}
             </div>
           )}
 
@@ -653,8 +641,6 @@ export default function QuickOnboardCard({
             const neighbor = slides[targetIdx];
             return (
               <div
-                onTouchStart={handleChromeTouchStart}
-                onTouchEnd={handleChromeTouchEnd}
                 className="flex shrink-0 items-center justify-between gap-2 border-t border-border/50 bg-muted/25 px-3 py-0.5"
               >
                 {slides.length > 4 ? (
