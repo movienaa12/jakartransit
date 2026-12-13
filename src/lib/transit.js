@@ -4741,7 +4741,12 @@ function matchStationOnLine(name, line, stationById) {
 
 // Bangun urutan jadwal pemberhentian dari stasiun saat ini hingga stasiun akhir kereta/bus
 // untuk ditampilkan saat pengguna mengetuk salah satu baris keberangkatan di papan stasiun.
-export function getDepartureTripStops(station, row, group, { stationById = {}, lineById = {} } = {}) {
+export function getDepartureTripStops(
+  station,
+  row,
+  group,
+  { stationById = {}, lineById = {}, includeContinuation = false } = {}
+) {
   if (!station || !row || !group) return null;
   const line = lineById[group.lineId] || null;
   const speedKmh =
@@ -4854,6 +4859,79 @@ export function getDepartureTripStops(station, row, group, { stationById = {}, l
                 }`,
             }
             : null;
+
+        // Sambungkan kelanjutan Full Racket KRL Cikarang melewati Kampung Bandan menuju lintas
+        // Pasar Senen/Jatinegara/Klender/Cikarang saat diminta (mis. Quick Onboard / Live Tracking).
+        if (
+          includeContinuation &&
+          line?.id === "krl-C" &&
+          continuation?.tid &&
+          stops.length > 0 &&
+          stops[stops.length - 1].station.id === KRL_C_KPB_ID
+        ) {
+          const contAllHits =
+            idx?.[String(continuation.tid)] || idx?.[String(continuation.tid).toUpperCase()] || [];
+          const contDestSt = matchStationOnLine(continuation.dest, line, stationById);
+          const contDestKey = canonicalStationKey(continuation.dest);
+          const contRawHits = contAllHits.filter((h) => {
+            if (h.lineId && h.lineId !== "krl-C") return false;
+            if (contDestKey && h.dest && canonicalStationKey(h.dest) !== contDestKey) return false;
+            return true;
+          });
+          if (contRawHits.length > 0) {
+            const kpbStop = stops[stops.length - 1];
+            const kpbMin = Math.round(kpbStop.sec / 60) % 1440;
+            const contNorm = contRawHits
+              .map((h) => {
+                let m = h.min;
+                if (m < kpbMin - 360) m += 1440;
+                return { sid: h.sid, min: m };
+              })
+              .sort((a, b) => a.min - b.min);
+            const kpbContIdx = contNorm.findIndex((h) => h.sid === KRL_C_KPB_ID);
+            const startContIdx = kpbContIdx >= 0 ? kpbContIdx + 1 : 0;
+            const contStops = [];
+            const contSeen = new Set(seen);
+            contSeen.add(KRL_C_KPB_ID);
+            for (let i = startContIdx; i < contNorm.length; i++) {
+              const h = contNorm[i];
+              if (contSeen.has(h.sid)) break;
+              const st = stationById[h.sid];
+              if (!st || !isStationOperational(st)) continue;
+              if (lineStationSet && !lineStationSet.has(h.sid) && h.sid !== contDestSt?.id) continue;
+              const prevStop = contStops.length > 0 ? contStops[contStops.length - 1] : kpbStop;
+              let sec = h.min * 60;
+              if (sec < prevStop.sec) sec += 86400;
+              if (!isPlausibleHop(prevStop, st, sec)) continue;
+              contSeen.add(h.sid);
+              contStops.push({
+                station: st,
+                sec,
+                time: clockOf(sec),
+                exact: true,
+                continuationStop: true,
+                continuationTrainId: continuation.tid,
+              });
+              if (contDestSt && h.sid === contDestSt.id) break;
+            }
+            if (contDestSt && !contSeen.has(contDestSt.id) && contStops.length > 0) {
+              const prev = contStops[contStops.length - 1];
+              const arrSec = prev.sec + estimateHopSec(prev.station, contDestSt);
+              contStops.push({
+                station: contDestSt,
+                sec: arrSec,
+                time: clockOf(arrSec),
+                exact: false,
+                continuationStop: true,
+                continuationTrainId: continuation.tid,
+              });
+            }
+            if (contStops.length > 0) {
+              stops.push(...contStops);
+              continuation.stops = contStops;
+            }
+          }
+        }
 
         if (stops.length >= 2) {
           return {

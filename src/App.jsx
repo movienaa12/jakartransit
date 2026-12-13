@@ -47,7 +47,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Select,
   SelectContent,
@@ -169,13 +168,16 @@ function removeStorage(key) {
 const TRACKING_SNAPSHOT_THROTTLE_MS = 8000;
 
 function formatTrackingRouteCode(session, progress) {
-  if (session?.trainId) return `KA ${session.trainId}`;
   const legs = session?.route?.legs || [];
-  const currLegIdx = progress?.currentStop?.legIndex;
+  const currLegIdx = Number.isInteger(progress?.activeLegIndex)
+    ? progress.activeLegIndex
+    : progress?.currentStop?.legIndex;
   const activeLeg =
     (Number.isInteger(currLegIdx) && legs[currLegIdx]?.type === "ride"
       ? legs[currLegIdx]
       : legs.find((l) => l.type === "ride")) || null;
+  const activeTrainId = activeLeg?.trainId || session?.trainId;
+  if (activeTrainId) return `KA ${activeTrainId}`;
   const line = activeLeg?.line || null;
   if (!line) return "";
   const vis = getLineVisual(line, line.mode);
@@ -190,7 +192,9 @@ function formatTrackingRouteCode(session, progress) {
 
 function getTrackingStopUnit(session, progress) {
   const legs = session?.route?.legs || [];
-  const currLegIdx = progress?.currentStop?.legIndex;
+  const currLegIdx = Number.isInteger(progress?.activeLegIndex)
+    ? progress.activeLegIndex
+    : progress?.currentStop?.legIndex;
   const activeLeg =
     (Number.isInteger(currLegIdx) && legs[currLegIdx]?.type === "ride"
       ? legs[currLegIdx]
@@ -504,6 +508,7 @@ export default function App() {
     "wakeLock" in navigator &&
     typeof navigator.wakeLock?.request === "function";
   const [keepScreenOn, setKeepScreenOn] = useState(false);
+  const [mapStyleOpen, setMapStyleOpen] = useState(false);
   const [quickOnboard, setQuickOnboard] = useState({
     open: false,
     locating: false,
@@ -1704,6 +1709,7 @@ export default function App() {
   const handleOpenQuickOnboard = useCallback(() => {
     if (!data) return;
     setNearbyRadar((prev) => (prev.open ? { ...prev, open: false } : prev));
+    setMapStyleOpen(false);
     setSheetOpen(false);
     if (!navigator.geolocation) {
       setQuickOnboard({
@@ -1770,7 +1776,11 @@ export default function App() {
           }
         }
 
-        const detected = findQuickOnboardStation(fullData.stations, lat, lng);
+        const detected = findQuickOnboardStation(fullData.stations, lat, lng, {
+          lines: fullData.lines,
+          stationById: fullStationById,
+          maxClusterStations: 8,
+        });
         if (!detected.ok) {
           setQuickOnboard({
             open: true,
@@ -1798,6 +1808,7 @@ export default function App() {
             now,
             userCoords,
             distanceMeters: item.meters,
+            corridorMatch: detected.corridorMatch,
           }),
         }));
         const primaryOptions = slides[0]?.options || [];
@@ -1954,6 +1965,7 @@ export default function App() {
         arrivalSec: null,
         isAtHub: true,
         isBusToRail: Boolean(qht.isBusToRail),
+        hasArrivedAtAlightStop: Boolean(qht.hasArrivedAtAlightStop),
         walkMinutes: qht.walkMinutes || null,
         alightStopName: qht.alightStopName || null,
       };
@@ -2407,7 +2419,9 @@ export default function App() {
         }
       }
       if (e.key === "Escape" && !aboutOpen) {
-        if (selectedStationId) {
+        if (mapStyleOpen) {
+          setMapStyleOpen(false);
+        } else if (selectedStationId) {
           setSelectedStationId(null);
           mapApiRef.current?.clearHighlights();
           setHash("");
@@ -2422,7 +2436,7 @@ export default function App() {
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [aboutOpen, selectedLineId, selectedStationId, sheetOpen, tab]);
+  }, [aboutOpen, mapStyleOpen, selectedLineId, selectedStationId, sheetOpen, tab]);
 
   const handleModeChange = (nextMode) => {
     setMode(nextMode);
@@ -2495,6 +2509,7 @@ export default function App() {
   const fetchNearbyRadar = useCallback(
     ({ preferredStationId = null, modeFilter = mode } = {}) => {
       if (!data || trackingSessionRef.current) return;
+      setMapStyleOpen(false);
       if (!navigator.geolocation) {
         setNearbyRadar((prev) => ({
           ...prev,
@@ -3563,19 +3578,52 @@ export default function App() {
                 "Tujuan"
               : stationById[destId]?.name || "Tujuan";
             const isArrived = isActiveTrip && Boolean(trackingProgress.isArrived);
-            const isWalkPhase =
+            const activeWalkTransfer = isActiveTrip
+              ? (() => {
+                  const handoff = trackingProgress.transitHandoff;
+                  if (handoff?.phase !== "at_station") return null;
+                  const tr = activeTrackingSession.transfers?.[handoff.transferIndex];
+                  if (!tr || !tr.alightStation || !tr.boardStation) return null;
+                  if (tr.alightStation.id === tr.boardStation.id) return null;
+                  const passedIdx = trackingProgress.passedStopIndex ?? 0;
+                  if (passedIdx < tr.alightStopIndex || passedIdx >= tr.stopIndex) return null;
+                  const walkLeg = (activeTrackingSession.route?.legs || []).find(
+                    (l, idx) => l.type === "walk" && idx > tr.fromLegIndex && idx < tr.toLegIndex
+                  );
+                  return {
+                    hubName: shortTransitHubName(tr.boardStation.name),
+                    walkMinutes: walkLeg?.minutes || 3,
+                  };
+                })()
+              : null;
+            const isTransferWalkPhase =
               isActiveTrip &&
               !isArrived &&
               ((simState.active && simState.guidance?.kind === "walk") ||
-                (hubTransitMeta?.isBusToRail && hubTransitMeta?.isAtHub));
-            const walkHubName = shortTransitHubName(
-              hubTransitStation?.name || simState.guidance?.title || ""
-            );
-            const walkMins = hubTransitMeta?.walkMinutes || 3;
+                Boolean(activeWalkTransfer) ||
+                Boolean(
+                  hubTransitMeta?.isBusToRail &&
+                    hubTransitMeta?.isAtHub &&
+                    hubTransitMeta?.hasArrivedAtAlightStop
+                ));
+            const walkHubName =
+              activeWalkTransfer?.hubName ||
+              shortTransitHubName(
+                hubTransitStation?.name || simState.guidance?.title || ""
+              );
+            const walkMins =
+              activeWalkTransfer?.walkMinutes || hubTransitMeta?.walkMinutes || 3;
+            const topRowLabel = isActiveTrip
+              ? isArrived
+                ? "Status"
+                : isTransferWalkPhase
+                  ? "Transit"
+                  : "Berikutnya"
+              : "Asal";
             const topRowText = isActiveTrip
               ? isArrived
                 ? `Tiba di ${destName}`
-                : isWalkPhase
+                : isTransferWalkPhase
                   ? `Jalan kaki ke ${walkHubName || "hub"} · ~${walkMins} mnt`
                   : trackingProgress.nextStop?.stationName ||
                     trackingProgress.currentStop?.stationName ||
@@ -3602,7 +3650,7 @@ export default function App() {
                   }`}
               >
                 <div className="min-w-0 flex-1">
-                  <div className="flex min-w-0 items-center gap-2.5 py-1.5">
+                  <div className="flex min-w-0 items-center gap-2.5 py-1">
                     {isActiveTrip && isArrived ? (
                       <CheckCircle2
                         className="size-4 shrink-0 text-primary"
@@ -3619,14 +3667,19 @@ export default function App() {
                         <circle cx="8" cy="8" r="3" className="fill-primary" />
                       </svg>
                     )}
-                    <p className="min-w-0 flex-1 truncate text-[13px] font-bold leading-snug text-foreground">
-                      {topRowText}
-                    </p>
+                    <div className="min-w-0 flex-1">
+                      <span className="block text-[10px] font-semibold leading-none text-muted-foreground">
+                        {topRowLabel}
+                      </span>
+                      <p className="mt-0.5 truncate text-[13px] font-bold leading-snug text-foreground">
+                        {topRowText}
+                      </p>
+                    </div>
                   </div>
 
                   <div className="ml-6.5 border-t border-border/60" aria-hidden="true" />
 
-                  <div className="flex min-w-0 items-center gap-2.5 py-1.5">
+                  <div className="flex min-w-0 items-center gap-2.5 py-1">
                     <svg
                       viewBox="0 0 16 16"
                       className="size-4 shrink-0"
@@ -3636,9 +3689,14 @@ export default function App() {
                       <circle cx="8" cy="8" r="7.5" className="fill-destructive" />
                       <circle cx="8" cy="8" r="3" className="fill-card" />
                     </svg>
-                    <p className="min-w-0 flex-1 truncate text-[13px] font-semibold leading-snug text-muted-foreground">
-                      {destName}
-                    </p>
+                    <div className="min-w-0 flex-1">
+                      <span className="block text-[10px] font-semibold leading-none text-muted-foreground">
+                        Tujuan
+                      </span>
+                      <p className="mt-0.5 truncate text-[13px] font-semibold leading-snug text-muted-foreground">
+                        {destName}
+                      </p>
+                    </div>
                   </div>
                 </div>
 
@@ -3975,7 +4033,7 @@ export default function App() {
                   </div>
                 )}
 
-                {/* Baris 2: Ringkasan ETA kompak (Berikutnya & Tujuan sudah tampil di kartu atas mobile) */}
+                {/* Baris 2: Pemberhentian berikutnya + ringkasan ETA */}
                 <div className="mt-2">
                   {trackingProgress.isArrived ? (
                     <div className="flex items-baseline justify-between gap-2">
@@ -3986,22 +4044,34 @@ export default function App() {
                         {trackingProgress.etaTime}
                       </span>
                     </div>
-                  ) : (
-                    <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 tabular-nums">
-                      <span className="text-xs font-extrabold text-primary">
-                        Tiba ~{trackingProgress.nextStopEtaTime || trackingProgress.etaTime}
-                        {Number.isFinite(trackingProgress.nextStopRemainingMinutes) && (
-                          <span className="ml-1 text-[11px] font-semibold text-muted-foreground">
-                            · {trackingProgress.nextStopRemainingMinutes} mnt
+                  ) : (() => {
+                    const hudNextStopName =
+                      trackingProgress.nextStop?.stationName ||
+                      trackingProgress.currentStop?.stationName ||
+                      null;
+                    return (
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 tabular-nums">
+                        <span className="flex min-w-0 items-baseline gap-1 text-xs font-extrabold text-primary">
+                          {hudNextStopName && (
+                            <span className="truncate text-foreground">{hudNextStopName}</span>
+                          )}
+                          <span className="shrink-0">
+                            {hudNextStopName ? "· " : ""}Tiba ~
+                            {trackingProgress.nextStopEtaTime || trackingProgress.etaTime}
                           </span>
-                        )}
-                      </span>
-                      <span className="shrink-0 text-[11px] font-semibold text-muted-foreground">
-                        {trackingProgress.remainingStops} {stopUnitLabel} ·{" "}
-                        <span className="text-foreground">Tiba ~{trackingProgress.etaTime}</span>
-                      </span>
-                    </div>
-                  )}
+                          {Number.isFinite(trackingProgress.nextStopRemainingMinutes) && (
+                            <span className="shrink-0 text-[11px] font-semibold text-muted-foreground">
+                              · {trackingProgress.nextStopRemainingMinutes} mnt
+                            </span>
+                          )}
+                        </span>
+                        <span className="shrink-0 text-[11px] font-semibold text-muted-foreground">
+                          {trackingProgress.remainingStops} {stopUnitLabel} ·{" "}
+                          <span className="text-foreground">Tiba ~{trackingProgress.etaTime}</span>
+                        </span>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 {/* Pilihan kereta lanjutan terdekat (multi-leg) dalam 1 daftar terpadu tanpa kotak bertumpuk */}
@@ -4173,6 +4243,193 @@ export default function App() {
             </div>
           )}
 
+        {/* Kartu Overlay Gaya Peta & Legenda (offset identik dengan QuickOnboardCard, NearbyRadarCard, dan Live Tracking HUD) */}
+        {mapStyleOpen && (!isMobile || !sheetOpen) && (
+          <div
+            role="dialog"
+            aria-label="Gaya peta dan legenda"
+            className="ptj-scroll absolute right-16 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-3 z-30 max-h-[min(64dvh,460px)] max-w-sm overflow-y-auto overscroll-contain rounded-3xl border border-border/80 bg-card/95 p-3.5 shadow-lg backdrop-blur-md md:top-3 md:right-16 md:bottom-auto md:left-auto md:w-96"
+          >
+            <div className="space-y-3.5">
+              {/* Bagian 1: Gaya Peta (paling sering diubah) */}
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-foreground">Gaya peta</span>
+                <div className="flex items-center gap-1.5">
+                  <Select value={basemap} onValueChange={setBasemap}>
+                    <SelectTrigger
+                      size="sm"
+                      aria-label="Pilih gaya basemap"
+                      className="w-36 rounded-xl bg-background text-xs"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent position="popper" className="z-50">
+                      <SelectItem value="light">Terang</SelectItem>
+                      <SelectItem value="dark">Gelap</SelectItem>
+                      <SelectItem value="positron">Kalem (3D)</SelectItem>
+                      <SelectItem value="bright">Cerah (3D)</SelectItem>
+                      <SelectItem value="liberty">Modern (3D)</SelectItem>
+                      <SelectItem value="dark3d">Gelap (3D)</SelectItem>
+                      <SelectItem value="osm">OpenStreetMap</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Tutup gaya peta dan legenda"
+                    onClick={() => setMapStyleOpen(false)}
+                    className="size-9 shrink-0 cursor-pointer touch-manipulation rounded-full text-muted-foreground hover:text-foreground md:size-8"
+                  >
+                    <X className="size-4 md:size-3.5" aria-hidden="true" />
+                  </Button>
+                </div>
+              </div>
+
+              <Separator />
+
+              {/* Bagian 2: Simbol Peta & Stasiun Transit */}
+              <div>
+                <p className="mb-2.5 text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
+                  Legenda Stasiun &amp; Transfer
+                </p>
+                <ul className="space-y-2.5 text-xs">
+                  <li className="flex items-center gap-3">
+                    <span aria-hidden="true" className="flex w-10 shrink-0 items-center justify-center">
+                      <span className="h-1.5 w-8 rounded-full bg-primary" />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block font-bold text-foreground">Lin Transportasi Umum</span>
+                    </span>
+                  </li>
+
+                  <li className="flex items-center gap-3">
+                    <span aria-hidden="true" className="flex w-10 shrink-0 items-center justify-center">
+                      <span className="size-3 rounded-full border-[3px] border-primary bg-card" />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block font-bold text-foreground">Stasiun Kereta Api</span>
+                    </span>
+                  </li>
+
+                  <li className="flex items-center gap-3">
+                    <span aria-hidden="true" className="flex w-10 shrink-0 items-center justify-center">
+                      <span className="flex size-4 items-center justify-center rounded-full border-2 border-foreground bg-card">
+                        <span className="size-1.5 rounded-full bg-primary" />
+                      </span>
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block font-bold text-foreground">Stasiun Awal / Akhir</span>
+                    </span>
+                  </li>
+
+                  <li className="flex items-start gap-3">
+                    <span
+                      aria-hidden="true"
+                      className="mt-0.5 flex w-10 shrink-0 items-center justify-center"
+                    >
+                      <span className="inline-flex items-center gap-1 rounded-full border-2 border-foreground bg-card px-1.5 py-0.5">
+                        <span className="size-2 rounded-full bg-line-krl-b" />
+                        <span className="size-2 rounded-full bg-line-krl-c" />
+                      </span>
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block font-bold text-foreground">Stasiun Transit</span>
+                      <span className="block text-xs leading-snug text-muted-foreground">
+                        Tidak perlu keluar bangunan stasiun
+                      </span>
+                    </span>
+                  </li>
+
+                  <li className="flex items-center gap-3">
+                    <span aria-hidden="true" className="flex w-10 shrink-0 items-center justify-center">
+                      <span className="size-3 rounded-full border-2 border-dashed border-muted-foreground/70 bg-muted" />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block font-bold text-muted-foreground">
+                        Stasiun Belum Beroperasi
+                      </span>
+                    </span>
+                  </li>
+
+                  {MODE_ORDER.includes("bsd") && (
+                    <li className="flex items-center gap-3">
+                      <span aria-hidden="true" className="flex w-10 shrink-0 items-center justify-center">
+                        <span className="flex size-4.5 items-center justify-center rounded-[5px] bg-chart-4 text-primary-foreground">
+                          <ModeIcon mode="bsd" className="size-3" />
+                        </span>
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block font-bold text-foreground">Halte BSD Link</span>
+                      </span>
+                    </li>
+                  )}
+                </ul>
+              </div>
+
+              <Separator />
+
+              {/* Bagian 3: Jalur Transit Aktif (collapsible agar kartu tetap ringkas) */}
+              <div>
+                <button
+                  type="button"
+                  aria-expanded={showLegendLines}
+                  onClick={() => setShowLegendLines((v) => !v)}
+                  className="flex min-h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-1.5 py-1 text-left transition-colors hover:bg-muted/70"
+                >
+                  <span className="text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
+                    Jalur Transit ({(data?.lines || []).length})
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary">
+                    {showLegendLines ? "Tutup" : "Lihat"}
+                    {showLegendLines ? (
+                      <ChevronUp className="size-3.5" aria-hidden="true" />
+                    ) : (
+                      <ChevronDown className="size-3.5" aria-hidden="true" />
+                    )}
+                  </span>
+                </button>
+                {showLegendLines && (
+                  <ul className="mt-2 grid grid-cols-2 gap-1.5 text-xs font-medium text-foreground">
+                    {(data?.lines || [])
+                      .slice()
+                      .sort(sortLines)
+                      .map((l) => (
+                        <li key={l.id}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMapStyleOpen(false);
+                              handleSelectLine(l.id, { keepOpen: false });
+                            }}
+                            className="flex min-h-9 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-xl px-1.5 py-1 text-left transition-colors hover:bg-muted"
+                          >
+                            <ModeRingBadge mode={l.mode} line={l} size="xs" />
+                            <span className="truncate">
+                              {getLineDisplayName(l)
+                                .replace("Commuter Line ", "")
+                                .replace("MRT Jakarta ", "MRT ")
+                                .replace("LRT Jabodebek ", "LRT ")
+                                .replace("LRT Jakarta ", "LRTJ ")
+                                .replace("BSD Link ", "")}
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                  </ul>
+                )}
+              </div>
+
+              {stats && (
+                <p className="border-t border-border/60 pt-2 text-xs tabular-nums text-muted-foreground">
+                  {stats.totalLines} jalur · {stats.railStations} stasiun
+                  {stats.tjHaltes > 0 ? ` · ${stats.tjHaltes} halte` : ""}
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Kontrol Mengambang Peta (kanan bawah di atas dock untuk mobile, kanan atas di desktop) */}
         <div
           className="absolute right-3 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] z-20 flex flex-col gap-2 [@media(max-height:520px)]:flex-row [@media(max-height:520px)]:items-end md:top-3 md:bottom-auto md:flex-col"
@@ -4316,7 +4573,7 @@ export default function App() {
             />
           </div>
 
-          {/* Tampilkan semua + Popover Legenda & Basemap */}
+          {/* Tampilkan semua + Toggle Overlay Legenda & Basemap */}
           <div className="flex flex-col overflow-hidden rounded-2xl border border-border/80 bg-card/95 shadow-md backdrop-blur-md md:rounded-xl">
             <Button
               type="button"
@@ -4330,189 +4587,31 @@ export default function App() {
               <Maximize2 className="size-4" aria-hidden="true" />
             </Button>
             <Separator />
-            <Popover>
-              <PopoverTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  title="Legenda & gaya peta"
-                  aria-label="Buka legenda dan gaya peta"
-                  className="size-11 cursor-pointer rounded-none text-foreground hover:bg-muted dark:hover:bg-muted md:size-10"
-                >
-                  <Layers className="size-4" aria-hidden="true" />
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent
-                align="end"
-                side="left"
-                sideOffset={8}
-                className="ptj-scroll max-h-[76vh] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-3xl border border-border bg-popover p-4 shadow-xl"
-              >
-                <div className="space-y-3.5">
-                  {/* Bagian 1: Gaya Peta (paling sering diubah) */}
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-foreground">Gaya peta</span>
-                    <Select value={basemap} onValueChange={setBasemap}>
-                      <SelectTrigger
-                        size="sm"
-                        aria-label="Pilih gaya basemap"
-                        className="w-36 rounded-xl bg-background text-xs"
-                      >
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent position="popper" className="z-50">
-                        <SelectItem value="light">Terang</SelectItem>
-                        <SelectItem value="dark">Gelap</SelectItem>
-                        <SelectItem value="positron">Kalem (3D)</SelectItem>
-                        <SelectItem value="bright">Cerah (3D)</SelectItem>
-                        <SelectItem value="liberty">Modern (3D)</SelectItem>
-                        <SelectItem value="dark3d">Gelap (3D)</SelectItem>
-                        <SelectItem value="osm">OpenStreetMap</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <Separator />
-
-                  {/* Bagian 2: Simbol Peta & Stasiun Transit */}
-                  <div>
-                    <p className="mb-2.5 text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
-                      Legenda Stasiun &amp; Transfer
-                    </p>
-                    <ul className="space-y-2.5 text-xs">
-                      <li className="flex items-center gap-3">
-                        <span aria-hidden="true" className="flex w-10 shrink-0 items-center justify-center">
-                          <span className="h-1.5 w-8 rounded-full bg-primary" />
-                        </span>
-                        <span className="min-w-0">
-                          <span className="block font-bold text-foreground">Lin Transportasi Umum</span>
-                        </span>
-                      </li>
-
-                      <li className="flex items-center gap-3">
-                        <span aria-hidden="true" className="flex w-10 shrink-0 items-center justify-center">
-                          <span className="size-3 rounded-full border-[3px] border-primary bg-card" />
-                        </span>
-                        <span className="min-w-0">
-                          <span className="block font-bold text-foreground">Stasiun Kereta Api</span>
-                        </span>
-                      </li>
-
-                      <li className="flex items-center gap-3">
-                        <span aria-hidden="true" className="flex w-10 shrink-0 items-center justify-center">
-                          <span className="flex size-4 items-center justify-center rounded-full border-2 border-foreground bg-card">
-                            <span className="size-1.5 rounded-full bg-primary" />
-                          </span>
-                        </span>
-                        <span className="min-w-0">
-                          <span className="block font-bold text-foreground">Stasiun Awal / Akhir</span>
-                        </span>
-                      </li>
-
-                      <li className="flex items-start gap-3">
-                        <span
-                          aria-hidden="true"
-                          className="mt-0.5 flex w-10 shrink-0 items-center justify-center"
-                        >
-                          <span className="inline-flex items-center gap-1 rounded-full border-2 border-foreground bg-card px-1.5 py-0.5">
-                            <span className="size-2 rounded-full bg-line-krl-b" />
-                            <span className="size-2 rounded-full bg-line-krl-c" />
-                          </span>
-                        </span>
-                        <span className="min-w-0">
-                          <span className="block font-bold text-foreground">Stasiun Transit</span>
-                          <span className="block text-xs leading-snug text-muted-foreground">
-                            Tidak perlu keluar bangunan stasiun
-                          </span>
-                        </span>
-                      </li>
-
-                      <li className="flex items-center gap-3">
-                        <span aria-hidden="true" className="flex w-10 shrink-0 items-center justify-center">
-                          <span className="size-3 rounded-full border-2 border-dashed border-muted-foreground/70 bg-muted" />
-                        </span>
-                        <span className="min-w-0">
-                          <span className="block font-bold text-muted-foreground">
-                            Stasiun Belum Beroperasi
-                          </span>
-                        </span>
-                      </li>
-
-                      {MODE_ORDER.includes("bsd") && (
-                        <li className="flex items-center gap-3">
-                          <span aria-hidden="true" className="flex w-10 shrink-0 items-center justify-center">
-                            <span className="flex size-4.5 items-center justify-center rounded-[5px] bg-chart-4 text-primary-foreground">
-                              <ModeIcon mode="bsd" className="size-3" />
-                            </span>
-                          </span>
-                          <span className="min-w-0">
-                            <span className="block font-bold text-foreground">Halte BSD Link</span>
-                          </span>
-                        </li>
-                      )}
-                    </ul>
-                  </div>
-
-                  <Separator />
-
-                  {/* Bagian 3: Jalur Transit Aktif (collapsible agar popover tetap ringkas) */}
-                  <div>
-                    <button
-                      type="button"
-                      aria-expanded={showLegendLines}
-                      onClick={() => setShowLegendLines((v) => !v)}
-                      className="flex min-h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-1.5 py-1 text-left transition-colors hover:bg-muted/70"
-                    >
-                      <span className="text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
-                        Jalur Transit ({(data?.lines || []).length})
-                      </span>
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary">
-                        {showLegendLines ? "Tutup" : "Lihat"}
-                        {showLegendLines ? (
-                          <ChevronUp className="size-3.5" aria-hidden="true" />
-                        ) : (
-                          <ChevronDown className="size-3.5" aria-hidden="true" />
-                        )}
-                      </span>
-                    </button>
-                    {showLegendLines && (
-                      <ul className="mt-2 grid grid-cols-2 gap-1.5 text-xs font-medium text-foreground">
-                        {(data?.lines || [])
-                          .slice()
-                          .sort(sortLines)
-                          .map((l) => (
-                            <li key={l.id}>
-                              <button
-                                type="button"
-                                onClick={() => handleSelectLine(l.id, { keepOpen: false })}
-                                className="flex min-h-9 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-xl px-1.5 py-1 text-left transition-colors hover:bg-muted"
-                              >
-                                <ModeRingBadge mode={l.mode} line={l} size="xs" />
-                                <span className="truncate">
-                                  {getLineDisplayName(l)
-                                    .replace("Commuter Line ", "")
-                                    .replace("MRT Jakarta ", "MRT ")
-                                    .replace("LRT Jabodebek ", "LRT ")
-                                    .replace("LRT Jakarta ", "LRTJ ")
-                                    .replace("BSD Link ", "")}
-                                </span>
-                              </button>
-                            </li>
-                          ))}
-                      </ul>
-                    )}
-                  </div>
-
-                  {stats && (
-                    <p className="border-t border-border/60 pt-2 text-xs tabular-nums text-muted-foreground">
-                      {stats.totalLines} jalur · {stats.railStations} stasiun
-                      {stats.tjHaltes > 0 ? ` · ${stats.tjHaltes} halte` : ""}
-                    </p>
-                  )}
-                </div>
-              </PopoverContent>
-            </Popover>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-pressed={mapStyleOpen}
+              title="Legenda & gaya peta"
+              aria-label="Buka legenda dan gaya peta"
+              onClick={() => {
+                setMapStyleOpen((prev) => {
+                  const next = !prev;
+                  if (next) {
+                    setQuickOnboard((q) => (q.open ? { ...q, open: false } : q));
+                    setNearbyRadar((r) => (r.open ? { ...r, open: false } : r));
+                  }
+                  return next;
+                });
+              }}
+              className={`size-11 cursor-pointer rounded-none md:size-10 ${
+                mapStyleOpen
+                  ? "bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground"
+                  : "text-foreground hover:bg-muted dark:hover:bg-muted"
+              }`}
+            >
+              <Layers className="size-4" aria-hidden="true" />
+            </Button>
           </div>
         </div>
 

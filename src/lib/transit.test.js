@@ -12,6 +12,7 @@ import {
   buildSimulationTrack,
   confirmTransitHandoff,
   createTrackingSession,
+  detectQuickOnboardCorridor,
   estimateGpsSpeed,
   estimateRouteFare,
   evaluateTrackingProgress,
@@ -61,6 +62,7 @@ import {
   GPS_SPEED_MAX_KMH,
   GPS_SPEED_STOP_THRESHOLD_KMH,
   GPS_STATION_PASS_RADIUS_METERS,
+  GPS_TRANSIT_AUTO_ADVANCE_METERS,
   GPS_TRANSIT_RADIUS_METERS,
   haversineMeters,
   HUB_TRANSIT_MAX_FUTURE_MINUTES,
@@ -5729,4 +5731,243 @@ test("splitPolylineAtPoint restricts projection to previousStopIndex..nextStopIn
   );
   assert.equal(onBaratSnap.snapped, true);
   assert.ok(onBaratSnap.distanceMeters <= 45);
+});
+
+test("Quick Onboard detects rail corridor midpoint between Tanah Abang and Duri (> 1 km from stations) with 'Di jalur kereta' badge and enforces mode search radii", async () => {
+  const loadWin = (rel, marker) => {
+    const txt = fs.readFileSync(new URL(rel, import.meta.url), "utf8");
+    const i = txt.lastIndexOf(marker);
+    const b = txt.indexOf("{", i);
+    return JSON.parse(txt.slice(b, txt.lastIndexOf("}") + 1));
+  };
+
+  const mikroChunk = await loadLazyTransitMode("mikrotrans");
+  const merged = mergeLazyTransitData(data, [mikroChunk]);
+  const stById = Object.fromEntries(merged.stations.map((s) => [s.id, s]));
+  const lById = Object.fromEntries(merged.lines.map((l) => [l.id, l]));
+
+  const tanahAbang = byName("Tanah Abang");
+  const duri = byName("Duri");
+  const krlC = lById["krl-C"];
+  assert.ok(tanahAbang && duri && krlC);
+
+  // Ambil titik tengah aktual pada rel krl-C antara Stasiun Tanah Abang dan Stasiun Duri (~1,6 km & ~1,96 km dari kedua stasiun)
+  const trackSeg = extractLegPath(krlC, [tanahAbang, duri]);
+  const midPt = trackSeg[Math.floor(trackSeg.length / 2)];
+  const midCoords = { lat: midPt[0], lng: midPt[1] };
+  assert.ok(haversineMeters(midCoords, tanahAbang) > 1000, "midpoint must be > 1 km from Tanah Abang");
+  assert.ok(haversineMeters(midCoords, duri) > 1000, "midpoint must be > 1 km from Duri");
+
+  // 1. Deteksi koridor langsung pada polyline rel (<= 150 m) menemukan 2 stasiun pengapit aktif
+  const corridor = detectQuickOnboardCorridor(midCoords, merged.lines, stById);
+  assert.ok(corridor && corridor.isRail, "expected rail corridor match on Tanah Abang - Duri track");
+  assert.equal(corridor.corridorBadge, "Di jalur kereta");
+  assert.ok(corridor.distanceMeters <= 150);
+  const bracketIds = corridor.stations.map((s) => s.station.id);
+  assert.equal(bracketIds.length, 2);
+  assert.ok(bracketIds.includes(tanahAbang.id), "expected Tanah Abang in bracketing rail stations");
+  assert.ok(bracketIds.includes(duri.id), "expected Duri in bracketing rail stations");
+
+  // 2. findQuickOnboardStation memprioritaskan 2 stasiun KRL pengapit di urutan teratas meski ada plang Mikrotrans dekat rel
+  const detected = findQuickOnboardStation(merged.stations, midCoords.lat, midCoords.lng, {
+    lines: merged.lines,
+    stationById: stById,
+    maxClusterStations: 8,
+  });
+  assert.equal(detected.ok, true);
+  assert.equal(detected.nearbyStations[0].onRailCorridor, true);
+  assert.equal(detected.nearbyStations[0].corridorBadge, "Di jalur kereta");
+  assert.equal(detected.nearbyStations[1].onRailCorridor, true);
+  assert.equal(detected.nearbyStations[1].corridorBadge, "Di jalur kereta");
+  const top2Ids = [detected.nearbyStations[0].station.id, detected.nearbyStations[1].station.id];
+  assert.ok(top2Ids.includes(tanahAbang.id) && top2Ids.includes(duri.id));
+  // Plang mikrotrans/nonbrt di luar 350m tidak boleh masuk daftar
+  for (const item of detected.nearbyStations) {
+    if (item.station.mode === "mikrotrans" || item.station.mode === "nonbrt") {
+      assert.ok(item.meters <= 350, `feeder stop ${item.station.name} exceeded 350m (${item.meters}m)`);
+    }
+  }
+
+  // Saat sudah di area stasiun (<= 250m, mis. Senayan Mastercard MRT), cukup 1 stasiun MRT agar tidak dobel slide
+  const senayanMrt = merged.stations.find((s) => s.mode === "mrt" && /Senayan/i.test(s.name));
+  assert.ok(senayanMrt);
+  const atStationDetect = findQuickOnboardStation(merged.stations, senayanMrt.lat, senayanMrt.lng, {
+    lines: merged.lines,
+    stationById: stById,
+    maxClusterStations: 8,
+  });
+  assert.equal(atStationDetect.ok, true);
+  assert.equal(atStationDetect.nearbyStations[0].station.id, senayanMrt.id);
+  const mrtSlidesAtStation = atStationDetect.nearbyStations.filter((x) => x.station.mode === "mrt");
+  assert.equal(mrtSlidesAtStation.length, 1, "must not duplicate a second far MRT station when already at station");
+
+  // 3. getQuickOnboardOptions dengan userCoords langsung juga menandai dan mengutamakan opsi "Di jalur kereta"
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    TRANSIT_DATA: merged,
+    TRANSIT_GAPEKA: loadWin("../../js/gapeka.js", "window.TRANSIT_GAPEKA"),
+    TRANSIT_RELASI: loadWin("../../js/relasi.js", "window.TRANSIT_RELASI"),
+    TRANSIT_TIMETABLES: loadWin("../../js/timetables.js", "window.TRANSIT_TIMETABLES"),
+    TRANSIT_PLATFORMS: loadWin("../../js/platforms.js", "window.TRANSIT_PLATFORMS"),
+  };
+  try {
+    const now0800 = { sec: 8 * 3600, dow: 2, d: 11, m: 12, y: 2026 };
+    const coordOptions = getQuickOnboardOptions(null, {
+      stationById: stById,
+      lineById: lById,
+      now: now0800,
+      userCoords: midCoords,
+    });
+    assert.ok(coordOptions.length >= 2, "expected rail options from bracketing stations");
+    assert.equal(coordOptions[0].onRailCorridor, true);
+    assert.equal(coordOptions[0].corridorBadge, "Di jalur kereta");
+    assert.ok(
+      [tanahAbang.id, duri.id].includes(coordOptions[0].sourceStation?.id),
+      "top option must originate from Tanah Abang or Duri"
+    );
+  } finally {
+    globalThis.window = prevWindow;
+  }
+});
+
+test("Multi-leg tracking auto-advances activeLegIndex across Kampung Bandan (<= 180m or next-leg geometry) and stitches krl-C Full Racket Quick Onboard through Klender", () => {
+  const loadWin = (rel, marker) => {
+    const txt = fs.readFileSync(new URL(rel, import.meta.url), "utf8");
+    const i = txt.lastIndexOf(marker);
+    const b = txt.indexOf("{", i);
+    return JSON.parse(txt.slice(b, txt.lastIndexOf("}") + 1));
+  };
+
+  assert.equal(GPS_TRANSIT_AUTO_ADVANCE_METERS, 180);
+
+  const stById = Object.fromEntries(data.stations.map((s) => [s.id, s]));
+  const bniCity = byName("BNI City");
+  const tanahAbang = byName("Tanah Abang");
+  const duri = byName("Duri");
+  const angke = byName("Angke");
+  const kpb = byName("Kampung Bandan");
+  const rajawali = byName("Rajawali");
+  const kemayoran = byName("Kemayoran");
+  const pasarSenen = byName("Pasar Senen");
+  const jatinegara = byName("Jatinegara");
+  const klender = byName("Klender");
+  const krlC = lineById["krl-C"];
+  assert.ok(bniCity && tanahAbang && duri && angke && kpb && rajawali && kemayoran && pasarSenen && jatinegara && klender && krlC);
+
+  // 1. Multi-leg BNI City -> Kampung Bandan (leg 0) + Kampung Bandan -> Pasar Senen -> Klender (leg 1)
+  const baseDep = 8 * 3600;
+  const multiLegRoute = {
+    sameStation: false,
+    from: bniCity,
+    to: klender,
+    viaLabel: "via Kampung Bandan",
+    departSec: baseDep,
+    departTime: "08:00",
+    arriveSec: baseDep + 45 * 60,
+    arriveTime: "08:45",
+    transfers: 1,
+    totalMinutes: 45,
+    legs: [
+      {
+        type: "ride",
+        line: krlC,
+        trainId: "5523",
+        trainDest: "Kampung Bandan",
+        departSec: baseDep,
+        departTime: "08:00",
+        arriveSec: baseDep + 18 * 60,
+        arriveTime: "08:18",
+        minutes: 18,
+        stops: [bniCity, tanahAbang, duri, angke, kpb],
+      },
+      {
+        type: "ride",
+        line: krlC,
+        trainId: "5524",
+        trainDest: "Cikarang",
+        departSec: baseDep + 20 * 60,
+        departTime: "08:20",
+        arriveSec: baseDep + 45 * 60,
+        arriveTime: "08:45",
+        minutes: 25,
+        stops: [kpb, rajawali, kemayoran, pasarSenen, jatinegara, klender],
+      },
+    ],
+  };
+
+  const session = createTrackingSession(multiLegRoute, { startedAt: 1700000000000 });
+  assert.equal(session.transfers.length, 1);
+  assert.equal(session.transfers[0].transitStationName, "Kampung Bandan");
+
+  // Sebelum Kampung Bandan (di Angke): masih di leg 0, tujuan akhir tetap Klender
+  const pAngke = evaluateTrackingProgress(
+    session,
+    { lat: angke.lat, lng: angke.lng, accuracy: 15, timestamp: 1700000600000 },
+    null,
+    baseDep + 13 * 60
+  );
+  assert.equal(pAngke.activeLegIndex, 0);
+  assert.equal(pAngke.nextStop?.stationName, "Kampung Bandan");
+  assert.equal(pAngke.destinationStationName, "Klender");
+
+  // Masuk radius <= 180 m dari Kampung Bandan (~120 m): otomatis majukan activeLegIndex ke leg 1, nextStop = Rajawali, tujuan = Klender
+  const nearKpb = { lat: kpb.lat + 0.001, lng: kpb.lng, accuracy: 15, timestamp: 1700000900000 };
+  assert.ok(haversineMeters(nearKpb, kpb) <= 180);
+  const pAtKpb = evaluateTrackingProgress(session, nearKpb, pAngke, baseDep + 18 * 60);
+  assert.equal(pAtKpb.activeLegIndex, 1, "activeLegIndex must auto-advance to leg 1 within <= 180m of Kampung Bandan");
+  assert.equal(pAtKpb.nextStop?.stationName, "Rajawali", "must advance past Kampung Bandan without getting stuck");
+  assert.equal(pAtKpb.destinationStationName, "Klender");
+  assert.ok(pAtKpb.remainingStops > 1, "must count remaining stops through Klender, not stuck at 1 stasiun");
+  const winAtKpb = resolveTrackingStopWindow(session, pAtKpb);
+  assert.equal(winAtKpb.activeLegIndex, 1);
+
+  // Bergerak maju di sepanjang geometri leg 1 (antara Kampung Bandan dan Rajawali): auto-confirm & tetap di leg 1
+  const leg1Seg = extractLegPath(krlC, [kpb, rajawali]);
+  const midLeg1 = leg1Seg[Math.floor(leg1Seg.length * 0.6)];
+  const pMovingLeg1 = evaluateTrackingProgress(
+    session,
+    { lat: midLeg1[0], lng: midLeg1[1], accuracy: 15, timestamp: 1700001050000 },
+    pAtKpb,
+    baseDep + 22 * 60
+  );
+  assert.equal(pMovingLeg1.activeLegIndex, 1);
+  assert.equal(pMovingLeg1.transitHandoff?.shouldAutoConfirm, true);
+  assert.equal(pMovingLeg1.destinationStationName, "Klender");
+
+  // 2. Quick Onboard di BNI City untuk krl-C Full Racket lewat Kampung Bandan tersambung utuh sampai Klender
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    TRANSIT_DATA: data,
+    TRANSIT_GAPEKA: loadWin("../../js/gapeka.js", "window.TRANSIT_GAPEKA"),
+    TRANSIT_RELASI: loadWin("../../js/relasi.js", "window.TRANSIT_RELASI"),
+    TRANSIT_TIMETABLES: loadWin("../../js/timetables.js", "window.TRANSIT_TIMETABLES"),
+    TRANSIT_PLATFORMS: loadWin("../../js/platforms.js", "window.TRANSIT_PLATFORMS"),
+  };
+  try {
+    const now0800 = { sec: 8 * 3600, dow: 2, d: 11, m: 12, y: 2026 };
+    const bncOpts = getQuickOnboardOptions(bniCity, {
+      stationById: stById,
+      lineById,
+      now: now0800,
+    });
+    const fullRacketOpt = bncOpts.find(
+      (o) =>
+        o.lineId === "krl-C" &&
+        o.stops.some((s) => s.station?.id === kpb.id) &&
+        o.stops.some((s) => s.station?.id === klender.id)
+    );
+    assert.ok(
+      fullRacketOpt,
+      "expected BNI City krl-C Full Racket Quick Onboard option to stitch past Kampung Bandan to Klender"
+    );
+    const stitchedRoute = buildQuickOnboardRoute(fullRacketOpt, klender.id);
+    assert.ok(stitchedRoute);
+    assert.equal(stitchedRoute.from.id, bniCity.id);
+    assert.equal(stitchedRoute.to.id, klender.id);
+    const stopIds = stitchedRoute.legs[0].stops.map((s) => s.id);
+    assert.ok(stopIds.indexOf(kpb.id) > 0 && stopIds.indexOf(kpb.id) < stopIds.length - 1);
+    assert.equal(stopIds[stopIds.length - 1], klender.id);
+  } finally {
+    globalThis.window = prevWindow;
+  }
 });

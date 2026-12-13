@@ -46,6 +46,40 @@ export function formatQuickOnboardDirection(rawLabel) {
   return cleaned ? `Arah ${cleaned}` : "Arah tujuan";
 }
 
+const QUICK_ONBOARD_MODE_FILTERS = [
+  { id: "all", label: "Semua" },
+  { id: "rail", label: "KRL/Rel" },
+  { id: "brt", label: "BRT" },
+  { id: "mikrotrans", label: "Mikrotrans" },
+];
+
+function matchesOnboardModeFilter(mode, filterId) {
+  if (!filterId || filterId === "all") return true;
+  if (filterId === "rail") {
+    return (
+      mode === "krl" ||
+      mode === "mrt" ||
+      mode === "lrt-jabodebek" ||
+      mode === "lrt-jakarta" ||
+      mode === "kalayang"
+    );
+  }
+  if (filterId === "brt") {
+    return (
+      mode === "tj" ||
+      mode === "brt-lintas" ||
+      mode === "nonbrt" ||
+      mode === "tjb" ||
+      mode === "royaltrans" ||
+      mode === "bsd"
+    );
+  }
+  if (filterId === "mikrotrans") {
+    return mode === "mikrotrans";
+  }
+  return true;
+}
+
 function matchesCorridorFilter(grp, normQuery) {
   if (!normQuery) return true;
   const vis = grp.line ? getLineVisual(grp.line, grp.line.mode) : null;
@@ -65,7 +99,7 @@ export default function QuickOnboardCard({
   onSelectStation,
   onConfirm,
 }) {
-  const slides = useMemo(() => {
+  const allSlides = useMemo(() => {
     if (Array.isArray(quickOnboard?.slides) && quickOnboard.slides.length > 0) {
       return quickOnboard.slides;
     }
@@ -82,55 +116,53 @@ export default function QuickOnboardCard({
     return [];
   }, [quickOnboard]);
 
+  const [modeFilter, setModeFilter] = useState("all");
+  const showModeFilterPills = useMemo(() => {
+    const buckets = new Set();
+    for (const s of allSlides) {
+      const m = s.station?.mode;
+      if (matchesOnboardModeFilter(m, "rail")) buckets.add("rail");
+      else if (matchesOnboardModeFilter(m, "brt")) buckets.add("brt");
+      else if (matchesOnboardModeFilter(m, "mikrotrans")) buckets.add("mikrotrans");
+    }
+    return buckets.size > 1;
+  }, [allSlides]);
+
+  const slides = useMemo(() => {
+    if (modeFilter === "all") return allSlides;
+    return allSlides.filter((s) => matchesOnboardModeFilter(s.station?.mode, modeFilter));
+  }, [allSlides, modeFilter]);
+
   const [slideIdx, setSlideIdx] = useState(0);
-  const [activeSlideHeight, setActiveSlideHeight] = useState(null);
   const [showManualStation, setShowManualStation] = useState(false);
   const [manualQuery, setManualQuery] = useState("");
   const [filterQuery, setFilterQuery] = useState("");
   const trackRef = useRef(null);
-  const slideRefs = useRef([]);
   const chromeSwipeRef = useRef(null);
   const firstSlideId = slides[0]?.station?.id || "";
 
   useEffect(() => {
     setSlideIdx(0);
     if (trackRef.current) trackRef.current.scrollLeft = 0;
-  }, [firstSlideId, slides.length]);
+  }, [firstSlideId, slides.length, modeFilter]);
 
   useEffect(() => {
     if (!quickOnboard?.open) {
       setShowManualStation(false);
       setManualQuery("");
       setFilterQuery("");
+      setModeFilter("all");
     }
   }, [quickOnboard?.open]);
 
   const safeIdx = Math.min(slideIdx, Math.max(0, slides.length - 1));
   const currentSlide = slides[safeIdx] || null;
   const activeStation = currentSlide?.station || null;
-  const isManualMode = !activeStation || showManualStation;
+  const isManualMode = showManualStation || allSlides.length === 0;
 
   useEffect(() => {
     setFilterQuery("");
   }, [activeStation?.id]);
-
-  useEffect(() => {
-    if (isManualMode || !quickOnboard?.open || quickOnboard?.locating) {
-      setActiveSlideHeight(null);
-      return undefined;
-    }
-    const el = slideRefs.current[safeIdx];
-    if (!el) {
-      setActiveSlideHeight(null);
-      return undefined;
-    }
-    const measure = () => setActiveSlideHeight(el.offsetHeight);
-    measure();
-    if (typeof ResizeObserver === "undefined") return undefined;
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [safeIdx, slides.length, isManualMode, quickOnboard?.open, quickOnboard?.locating, filterQuery]);
 
   const manualResults = useMemo(() => {
     if (!isManualMode || !manualQuery.trim()) return [];
@@ -141,18 +173,29 @@ export default function QuickOnboardCard({
     });
   }, [isManualMode, searchIndex, manualQuery]);
 
-  const corridorGroups = useMemo(() => {
+  const allCorridorGroups = useMemo(() => {
     if (!currentSlide?.options?.length) return [];
-    const grouped = groupQuickOnboardByCorridor(currentSlide.options);
+    return groupQuickOnboardByCorridor(currentSlide.options);
+  }, [currentSlide?.options]);
+
+  const showCorridorSearch = allCorridorGroups.length >= 5 || Boolean(filterQuery.trim());
+
+  const corridorGroups = useMemo(() => {
+    if (!allCorridorGroups.length) return [];
     const nq = normalize(filterQuery);
-    const filtered = nq ? grouped.filter((grp) => matchesCorridorFilter(grp, nq)) : grouped;
+    const filtered = nq
+      ? allCorridorGroups.filter((grp) => matchesCorridorFilter(grp, nq))
+      : allCorridorGroups;
     return filtered.slice().sort((a, b) => {
+      if (Boolean(a.onRailCorridor) !== Boolean(b.onRailCorridor)) {
+        return a.onRailCorridor ? -1 : 1;
+      }
       if (Boolean(a.movedTowardNextStop) !== Boolean(b.movedTowardNextStop)) {
         return a.movedTowardNextStop ? -1 : 1;
       }
       return 0;
     });
-  }, [currentSlide?.options, filterQuery]);
+  }, [allCorridorGroups, filterQuery]);
 
   if (!quickOnboard?.open) return null;
 
@@ -243,6 +286,14 @@ export default function QuickOnboardCard({
                   <Navigation className="size-2.5 fill-current" aria-hidden="true" />
                   Onboard
                 </span>
+                {currentSlide?.corridorBadge && (
+                  <Badge
+                    variant="secondary"
+                    className="h-4 shrink-0 px-1.5 text-[10px] font-bold text-primary"
+                  >
+                    {currentSlide.corridorBadge}
+                  </Badge>
+                )}
                 {quickOnboard.locating ? (
                   <span className="truncate">Mendeteksi GPS…</span>
                 ) : quickOnboard.transitStationName ? (
@@ -294,34 +345,62 @@ export default function QuickOnboardCard({
           </div>
         </CardHeader>
 
-        {!quickOnboard.locating && !isManualMode && (
-          <div className="px-3 pb-2">
-            <div className="relative">
-              <Search
-                className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <Input
-                type="search"
-                value={filterQuery}
-                onChange={(e) => setFilterQuery(e.target.value)}
-                aria-label="Filter koridor atau tujuan"
-                placeholder="Cari koridor atau tujuan…"
-                className="h-9 rounded-xl border-border/70 bg-background pr-9 pl-8 text-xs md:h-8"
-              />
-              {filterQuery && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label="Hapus filter koridor"
-                  onClick={() => setFilterQuery("")}
-                  className="absolute top-1/2 right-1 size-8 -translate-y-1/2 cursor-pointer touch-manipulation rounded-full text-muted-foreground hover:text-foreground md:size-7"
-                >
-                  <X className="size-3.5" aria-hidden="true" />
-                </Button>
-              )}
-            </div>
+        {!quickOnboard.locating && !isManualMode && (showCorridorSearch || showModeFilterPills) && (
+          <div className="space-y-1.5 px-3 pb-2">
+            {showCorridorSearch && (
+              <div className="relative">
+                <Search
+                  className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <Input
+                  type="search"
+                  value={filterQuery}
+                  onChange={(e) => setFilterQuery(e.target.value)}
+                  aria-label="Filter koridor atau tujuan"
+                  placeholder="Cari koridor atau tujuan…"
+                  className="h-9 rounded-xl border-border/70 bg-background pr-9 pl-8 text-xs md:h-8"
+                />
+                {filterQuery && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label="Hapus filter koridor"
+                    onClick={() => setFilterQuery("")}
+                    className="absolute top-1/2 right-1 size-8 -translate-y-1/2 cursor-pointer touch-manipulation rounded-full text-muted-foreground hover:text-foreground md:size-7"
+                  >
+                    <X className="size-3.5" aria-hidden="true" />
+                  </Button>
+                )}
+              </div>
+            )}
+            {showModeFilterPills && (
+              <div
+                role="group"
+                aria-label="Filter moda transportasi"
+                className="ptj-no-scrollbar flex items-center gap-1 overflow-x-auto"
+              >
+                {QUICK_ONBOARD_MODE_FILTERS.map((mf) => {
+                  const active = modeFilter === mf.id;
+                  return (
+                    <button
+                      key={mf.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setModeFilter(mf.id)}
+                      className={`h-7 shrink-0 cursor-pointer touch-manipulation rounded-full border px-2.5 text-[11px] font-semibold transition-colors ${
+                        active
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-border/70 bg-background/80 text-muted-foreground hover:bg-muted hover:text-foreground"
+                      }`}
+                    >
+                      {mf.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 
@@ -398,6 +477,7 @@ export default function QuickOnboardCard({
                           onClick={() => {
                             setShowManualStation(false);
                             setManualQuery("");
+                            setModeFilter("all");
                             onSelectStation?.(item.id);
                           }}
                           className="flex min-h-11 w-full cursor-pointer touch-manipulation items-center gap-2.5 rounded-xl border border-border/70 bg-background/70 px-2.5 py-2 text-left text-xs transition-colors hover:bg-muted/60 active:bg-muted"
@@ -442,12 +522,30 @@ export default function QuickOnboardCard({
                 </div>
               )}
             </div>
+          ) : slides.length === 0 ? (
+            <div className="px-3 py-3 text-center">
+              <p className="text-xs text-muted-foreground">
+                Belum ada titik{" "}
+                <span className="font-semibold text-foreground">
+                  {QUICK_ONBOARD_MODE_FILTERS.find((m) => m.id === modeFilter)?.label || "moda ini"}
+                </span>{" "}
+                di sekitar lokasi saat ini.
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                onClick={() => setModeFilter("all")}
+                className="mt-2 h-8 cursor-pointer touch-manipulation rounded-full px-3 text-[11px] font-semibold"
+              >
+                Tampilkan semua moda
+              </Button>
+            </div>
           ) : (
             <div
               ref={trackRef}
               onScroll={handleTrackScroll}
-              style={activeSlideHeight ? { height: `${activeSlideHeight}px` } : undefined}
-              className="ptj-no-scrollbar flex min-h-0 shrink snap-x snap-mandatory items-start overflow-x-auto overflow-y-hidden overscroll-x-contain transition-[height] duration-200 ease-out"
+              className="ptj-no-scrollbar flex min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden overscroll-x-contain"
             >
               {slides.map((slide, idx) => {
                 const groups =
@@ -463,12 +561,8 @@ export default function QuickOnboardCard({
                 return (
                   <div
                     key={slide.station.id}
-                    ref={(node) => {
-                      slideRefs.current[idx] = node;
-                    }}
-                    className="w-full shrink-0 snap-start snap-always px-3 py-2.5"
+                    className="h-full w-full shrink-0 snap-start snap-always overflow-y-auto overscroll-y-contain px-3 py-2"
                   >
-                    <div className="max-h-[200px] overflow-y-auto overscroll-y-contain">
                     {groups.length > 0 ? (
                       <div className="space-y-1.5">
                         {groups.map((grp) => (
@@ -547,7 +641,6 @@ export default function QuickOnboardCard({
                         Belum ada keberangkatan aktif di sekitar {slide.station.name} saat ini.
                       </div>
                     )}
-                    </div>
                   </div>
                 );
               })}
@@ -564,34 +657,55 @@ export default function QuickOnboardCard({
                 onTouchEnd={handleChromeTouchEnd}
                 className="flex shrink-0 items-center justify-between gap-2 border-t border-border/50 bg-muted/25 px-3 py-0.5"
               >
-                <div
-                  role="tablist"
-                  aria-label="Geser stasiun terdekat"
-                  className="flex shrink-0 items-center"
-                >
-                  {slides.map((item, idx) => {
-                    const active = idx === safeIdx;
-                    return (
+                {slides.length > 4 ? (
+                  <div className="flex shrink-0 items-center gap-0.5">
+                    {safeIdx > 0 && (
                       <button
-                        key={item.station.id}
                         type="button"
-                        role="tab"
-                        aria-selected={active}
-                        aria-label={`${item.station.name} (${formatDistanceLabel(item.meters)})`}
-                        onClick={() => goToSlide(idx)}
-                        className="group flex min-h-11 min-w-6 cursor-pointer touch-manipulation items-center justify-center md:min-h-8"
+                        aria-label="Titik transit sebelumnya"
+                        onClick={() => goToSlide(safeIdx - 1)}
+                        className="inline-flex size-9 cursor-pointer touch-manipulation items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground md:size-7"
                       >
-                        <span
-                          className={`block h-1.5 rounded-full transition-all ${
-                            active
-                              ? "w-5 bg-primary"
-                              : "w-1.5 bg-muted-foreground/35 group-hover:bg-muted-foreground/60"
-                          }`}
-                        />
+                        <ChevronLeft className="size-3.5" aria-hidden="true" />
                       </button>
-                    );
-                  })}
-                </div>
+                    )}
+                    <span
+                      aria-live="polite"
+                      className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-bold tabular-nums text-muted-foreground"
+                    >
+                      {safeIdx + 1}/{slides.length}
+                    </span>
+                  </div>
+                ) : (
+                  <div
+                    role="tablist"
+                    aria-label="Geser stasiun terdekat"
+                    className="flex shrink-0 items-center"
+                  >
+                    {slides.map((item, idx) => {
+                      const active = idx === safeIdx;
+                      return (
+                        <button
+                          key={item.station.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          aria-label={`${item.station.name} (${formatDistanceLabel(item.meters)})`}
+                          onClick={() => goToSlide(idx)}
+                          className="group flex min-h-11 min-w-6 cursor-pointer touch-manipulation items-center justify-center md:min-h-8"
+                        >
+                          <span
+                            className={`block h-1.5 rounded-full transition-all ${
+                              active
+                                ? "w-5 bg-primary"
+                                : "w-1.5 bg-muted-foreground/35 group-hover:bg-muted-foreground/60"
+                            }`}
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
 
                 {neighbor && (
                   <button
