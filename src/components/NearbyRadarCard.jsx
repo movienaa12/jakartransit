@@ -66,12 +66,9 @@ function NearbyStationSlide({
   slideRef,
   onStartDepartureTracking,
   onSelectLine,
-  onSetOrigin,
-  onOpenStationDetail,
 }) {
   const station = item.station;
   const isBus = item.kind === "bus" || isBusMode(station.mode);
-  const isPlang = Boolean(station.isPlang || isPlangMode(station.mode));
   const busRoutes = item.routes || [];
   const directionGroups = useMemo(
     () => groupDeparturesByDirection(item.departures),
@@ -98,9 +95,9 @@ function NearbyStationSlide({
     return (
       <div
         ref={slideRef}
-        className="flex min-h-0 w-full shrink-0 snap-start snap-always flex-col gap-2 px-3 py-2.5"
+        className="w-full shrink-0 snap-start snap-always px-3 py-2.5"
       >
-        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-y-contain touch-pan-y">
+        <div className="max-h-[168px] space-y-2 overflow-y-auto overscroll-y-contain touch-pan-y">
           {visibleRoutes.length > 0 ? (
             <ul className="space-y-1.5" aria-label={`Rute yang melintas di ${station.name}`}>
               {visibleRoutes.map((r) => (
@@ -145,28 +142,6 @@ function NearbyStationSlide({
             {extraRoutes > 0 ? ` · +${extraRoutes} rute lainnya` : ""}
           </p>
         </div>
-
-        <div className="flex shrink-0 items-center gap-2 pt-0.5">
-          <Button
-            type="button"
-            size="sm"
-            variant="default"
-            onClick={() => onSetOrigin(station.id)}
-            className="h-11 flex-1 cursor-pointer touch-manipulation gap-1.5 rounded-xl text-xs font-bold md:h-9"
-          >
-            <Compass className="size-3.5" aria-hidden="true" />
-            Jadikan asal
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() => onOpenStationDetail(station.id)}
-            className="h-11 flex-1 cursor-pointer touch-manipulation rounded-xl text-xs font-bold md:h-9"
-          >
-            {isPlang ? "Detail bus stop" : "Detail halte"}
-          </Button>
-        </div>
       </div>
     );
   }
@@ -174,13 +149,13 @@ function NearbyStationSlide({
   return (
     <div
       ref={slideRef}
-      className="flex min-h-0 w-full shrink-0 snap-start snap-always flex-col gap-2 px-3 py-2.5"
+      className="w-full shrink-0 snap-start snap-always space-y-2 px-3 py-2.5"
     >
       {directionGroups.length > 1 && (
         <div
           role="tablist"
           aria-label={`Pilih arah di ${station.name}`}
-          className="ptj-no-scrollbar flex shrink-0 items-center gap-1 overflow-x-auto overscroll-x-contain rounded-xl bg-muted/60 p-1"
+          className="ptj-no-scrollbar flex items-center gap-1 overflow-x-auto overscroll-x-contain rounded-xl bg-muted/60 p-1"
         >
           {directionGroups.map((grp) => {
             const selected = grp.key === activeDir?.key;
@@ -205,7 +180,7 @@ function NearbyStationSlide({
         </div>
       )}
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain touch-pan-y">
+      <div className="max-h-[168px] overflow-y-auto overscroll-y-contain touch-pan-y">
         {visibleDepartures.length > 0 ? (
           <ul className="space-y-1.5" aria-label={`2 jadwal terdekat di ${station.name}`}>
             {visibleDepartures.map((dep) => {
@@ -274,28 +249,6 @@ function NearbyStationSlide({
               : "Belum ada jadwal keberangkatan tersedia untuk stasiun ini."}
           </div>
         )}
-      </div>
-
-      <div className="flex shrink-0 items-center gap-2 pt-0.5">
-        <Button
-          type="button"
-          size="sm"
-          variant="default"
-          onClick={() => onSetOrigin(station.id)}
-          className="h-11 flex-1 cursor-pointer touch-manipulation gap-1.5 rounded-xl text-xs font-bold md:h-9"
-        >
-          <Compass className="size-3.5" aria-hidden="true" />
-          Jadikan asal
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={() => onOpenStationDetail(station.id)}
-          className="h-11 flex-1 cursor-pointer touch-manipulation rounded-xl text-xs font-bold md:h-9"
-        >
-          Jadwal lengkap
-        </Button>
       </div>
     </div>
   );
@@ -529,8 +482,8 @@ export default function NearbyRadarCard({
           <div
             ref={trackRef}
             onScroll={handleTrackScroll}
-            style={activeSlideHeight ? { maxHeight: `${activeSlideHeight}px` } : undefined}
-            className="ptj-no-scrollbar flex min-h-0 flex-1 snap-x snap-mandatory items-stretch overflow-x-auto overflow-y-hidden overscroll-x-contain"
+            style={activeSlideHeight ? { height: `${activeSlideHeight}px` } : undefined}
+            className="ptj-no-scrollbar flex min-h-0 shrink snap-x snap-mandatory items-start overflow-x-auto overflow-y-hidden overscroll-x-contain transition-[height] duration-200 ease-out"
           >
             {slides.map((item, idx) => (
               <NearbyStationSlide
@@ -541,11 +494,41 @@ export default function NearbyRadarCard({
                 }}
                 onStartDepartureTracking={onStartDepartureTracking}
                 onSelectLine={onSelectLine}
-                onSetOrigin={onSetOrigin}
-                onOpenStationDetail={onOpenStationDetail}
               />
             ))}
           </div>
+
+          {activeStation && (() => {
+            const currentIsBus = currentSlide?.kind === "bus" || isBusMode(activeStation.mode);
+            const currentIsPlang = Boolean(activeStation.isPlang || isPlangMode(activeStation.mode));
+            return (
+              <div className="flex shrink-0 items-center gap-2 border-t border-border/50 px-3 py-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="default"
+                  onClick={() => onSetOrigin(activeStation.id)}
+                  className="h-10 flex-1 cursor-pointer touch-manipulation gap-1.5 rounded-xl text-xs font-bold md:h-9"
+                >
+                  <Compass className="size-3.5" aria-hidden="true" />
+                  Jadikan asal
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => onOpenStationDetail(activeStation.id)}
+                  className="h-10 flex-1 cursor-pointer touch-manipulation rounded-xl text-xs font-bold md:h-9"
+                >
+                  {currentIsBus
+                    ? currentIsPlang
+                      ? "Detail bus stop"
+                      : "Detail halte"
+                    : "Jadwal lengkap"}
+                </Button>
+              </div>
+            );
+          })()}
 
           {slides.length > 1 && (() => {
             const hasNext = safeIdx < slides.length - 1;
