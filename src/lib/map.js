@@ -466,18 +466,26 @@ export async function createTransitMap(container, data, callbacks = {}) {
         : null
     );
     if (canSplit) {
-      let bestDistSq = Infinity;
-      const cosLat = Math.cos((trackingPos.lat * Math.PI) / 180);
-      for (let li = 0; li < route.legs.length; li++) {
-        const pts = legPaths[li];
-        if (!pts || pts.length < 2) continue;
-        for (let pi = 0; pi < pts.length; pi++) {
-          const dx = (trackingPos.lng - pts[pi][1]) * cosLat;
-          const dy = trackingPos.lat - pts[pi][0];
-          const dSq = dx * dx + dy * dy;
-          if (dSq < bestDistSq) {
-            bestDistSq = dSq;
-            activeRideLegIdx = li;
+      if (
+        Number.isInteger(trackingPos.activeLegIndex) &&
+        route.legs[trackingPos.activeLegIndex]?.type === "ride" &&
+        legPaths[trackingPos.activeLegIndex]?.length >= 2
+      ) {
+        activeRideLegIdx = trackingPos.activeLegIndex;
+      } else {
+        let bestDistSq = Infinity;
+        const cosLat = Math.cos((trackingPos.lat * Math.PI) / 180);
+        for (let li = 0; li < route.legs.length; li++) {
+          const pts = legPaths[li];
+          if (!pts || pts.length < 2) continue;
+          for (let pi = 0; pi < pts.length; pi++) {
+            const dx = (trackingPos.lng - pts[pi][1]) * cosLat;
+            const dy = trackingPos.lat - pts[pi][0];
+            const dSq = dx * dx + dy * dy;
+            if (dSq < bestDistSq) {
+              bestDistSq = dSq;
+              activeRideLegIdx = li;
+            }
           }
         }
       }
@@ -491,7 +499,20 @@ export async function createTransitMap(container, data, callbacks = {}) {
           const stroke = lineStroke(leg.line);
           const label = `${getLineDisplayName(leg.line)} (${leg.stops.length - 1} pemberhentian)`;
           if (canSplit && li === activeRideLegIdx) {
-            const { passed, remaining, headingDeg } = splitPolylineAtPoint(pts, trackingPos);
+            const hasWindow =
+              Number.isInteger(trackingPos.previousStopIndex) ||
+              Number.isInteger(trackingPos.nextStopIndex);
+            const { passed, remaining, headingDeg } = splitPolylineAtPoint(
+              pts,
+              trackingPos,
+              hasWindow
+                ? {
+                    stops: leg.stops,
+                    previousStopIndex: trackingPos.previousStopIndex,
+                    nextStopIndex: trackingPos.nextStopIndex,
+                  }
+                : undefined
+            );
             if (Number.isFinite(headingDeg)) derivedHeading = headingDeg;
             if (passed.length >= 2) {
               lineFeatures.push({
@@ -2226,6 +2247,9 @@ export async function createTransitMap(container, data, callbacks = {}) {
       heading = null,
       trackingActive = null,
       instant = false,
+      activeLegIndex = null,
+      previousStopIndex = null,
+      nextStopIndex = null,
     } = {}
   ) {
     if (typeof trackingActive === "boolean") {
@@ -2237,7 +2261,17 @@ export async function createTransitMap(container, data, callbacks = {}) {
       : Number.isFinite(bearing)
         ? bearing
         : prevHeading;
-    userLocState = { lat, lng, accuracy, lowAccuracy, snapped, heading: initialHeading };
+    userLocState = {
+      lat,
+      lng,
+      accuracy,
+      lowAccuracy,
+      snapped,
+      heading: initialHeading,
+      activeLegIndex: Number.isInteger(activeLegIndex) ? activeLegIndex : null,
+      previousStopIndex: Number.isInteger(previousStopIndex) ? previousStopIndex : null,
+      nextStopIndex: Number.isInteger(nextStopIndex) ? nextStopIndex : null,
+    };
     if (activeRoute && trackingLiveActive) {
       const derivedHeading = syncRouteSource();
       syncDirectionArrows();

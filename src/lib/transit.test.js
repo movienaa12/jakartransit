@@ -57,6 +57,7 @@ import {
   GPS_LOW_ACCURACY_METERS,
   GPS_SEQUENTIAL_ARRIVE_RADIUS_METERS,
   GPS_SNAP_TOLERANCE_METERS,
+  GPS_SOFT_SNAP_MAX_METERS,
   GPS_SPEED_MAX_KMH,
   GPS_SPEED_STOP_THRESHOLD_KMH,
   GPS_STATION_PASS_RADIUS_METERS,
@@ -77,6 +78,7 @@ import {
   resolveRouteBoardingAnchor,
   resolveScheduleFilterSec,
   resolveTrackableRoute,
+  resolveTrackingStopWindow,
   resolveTransitLookupNow,
   restoreTrackingSnapshot,
   resyncTrackingAfterResume,
@@ -84,6 +86,7 @@ import {
   sampleSimulationTrack,
   serializeTrackingSnapshot,
   snapPointToPolylines,
+  softSnapGpsToRouteSegment,
   sortLines,
   splitPolylineAtPoint,
   TRACKING_SNAPSHOT_MAX_AGE_MS,
@@ -5610,4 +5613,120 @@ test("one-way service info, JIS/Pasar Senen topology, opposite plang, and one-wa
   assert.ok(segs.some((s) => s.lineId === "krl-C" && s.stationId === "4849162195" && s.alwaysVisible));
   assert.ok(segs.some((s) => s.lineId === "krl-TP" && s.stationId === "5726702622" && s.alwaysVisible));
   assert.ok(segs.some((s) => s.lineId === "nbrt-7R" && s.alwaysVisible === false));
+});
+
+test("splitPolylineAtPoint restricts projection to previousStopIndex..nextStopIndex window, softSnapGpsToRouteSegment enforces <=45m soft road-snap, and JAK.41 path[1] follows Jl. Pisangan Lama Barat smoothly", async () => {
+  assert.equal(GPS_SOFT_SNAP_MAX_METERS, 45);
+
+  // Polylines U-shaped: stop 0 -> stop 1 (eastbound di lat -6.2100), putar balik, lalu segmen paralel 100m di selatan (lat -6.2109) ke stop 2
+  const parallelPts = [
+    [-6.2100, 106.8700], // seg 0 start (stop 0)
+    [-6.2100, 106.8740], // seg 0 end / seg 1 start (stop 1)
+    [-6.2109, 106.8740], // seg 1 end (U-turn 100m selatan)
+    [-6.2109, 106.8700], // seg 2 end (stop 2, paralel ~100m di selatan stop 0)
+  ];
+  const stops = [
+    { id: "s0", name: "Stop 0", lat: -6.2100, lng: 106.8700 },
+    { id: "s1", name: "Stop 1", lat: -6.2100, lng: 106.8740 },
+    { id: "s2", name: "Stop 2", lat: -6.2109, lng: 106.8700 },
+  ];
+
+  // GPS berjarak ~65m selatan segmen 0..1 (lebih dekat ke segmen paralel 2 yang cuma ~35m di selatan!).
+  // Tanpa window, splitPolylineAtPoint akan salah memotong di segmen 2; dengan previousStopIndex=0, nextStopIndex=1 harus tetap terkunci di segmen 0!
+  const gpsNearParallel = { lat: -6.21058, lng: 106.8720 };
+  const scopedSplit = splitPolylineAtPoint(parallelPts, gpsNearParallel, {
+    stops,
+    previousStopIndex: 0,
+    nextStopIndex: 1,
+  });
+  assert.equal(scopedSplit.segmentIndex, 0, "split must stay inside previousStopIndex..nextStopIndex window");
+  assert.equal(scopedSplit.passed.length, 2, "must not prematurely mark turn/parallel segments ahead as passed");
+  assert.ok(scopedSplit.remaining.length >= 4, "forward remaining line must keep segments after stop 1 intact");
+  assert.ok(Math.abs(scopedSplit.snappedPoint[0] - -6.2100) < 1e-6);
+
+  // Soft road-snap <= 45m: GPS 25m dari segmen aktif 0..1 harus menempel ke garis aktif
+  const gps25m = { lat: -6.21022, lng: 106.8720 }; // ~24.5m selatan segmen 0
+  const snapped25 = softSnapGpsToRouteSegment(gps25m, parallelPts, {
+    stops,
+    previousStopIndex: 0,
+    nextStopIndex: 1,
+  });
+  assert.equal(snapped25.snapped, true);
+  assert.ok(snapped25.distanceMeters <= 45);
+  assert.ok(Math.abs(snapped25.lat - -6.2100) < 1e-6);
+
+  // Soft road-snap > 45m: GPS 65m selatan segmen 0..1 (meski cuma ~35m dari segmen paralel 2!) harus kembali ke koordinat GPS mentah
+  const unsnapped65 = softSnapGpsToRouteSegment(gpsNearParallel, parallelPts, {
+    stops,
+    previousStopIndex: 0,
+    nextStopIndex: 1,
+  });
+  assert.equal(unsnapped65.snapped, false);
+  assert.ok(unsnapped65.distanceMeters > 45);
+  assert.equal(unsnapped65.lat, gpsNearParallel.lat);
+  assert.equal(unsnapped65.lng, gpsNearParallel.lng);
+
+  // Verifikasi integrasi dengan rute nyata JAK.41 arah Kp. Melayu (path[1])
+  const mikroChunk = await loadLazyTransitMode("mikrotrans");
+  const merged = mergeLazyTransitData(data, [mikroChunk]);
+  const stById = Object.fromEntries(merged.stations.map((s) => [s.id, s]));
+  const lById = Object.fromEntries(merged.lines.map((l) => [l.id, l]));
+  const jak41 = lById["mikro-JAK.41"];
+  const p1 = jak41?.paths?.[1] || [];
+
+  // Tidak boleh ada titik di Jl. Pisangan Lama II (Posyandu Mawar) dan wajib melewati Jl. Pisangan Lama Barat
+  const onPisanganLama2 = p1.filter(
+    ([lat, lng]) => lat > -6.2144 && lat < -6.2105 && lng >= 106.8755 && lng <= 106.8765
+  );
+  assert.equal(onPisanganLama2.length, 0, "JAK.41 path[1] must not jump onto Jl. Pisangan Lama II");
+  const onPisanganLamaBarat = p1.filter(
+    ([lat, lng]) => lat >= -6.2146 && lat <= -6.2113 && lng >= 106.8744 && lng <= 106.8748
+  );
+  assert.ok(onPisanganLamaBarat.length >= 4, "JAK.41 path[1] must follow Jl. Pisangan Lama Barat");
+
+  // Tidak ada sudut siku 90° kaku di segmen Pisangan Timur - Flyover Jatinegara
+  const turnAngleDeg = (a, b, c) => {
+    const cosLat = Math.cos((b[0] * Math.PI) / 180);
+    const v1x = (b[1] - a[1]) * cosLat;
+    const v1y = b[0] - a[0];
+    const v2x = (c[1] - b[1]) * cosLat;
+    const v2y = c[0] - b[0];
+    const n1 = Math.hypot(v1x, v1y);
+    const n2 = Math.hypot(v2x, v2y);
+    if (!n1 || !n2) return 0;
+    return (Math.acos(Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y) / (n1 * n2)))) * 180) / Math.PI;
+  };
+  for (let i = 1; i < p1.length - 1; i++) {
+    const [lat, lng] = p1[i];
+    if (lat >= -6.2175 && lat <= -6.2105 && lng >= 106.8712 && lng <= 106.8792) {
+      const ang = turnAngleDeg(p1[i - 1], p1[i], p1[i + 1]);
+      assert.ok(ang < 85, `JAK.41 path[1] Pisangan-Jatinegara corner [${i}] too sharp: ${ang.toFixed(1)}°`);
+    }
+  }
+
+  // resolveTrackingStopWindow + softSnapGpsToRouteSegment pada sesi live tracking JAK.41
+  const startPlang = stById["mikro-B05075P"];
+  const opts = getQuickOnboardOptions(startPlang, {
+    stationById: stById,
+    lineById: lById,
+    now: { sec: 8 * 3600, dow: 2, d: 11, m: 12, y: 2026 },
+  });
+  const jakOpt = opts.find((o) => o.lineId === "mikro-JAK.41" && /Melayu/i.test(o.dest));
+  const route = buildQuickOnboardRoute(jakOpt);
+  const session = createTrackingSession(route, { isQuickOnboard: true });
+  const prog = evaluateTrackingProgress(
+    session,
+    { lat: startPlang.lat, lng: startPlang.lng, accuracy: 15, timestamp: 1700000000000 },
+    null,
+    8 * 3600
+  );
+  const win = resolveTrackingStopWindow(session, prog);
+  assert.deepEqual(win, { activeLegIndex: 0, previousStopIndex: 0, nextStopIndex: 1 });
+  const onBaratSnap = softSnapGpsToRouteSegment(
+    { lat: -6.2130, lng: 106.87465 }, // ~15m dari Jl. Pisangan Lama Barat
+    session.route,
+    win
+  );
+  assert.equal(onBaratSnap.snapped, true);
+  assert.ok(onBaratSnap.distanceMeters <= 45);
 });

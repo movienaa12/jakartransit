@@ -39,6 +39,7 @@ export const GPS_TRANSIT_APPROACH_METERS = 1500;
 export const GPS_HUB_TRANSIT_RADIUS_METERS = 300;
 export const GPS_HUB_DEPART_HYSTERESIS_METERS = 200;
 export const GPS_SNAP_TOLERANCE_METERS = 250;
+export const GPS_SOFT_SNAP_MAX_METERS = 45;
 export const GPS_STATION_PASS_RADIUS_METERS = 200;
 export const QUICK_ONBOARD_GRACE_WINDOW_SEC = 120;
 export const GPS_SPEED_STOP_THRESHOLD_KMH = 4;
@@ -194,35 +195,147 @@ export function extractRoutePolylines(route) {
   return polylines;
 }
 
-export function splitPolylineAtPoint(pts, point) {
-  if (!Array.isArray(pts) || pts.length < 2 || !Number.isFinite(point?.lat) || !Number.isFinite(point?.lng)) {
-    return { passed: [], remaining: Array.isArray(pts) ? pts : [], headingDeg: null };
+function projectPointOntoSegment(point, a, b, minT = 0, maxT = 1) {
+  const cosLat = Math.cos((point.lat * Math.PI) / 180);
+  const abx = (b[1] - a[1]) * cosLat;
+  const aby = b[0] - a[0];
+  const apx = (point.lng - a[1]) * cosLat;
+  const apy = point.lat - a[0];
+  const lenSq = abx * abx + aby * aby;
+  const rawT = lenSq > 0 ? (apx * abx + apy * aby) / lenSq : 0;
+  const loT = Math.max(0, Math.min(1, minT));
+  const hiT = Math.max(loT, Math.min(1, maxT));
+  const t = Math.max(loT, Math.min(hiT, rawT));
+  const lat = a[0] + t * (b[0] - a[0]);
+  const lng = a[1] + t * (b[1] - a[1]);
+  const dx = (point.lng - lng) * cosLat;
+  const dy = point.lat - lat;
+  return { lat, lng, t, distSq: dx * dx + dy * dy };
+}
+
+function resolvePolylineStopWindow(pts, stops, previousStopIndex, nextStopIndex) {
+  const lastSeg = pts.length - 2;
+  if (!Array.isArray(stops) || stops.length < 2 || lastSeg < 0) {
+    return { minSeg: 0, minT: 0, maxSeg: lastSeg, maxT: 1 };
   }
+  const prevIdx = Number.isInteger(previousStopIndex)
+    ? Math.max(0, Math.min(stops.length - 1, previousStopIndex))
+    : Number.isInteger(nextStopIndex)
+      ? Math.max(0, Math.min(stops.length - 1, nextStopIndex - 1))
+      : 0;
+  const nextIdx = Number.isInteger(nextStopIndex)
+    ? Math.max(prevIdx, Math.min(stops.length - 1, nextStopIndex))
+    : Math.min(stops.length - 1, prevIdx + 1);
+
+  let cursorSeg = 0;
+  let cursorT = 0;
+  let startProj = { segIdx: 0, t: 0 };
+  let endProj = { segIdx: lastSeg, t: 1 };
+
+  for (let s = 0; s <= nextIdx; s++) {
+    const st = stops[s];
+    if (!st || !Number.isFinite(st.lat) || !Number.isFinite(st.lng)) {
+      if (s === prevIdx) startProj = { segIdx: cursorSeg, t: cursorT };
+      if (s === nextIdx) endProj = { segIdx: lastSeg, t: 1 };
+      continue;
+    }
+    let bestSeg = cursorSeg;
+    let bestT = cursorT;
+    let bestDist = Infinity;
+    let enteredBasin = false;
+
+    for (let i = cursorSeg; i <= lastSeg; i++) {
+      const segMinT = i === cursorSeg ? cursorT : 0;
+      const proj = projectPointOntoSegment(st, pts[i], pts[i + 1], segMinT, 1);
+      const d = haversineMeters(st, { lat: proj.lat, lng: proj.lng });
+      if (d < bestDist) {
+        bestDist = d;
+        bestSeg = i;
+        bestT = proj.t;
+        if (d <= 80) enteredBasin = true;
+      } else if (enteredBasin && i > bestSeg && d > bestDist + 60) {
+        // Kunci ke lintasan pertama yang menyentuh stop agar jalur paralel/putar balik berikutnya tidak mencuri indeks.
+        break;
+      }
+    }
+
+    cursorSeg = bestSeg;
+    cursorT = bestT;
+    if (s === prevIdx) startProj = { segIdx: bestSeg, t: bestT };
+    if (s === nextIdx) endProj = { segIdx: bestSeg, t: bestT };
+  }
+
+  if (endProj.segIdx < startProj.segIdx) {
+    endProj = { segIdx: startProj.segIdx, t: Math.max(startProj.t, 1) };
+  } else if (endProj.segIdx === startProj.segIdx && endProj.t < startProj.t) {
+    endProj = { segIdx: startProj.segIdx, t: startProj.t };
+  }
+
+  return {
+    minSeg: Math.max(0, Math.min(lastSeg, startProj.segIdx)),
+    minT: startProj.t,
+    maxSeg: Math.max(0, Math.min(lastSeg, endProj.segIdx)),
+    maxT: endProj.t,
+  };
+}
+
+export function splitPolylineAtPoint(pts, point, options = {}) {
+  if (!Array.isArray(pts) || pts.length < 2 || !Number.isFinite(point?.lat) || !Number.isFinite(point?.lng)) {
+    return {
+      passed: [],
+      remaining: Array.isArray(pts) ? pts : [],
+      headingDeg: null,
+      snappedPoint: null,
+      distanceMeters: null,
+      segmentIndex: null,
+    };
+  }
+  const lastSeg = pts.length - 2;
+  let minSeg = 0;
+  let minT = 0;
+  let maxSeg = lastSeg;
+  let maxT = 1;
+
+  const hasStopWindow =
+    Array.isArray(options?.stops) &&
+    options.stops.length >= 2 &&
+    (Number.isInteger(options?.previousStopIndex) || Number.isInteger(options?.nextStopIndex));
+
+  if (hasStopWindow) {
+    const win = resolvePolylineStopWindow(
+      pts,
+      options.stops,
+      options.previousStopIndex,
+      options.nextStopIndex
+    );
+    minSeg = win.minSeg;
+    minT = win.minT;
+    maxSeg = win.maxSeg;
+    maxT = win.maxT;
+  } else if (Number.isInteger(options?.startSegIndex) || Number.isInteger(options?.endSegIndex)) {
+    minSeg = Number.isInteger(options.startSegIndex)
+      ? Math.max(0, Math.min(lastSeg, options.startSegIndex))
+      : 0;
+    maxSeg = Number.isInteger(options.endSegIndex)
+      ? Math.max(minSeg, Math.min(lastSeg, options.endSegIndex))
+      : lastSeg;
+  }
+
   const cosLat = Math.cos((point.lat * Math.PI) / 180);
   let bestDistSq = Infinity;
-  let bestIdx = 0;
-  let bestLat = pts[0][0];
-  let bestLng = pts[0][1];
+  let bestIdx = minSeg;
+  let bestLat = pts[minSeg][0];
+  let bestLng = pts[minSeg][1];
 
-  for (let i = 0; i < pts.length - 1; i++) {
-    const a = pts[i];
-    const b = pts[i + 1];
-    const abx = (b[1] - a[1]) * cosLat;
-    const aby = b[0] - a[0];
-    const apx = (point.lng - a[1]) * cosLat;
-    const apy = point.lat - a[0];
-    const lenSq = abx * abx + aby * aby;
-    const t = lenSq > 0 ? Math.max(0, Math.min(1, (apx * abx + apy * aby) / lenSq)) : 0;
-    const projLat = a[0] + t * (b[0] - a[0]);
-    const projLng = a[1] + t * (b[1] - a[1]);
-    const dx = (point.lng - projLng) * cosLat;
-    const dy = point.lat - projLat;
-    const dSq = dx * dx + dy * dy;
-    if (dSq < bestDistSq) {
-      bestDistSq = dSq;
+  for (let i = minSeg; i <= maxSeg; i++) {
+    const segMinT = i === minSeg ? minT : 0;
+    const segMaxT = i === maxSeg ? maxT : 1;
+    const proj = projectPointOntoSegment(point, pts[i], pts[i + 1], segMinT, segMaxT);
+    if (proj.distSq < bestDistSq) {
+      bestDistSq = proj.distSq;
       bestIdx = i;
-      bestLat = projLat;
-      bestLng = projLng;
+      bestLat = proj.lat;
+      bestLng = proj.lng;
     }
   }
 
@@ -236,8 +349,143 @@ export function splitPolylineAtPoint(pts, point) {
   const hy = b[0] - a[0];
   const headingDeg =
     Math.hypot(hx, hy) > 1e-9 ? ((Math.atan2(hx, hy) * 180) / Math.PI + 360) % 360 : null;
+  const distanceMeters = haversineMeters(point, { lat: bestLat, lng: bestLng });
 
-  return { passed, remaining, headingDeg };
+  return {
+    passed,
+    remaining,
+    headingDeg,
+    snappedPoint: splitPt,
+    distanceMeters,
+    segmentIndex: bestIdx,
+  };
+}
+
+export function resolveTrackingStopWindow(sessionOrRoute, progress = null) {
+  const route = sessionOrRoute?.route || sessionOrRoute;
+  const legs = Array.isArray(route?.legs) ? route.legs : [];
+  if (progress?.currentStop && Number.isInteger(progress.currentStop.legIndex)) {
+    const curr = progress.currentStop;
+    const next = progress.nextStop;
+    if (next && next.legIndex === curr.legIndex && Number.isInteger(next.stopIndex)) {
+      return {
+        activeLegIndex: curr.legIndex,
+        previousStopIndex: Math.max(0, curr.stopIndex ?? 0),
+        nextStopIndex: Math.max(curr.stopIndex ?? 0, next.stopIndex),
+      };
+    }
+    if (next && Number.isInteger(next.legIndex) && legs[next.legIndex]?.type === "ride") {
+      const nextStopsLen = legs[next.legIndex].stops?.length || 1;
+      return {
+        activeLegIndex: next.legIndex,
+        previousStopIndex: 0,
+        nextStopIndex: Math.max(0, Math.min(nextStopsLen - 1, next.stopIndex ?? 1)),
+      };
+    }
+    const currIdx = Math.max(0, curr.stopIndex ?? 0);
+    return {
+      activeLegIndex: curr.legIndex,
+      previousStopIndex: currIdx,
+      nextStopIndex: currIdx,
+    };
+  }
+  const firstRideIdx = legs.findIndex((l) => l?.type === "ride" && Array.isArray(l.stops) && l.stops.length >= 2);
+  if (firstRideIdx >= 0) {
+    return {
+      activeLegIndex: firstRideIdx,
+      previousStopIndex: 0,
+      nextStopIndex: 1,
+    };
+  }
+  return { activeLegIndex: null, previousStopIndex: null, nextStopIndex: null };
+}
+
+export function softSnapGpsToRouteSegment(
+  point,
+  ptsOrRoute,
+  {
+    activeLegIndex = null,
+    stops = null,
+    previousStopIndex = null,
+    nextStopIndex = null,
+    maxDistanceMeters = GPS_SOFT_SNAP_MAX_METERS,
+  } = {}
+) {
+  const rawLat = point?.lat;
+  const rawLng = point?.lng;
+  if (!Number.isFinite(rawLat) || !Number.isFinite(rawLng)) {
+    return {
+      lat: rawLat,
+      lng: rawLng,
+      snapped: false,
+      distanceMeters: null,
+      rawLat,
+      rawLng,
+      headingDeg: null,
+    };
+  }
+
+  let pts = null;
+  let effectiveStops = stops;
+  if (Array.isArray(ptsOrRoute)) {
+    pts = ptsOrRoute;
+  } else if (ptsOrRoute && Array.isArray(ptsOrRoute.legs)) {
+    const rideLeg =
+      Number.isInteger(activeLegIndex) && ptsOrRoute.legs[activeLegIndex]?.type === "ride"
+        ? ptsOrRoute.legs[activeLegIndex]
+        : ptsOrRoute.legs.find((l) => l?.type === "ride" && Array.isArray(l.stops) && l.stops.length >= 2);
+    if (rideLeg?.line && Array.isArray(rideLeg.stops) && rideLeg.stops.length >= 2) {
+      pts = extractLegPath(rideLeg.line, rideLeg.stops, {
+        directionId: rideLeg.directionId ?? null,
+        pathIdx: rideLeg.pathIdx ?? null,
+      });
+      effectiveStops = effectiveStops || rideLeg.stops;
+    }
+  }
+
+  if (!Array.isArray(pts) || pts.length < 2) {
+    return {
+      lat: rawLat,
+      lng: rawLng,
+      snapped: false,
+      distanceMeters: null,
+      rawLat,
+      rawLng,
+      headingDeg: null,
+    };
+  }
+
+  const split = splitPolylineAtPoint(pts, { lat: rawLat, lng: rawLng }, {
+    stops: effectiveStops,
+    previousStopIndex,
+    nextStopIndex,
+  });
+
+  if (
+    split.snappedPoint &&
+    Number.isFinite(split.distanceMeters) &&
+    split.distanceMeters <= maxDistanceMeters
+  ) {
+    return {
+      lat: split.snappedPoint[0],
+      lng: split.snappedPoint[1],
+      snapped: true,
+      distanceMeters: Math.round(split.distanceMeters),
+      rawLat,
+      rawLng,
+      headingDeg: split.headingDeg,
+    };
+  }
+
+  return {
+    lat: rawLat,
+    lng: rawLng,
+    snapped: false,
+    distanceMeters: Number.isFinite(split.distanceMeters) ? Math.round(split.distanceMeters) : null,
+    rawLat,
+    rawLng,
+    headingDeg: null,
+  };
 }
 
 export function snapPointToPolylines(
@@ -1928,8 +2176,15 @@ export function evaluateTrackingProgress(
 
   if (!isLowSignal) {
     const rawCoords = { lat: gpsFix.lat, lng: gpsFix.lng };
-    const snappedPos =
-      session.polylines?.length > 0
+    const preStopLeg = session.route?.legs?.[stops[passedStopIndex]?.legIndex];
+    const preStrictSequential = Boolean(preStopLeg?.line && isBusMode(preStopLeg.line.mode));
+    const snappedPos = preStrictSequential
+      ? softSnapGpsToRouteSegment(
+          rawCoords,
+          session.route,
+          resolveTrackingStopWindow(session, previousProgress)
+        )
+      : session.polylines?.length > 0
         ? snapPointToPolylines(rawCoords, session.polylines)
         : { lat: rawCoords.lat, lng: rawCoords.lng, snapped: false };
     coords = { lat: snappedPos.lat, lng: snappedPos.lng };

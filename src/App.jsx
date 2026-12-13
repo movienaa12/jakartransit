@@ -116,6 +116,7 @@ import {
   resolveRouteBoardingAnchor,
   resolveScheduleFilterSec,
   resolveTrackableRoute,
+  resolveTrackingStopWindow,
   resolveTransitLookupNow,
   restoreTrackingSnapshot,
   resyncTrackingAfterResume,
@@ -123,7 +124,7 @@ import {
   serializeTrackingSnapshot,
   SIM_DEFAULT_DURATION_SEC,
   SIM_DWELL_MS,
-  snapPointToPolylines,
+  softSnapGpsToRouteSegment,
   sortLines,
   ROYALTRANS_LINE_META,
   TJ_LINE_META,
@@ -162,6 +163,45 @@ function removeStorage(key) {
 }
 
 const TRACKING_SNAPSHOT_THROTTLE_MS = 8000;
+
+function formatTrackingRouteCode(session, progress) {
+  if (session?.trainId) return `KA ${session.trainId}`;
+  const legs = session?.route?.legs || [];
+  const currLegIdx = progress?.currentStop?.legIndex;
+  const activeLeg =
+    (Number.isInteger(currLegIdx) && legs[currLegIdx]?.type === "ride"
+      ? legs[currLegIdx]
+      : legs.find((l) => l.type === "ride")) || null;
+  const line = activeLeg?.line || null;
+  if (!line) return "";
+  const vis = getLineVisual(line, line.mode);
+  const code = line.ref || vis?.code || "";
+  if (line.mode === "tj") return code ? `TJ ${code}` : "TJ";
+  if (line.mode === "mrt") return "MRT";
+  if (line.mode === "lrt-jabodebek" || line.mode === "lrt-jakarta") return code ? `LRT ${code}` : "LRT";
+  if (line.mode === "kalayang") return "Kalayang";
+  if (line.mode === "krl") return code ? `KRL ${code}` : "KRL";
+  return code || getLineDisplayName(line) || "";
+}
+
+function getTrackingStopUnit(session, progress) {
+  const legs = session?.route?.legs || [];
+  const currLegIdx = progress?.currentStop?.legIndex;
+  const activeLeg =
+    (Number.isInteger(currLegIdx) && legs[currLegIdx]?.type === "ride"
+      ? legs[currLegIdx]
+      : legs.find((l) => l.type === "ride")) || null;
+  const mode = activeLeg?.line?.mode;
+  if (mode === "mikrotrans") return "titik";
+  if (isBusMode(mode)) return "halte";
+  return "stasiun";
+}
+
+function shortTransitHubName(name) {
+  return String(name || "")
+    .replace(/^(?:Stasiun|Halte|Terminal|Term\.)\s+/i, "")
+    .trim();
+}
 
 function routeOptionKey(opt) {
   if (!opt) return "";
@@ -1091,17 +1131,6 @@ export default function App() {
       lastGpsFixRef.current = fix;
       const lowAccuracy =
         Number.isFinite(fix.accuracy) && fix.accuracy > GPS_LOW_ACCURACY_METERS;
-      const displayPos =
-        !lowAccuracy && currentSession.polylines?.length
-          ? snapPointToPolylines(fix, currentSession.polylines)
-          : { lat: fix.lat, lng: fix.lng, snapped: false };
-      mapApiRef.current?.showUserLocation(displayPos.lat, displayPos.lng, fix.accuracy, {
-        follow: currentSession.isFollowingMap,
-        lowAccuracy,
-        snapped: displayPos.snapped,
-        heading: fix.heading,
-        trackingActive: true,
-      });
       let activeSession = currentSession;
       let nextProgress = evaluateTrackingProgress(
         activeSession,
@@ -1157,6 +1186,19 @@ export default function App() {
           showToast(handoff.statusText, 4200);
         }
       }
+
+      const stopWindow = resolveTrackingStopWindow(activeSession, nextProgress);
+      const displayPos = !lowAccuracy
+        ? softSnapGpsToRouteSegment(fix, activeSession.route, stopWindow)
+        : { lat: fix.lat, lng: fix.lng, snapped: false };
+      mapApiRef.current?.showUserLocation(displayPos.lat, displayPos.lng, fix.accuracy, {
+        follow: activeSession.isFollowingMap,
+        lowAccuracy,
+        snapped: displayPos.snapped,
+        heading: fix.heading,
+        trackingActive: true,
+        ...stopWindow,
+      });
 
       if (nextProgress?.shouldAutoStop) {
         if (watchIdRef.current !== null && navigator.geolocation) {
@@ -1289,18 +1331,19 @@ export default function App() {
       );
       mapApiRef.current?.highlightRoute(session.route, { fit: !hasInitialAnchor });
       mapApiRef.current?.setTrackingActive(true);
+      const initialStopWin = resolveTrackingStopWindow(session, initialProgress);
       if (prevFix && Number.isFinite(prevFix.lat) && Number.isFinite(prevFix.lng)) {
         const lowAcc = Number.isFinite(prevFix.accuracy) && prevFix.accuracy > GPS_LOW_ACCURACY_METERS;
-        const pos =
-          !lowAcc && session.polylines?.length
-            ? snapPointToPolylines(prevFix, session.polylines)
-            : { lat: prevFix.lat, lng: prevFix.lng, snapped: false };
+        const pos = !lowAcc
+          ? softSnapGpsToRouteSegment(prevFix, session.route, initialStopWin)
+          : { lat: prevFix.lat, lng: prevFix.lng, snapped: false };
         mapApiRef.current?.showUserLocation(pos.lat, pos.lng, prevFix.accuracy, {
           follow: true,
           lowAccuracy: lowAcc,
           snapped: pos.snapped,
           heading: prevFix.heading ?? null,
           trackingActive: true,
+          ...initialStopWin,
         });
       } else if (Number.isFinite(session.route?.from?.lat) && Number.isFinite(session.route?.from?.lng)) {
         mapApiRef.current?.showUserLocation(session.route.from.lat, session.route.from.lng, 30, {
@@ -1308,6 +1351,7 @@ export default function App() {
           lowAccuracy: false,
           snapped: true,
           trackingActive: true,
+          ...initialStopWin,
         });
       }
       showToast(toastMsg || `Live tracking aktif (${session.departureTime})`, 3200);
@@ -1479,6 +1523,7 @@ export default function App() {
         timestamp: nowMs,
       };
       lastGpsFixRef.current = fix;
+      const simStopWin = resolveTrackingStopWindow(session, trackingProgressRef.current);
       mapApiRef.current?.showUserLocation(sample.lat, sample.lng, 12, {
         follow: session.isFollowingMap,
         lowAccuracy: false,
@@ -1489,6 +1534,7 @@ export default function App() {
         heading: camBearing,
         trackingActive: true,
         instant,
+        ...simStopWin,
       });
 
       // Jeda baca singkat (~2,5 dtk) saat masuk tahap persiapan, transit, atau jalan kaki
@@ -2176,14 +2222,15 @@ export default function App() {
         const fix = lastGpsFixRef.current;
         const lowAccuracy =
           Number.isFinite(fix.accuracy) && fix.accuracy > GPS_LOW_ACCURACY_METERS;
-        const displayPos =
-          !lowAccuracy && prev.polylines?.length
-            ? snapPointToPolylines(fix, prev.polylines)
-            : { lat: fix.lat, lng: fix.lng, snapped: false };
+        const stopWin = resolveTrackingStopWindow(prev, trackingProgressRef.current);
+        const displayPos = !lowAccuracy
+          ? softSnapGpsToRouteSegment(fix, prev.route, stopWin)
+          : { lat: fix.lat, lng: fix.lng, snapped: false };
         mapApiRef.current?.showUserLocation(displayPos.lat, displayPos.lng, fix.accuracy, {
           follow: true,
           lowAccuracy,
           snapped: displayPos.snapped,
+          ...stopWin,
         });
       }
       const nextSession = { ...prev, isFollowingMap: nextFollow };
@@ -3597,9 +3644,11 @@ export default function App() {
               !isLowGps &&
               Number.isFinite(trackingProgress.updatedAt) &&
               Date.now() - trackingProgress.updatedAt > 90_000;
-            const scheduleIdentity = activeTrackingSession.trainId
-              ? `KA ${activeTrackingSession.trainId} · Jadwal ${activeTrackingSession.departureTime}`
-              : `Jadwal ${activeTrackingSession.departureTime}`;
+            const routeCode = formatTrackingRouteCode(activeTrackingSession, trackingProgress);
+            const stopUnitLabel = getTrackingStopUnit(activeTrackingSession, trackingProgress);
+            const scheduleIdentity = routeCode
+              ? `${routeCode} · ${activeTrackingSession.departureTime}`
+              : activeTrackingSession.departureTime;
 
             if (activeTrackingSession.isSimulation && simState.active) {
               const nextName =
@@ -3847,7 +3896,7 @@ export default function App() {
                             Tiba ~{trackingProgress.etaTime}
                           </span>
                           {" · "}
-                          {trackingProgress.remainingStops} stasiun
+                          {trackingProgress.remainingStops} {stopUnitLabel}
                         </span>
                       </div>
                     </>
@@ -3860,10 +3909,10 @@ export default function App() {
                   hudTransferIdx !== null &&
                   transitHandoffDepartures.length > 0 && (
                     <div className="mt-2.5 border-t border-border/60 pt-2">
-                      <span className="mb-1.5 block text-[11px] font-semibold text-muted-foreground tabular-nums">
-                        Lanjutan · {hudTransitName}
+                      <span className="mb-1.5 block text-[11px] font-semibold leading-snug text-muted-foreground tabular-nums">
+                        Lanjutan · {shortTransitHubName(hudTransitName)}
                         {hudHandoff?.phase !== "at_station" && hudPreview?.arrivalTime
-                          ? ` · tiba ~${hudPreview.arrivalTime}`
+                          ? ` · ~${hudPreview.arrivalTime}`
                           : ""}
                       </span>
                       <div className="divide-y divide-border/50 overflow-hidden rounded-xl border border-border/60 bg-muted/35">
@@ -3912,34 +3961,38 @@ export default function App() {
                 )}
 
                 {/* Pilihan kereta lanjutan terdekat di hub (Quick Onboard) 1 kartu swipe horizontal per moda/line */}
-                {!trackingProgress.isArrived && !hudHandoff && hubTransitStation && (
-                  <HubTransitSwipeCard
-                    station={hubTransitStation}
-                    arrivalTime={!trackingProgress.quickHubTransit ? hudPreview?.arrivalTime || null : null}
-                    arrivalLabel={
-                      hubTransitMeta?.isBusToRail
-                        ? hubTransitMeta.isAtHub
-                          ? `jalan ~${hubTransitMeta.walkMinutes || 3} mnt`
-                          : `siap ~${hubTransitMeta.arrivalTime || hudPreview?.arrivalTime || ""} · jalan ~${hubTransitMeta.walkMinutes || 3} mnt`
-                        : null
-                    }
-                    showCatchStatus={Boolean(hubTransitMeta?.isBusToRail)}
-                    groups={hubTransitGroups}
-                    onSelectOption={handlePreviewHubTransitOption}
-                    onOpenMore={handleOpenHubTransit}
-                    compact
-                  />
-                )}
+                {!trackingProgress.isArrived && !hudHandoff && hubTransitStation && (() => {
+                  const busToRailArrTime = hubTransitMeta?.arrivalTime || hudPreview?.arrivalTime || "";
+                  const busToRailWalkMin = hubTransitMeta?.walkMinutes || 3;
+                  const compactArrivalLabel = hubTransitMeta?.isBusToRail
+                    ? hubTransitMeta.isAtHub
+                      ? `jalan ${busToRailWalkMin} mnt`
+                      : busToRailArrTime
+                        ? `~${busToRailArrTime} (jalan ${busToRailWalkMin} mnt)`
+                        : `jalan ${busToRailWalkMin} mnt`
+                    : null;
+                  return (
+                    <HubTransitSwipeCard
+                      station={hubTransitStation}
+                      arrivalTime={!trackingProgress.quickHubTransit ? hudPreview?.arrivalTime || null : null}
+                      arrivalLabel={compactArrivalLabel}
+                      showCatchStatus={Boolean(hubTransitMeta?.isBusToRail)}
+                      groups={hubTransitGroups}
+                      onSelectOption={handlePreviewHubTransitOption}
+                      onOpenMore={handleOpenHubTransit}
+                      compact
+                    />
+                  );
+                })()}
               </div>
             );
           })()}
 
         {/* Kartu Bawah Sudah di Kereta (terpisah dari Rute, gaya swipeable konsisten dengan Stasiun Terdekat) */}
         {quickOnboard.open && (!isMobile || !sheetOpen) && (
-          <div className="absolute right-16 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-3 z-20 max-w-sm md:top-3 md:right-auto md:bottom-auto md:left-3">
+          <div className="absolute right-16 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-3 z-20 max-w-sm md:top-3 md:right-auto md:bottom-auto md:left-3 md:w-96">
             <QuickOnboardCard
               quickOnboard={quickOnboard}
-              stationById={stationById}
               searchIndex={searchIndex}
               onClose={() => setQuickOnboard((prev) => ({ ...prev, open: false }))}
               onSelectStation={handleSelectQuickOnboardStation}

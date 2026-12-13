@@ -47,6 +47,7 @@ import {
   getLineVisual,
   getStationCodes,
   getTrackingTripId,
+  isBusMode,
   isSchedulePeriod,
   matchesSchedulePeriod,
   SCHEDULE_PERIOD_RANGES,
@@ -434,24 +435,25 @@ export function HubTransitSwipeCard({
           : "space-y-2 rounded-2xl border border-border/70 bg-muted/25 px-3 py-2.5"
       }
     >
-      <div className={`flex items-center justify-between gap-2 ${compact ? "mb-1.5" : "text-xs"}`}>
+      <div className={`flex items-start justify-between gap-2 ${compact ? "mb-1.5" : "text-xs"}`}>
         <span
-          className={`flex min-w-0 items-center gap-1.5 truncate tabular-nums ${
+          className={`flex min-w-0 flex-1 items-start gap-1.5 leading-snug tabular-nums ${
             compact
               ? "text-[11px] font-semibold text-muted-foreground"
               : "font-semibold text-foreground"
           }`}
         >
-          {!compact && <Repeat className="size-3.5 shrink-0 text-primary" aria-hidden="true" />}
-          <span className="truncate">
-            Lanjutan · {station.name}
-            {arrivalLabel ? ` · ${arrivalLabel}` : arrivalTime ? ` · tiba ~${arrivalTime}` : ""}
+          {!compact && <Repeat className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden="true" />}
+          <span className="min-w-0 break-words">
+            Lanjutan ·{" "}
+            {String(station.name || "").replace(/^(?:Stasiun|Halte|Terminal|Term\.)\s+/i, "")}
+            {arrivalLabel ? ` · ${arrivalLabel}` : arrivalTime ? ` · ~${arrivalTime}` : ""}
           </span>
         </span>
         <button
           type="button"
           onClick={() => onOpenMore?.(moreStation)}
-          className="inline-flex min-h-7 shrink-0 cursor-pointer touch-manipulation items-center gap-0.5 rounded-lg px-1 text-[11px] font-semibold text-primary hover:underline"
+          className="inline-flex min-h-6 shrink-0 cursor-pointer touch-manipulation items-center gap-0.5 rounded-lg px-1 text-[11px] font-semibold text-primary hover:underline"
         >
           Lainnya
           <ChevronRight className={compact ? "size-3" : "size-3.5"} aria-hidden="true" />
@@ -964,6 +966,31 @@ export default function RoutePlanner({
           Number.isFinite(trackingProgress.updatedAt) &&
           Date.now() - trackingProgress.updatedAt > 90_000;
 
+        const activeRideLeg =
+          (Number.isInteger(trackingProgress.currentStop?.legIndex) &&
+          activeTrackingSession.route?.legs?.[trackingProgress.currentStop.legIndex]?.type === "ride"
+            ? activeTrackingSession.route.legs[trackingProgress.currentStop.legIndex]
+            : activeTrackingSession.route?.legs?.find((l) => l.type === "ride")) || null;
+        const activeLine = activeRideLeg?.line || null;
+        const activeMode = activeLine?.mode;
+        const stopUnitLabel =
+          activeMode === "mikrotrans" ? "titik" : isBusMode(activeMode) ? "halte" : "stasiun";
+        const routeCode = activeTrackingSession.trainId
+          ? `KA ${activeTrackingSession.trainId}`
+          : activeLine
+            ? activeMode === "tj"
+              ? `TJ ${activeLine.ref || getLineVisual(activeLine, activeMode)?.code || ""}`.trim()
+              : activeMode === "mrt"
+                ? "MRT"
+                : activeMode === "lrt-jabodebek" || activeMode === "lrt-jakarta"
+                  ? `LRT ${getLineVisual(activeLine, activeMode)?.code || ""}`.trim()
+                  : activeMode === "kalayang"
+                    ? "Kalayang"
+                    : activeMode === "krl"
+                      ? `KRL ${getLineVisual(activeLine, activeMode)?.code || ""}`.trim()
+                      : activeLine.ref || getLineVisual(activeLine, activeMode)?.code || ""
+            : "";
+
         return (
           <Card
             size="sm"
@@ -999,13 +1026,13 @@ export default function RoutePlanner({
                     <span className="shrink-0 font-bold text-foreground">
                       {activeTrackingSession.isSimulation ? "Simulasi" : "Live"}
                     </span>
-                    {activeTrackingSession.trainId && (
+                    {routeCode && (
                       <span className="shrink-0 whitespace-nowrap tabular-nums">
-                        · KA {activeTrackingSession.trainId}
+                        · {routeCode}
                       </span>
                     )}
                     <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap tabular-nums">
-                      · Jadwal {activeTrackingSession.departureTime}
+                      · {activeTrackingSession.departureTime}
                       {showTrackingDetails ? (
                         <ChevronUp className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                       ) : (
@@ -1253,7 +1280,7 @@ export default function RoutePlanner({
                       {" · "}
                       {trackingProgress.remainingMinutes} mnt
                       {trackingProgress.remainingStops > 0
-                        ? ` · ${trackingProgress.remainingStops} stasiun`
+                        ? ` · ${trackingProgress.remainingStops} ${stopUnitLabel}`
                         : ""}
                     </span>
                   </div>
