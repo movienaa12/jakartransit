@@ -97,7 +97,7 @@ function NearbyStationSlide({
         ref={slideRef}
         className="w-full shrink-0 snap-start snap-always px-3 py-2.5"
       >
-        <div className="max-h-[168px] space-y-2 overflow-y-auto overscroll-y-contain touch-pan-y">
+        <div className="max-h-[168px] space-y-2 overflow-y-auto overscroll-y-contain">
           {visibleRoutes.length > 0 ? (
             <ul className="space-y-1.5" aria-label={`Rute yang melintas di ${station.name}`}>
               {visibleRoutes.map((r) => (
@@ -180,7 +180,7 @@ function NearbyStationSlide({
         </div>
       )}
 
-      <div className="max-h-[168px] overflow-y-auto overscroll-y-contain touch-pan-y">
+      <div className="max-h-[168px] overflow-y-auto overscroll-y-contain">
         {visibleDepartures.length > 0 ? (
           <ul className="space-y-1.5" aria-label={`2 jadwal terdekat di ${station.name}`}>
             {visibleDepartures.map((dep) => {
@@ -290,6 +290,7 @@ export default function NearbyRadarCard({
   const [activeSlideHeight, setActiveSlideHeight] = useState(null);
   const trackRef = useRef(null);
   const slideRefs = useRef([]);
+  const chromeSwipeRef = useRef(null);
   const firstSlideId = slides[0]?.station?.id || "";
 
   useEffect(() => {
@@ -330,16 +331,34 @@ export default function NearbyRadarCard({
   };
 
   const scrollToSlide = (idx) => {
-    setSlideIdx(idx);
+    const clamped = Math.max(0, Math.min(slides.length - 1, idx));
+    setSlideIdx(clamped);
     const el = trackRef.current;
     if (!el) return;
     const reduceMotion =
       typeof window !== "undefined" &&
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     el.scrollTo({
-      left: idx * el.clientWidth,
+      left: clamped * el.clientWidth,
       behavior: reduceMotion ? "auto" : "smooth",
     });
+  };
+
+  const handleChromeTouchStart = (e) => {
+    const t = e.touches?.[0];
+    chromeSwipeRef.current = t ? { x: t.clientX, y: t.clientY } : null;
+  };
+
+  const handleChromeTouchEnd = (e) => {
+    const start = chromeSwipeRef.current;
+    chromeSwipeRef.current = null;
+    if (!start || slides.length <= 1) return;
+    const t = e.changedTouches?.[0];
+    if (!t) return;
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+    if (Math.abs(dx) < 36 || Math.abs(dx) <= Math.abs(dy) * 1.3) return;
+    scrollToSlide(dx < 0 ? safeIdx + 1 : safeIdx - 1);
   };
 
   return (
@@ -353,7 +372,11 @@ export default function NearbyRadarCard({
           : "rounded-2xl shadow-xs"
       }`}
     >
-      <CardHeader className="flex shrink-0 flex-row items-center justify-between gap-1.5 bg-muted/40 px-3 py-2">
+      <CardHeader
+        onTouchStart={handleChromeTouchStart}
+        onTouchEnd={handleChromeTouchEnd}
+        className="flex shrink-0 flex-row items-center justify-between gap-1.5 bg-muted/40 px-3 py-2"
+      >
         <div className="flex min-w-0 items-center gap-2">
           {activeStation && !radar.locating ? (
             stationCodes.length > 0 ? (
@@ -535,7 +558,11 @@ export default function NearbyRadarCard({
             const targetIdx = hasNext ? safeIdx + 1 : safeIdx - 1;
             const neighbor = slides[targetIdx];
             return (
-              <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border/50 bg-muted/25 px-3 py-0.5">
+              <div
+                onTouchStart={handleChromeTouchStart}
+                onTouchEnd={handleChromeTouchEnd}
+                className="flex shrink-0 items-center justify-between gap-2 border-t border-border/50 bg-muted/25 px-3 py-0.5"
+              >
                 <div
                   role="tablist"
                   aria-label="Geser stasiun terdekat"

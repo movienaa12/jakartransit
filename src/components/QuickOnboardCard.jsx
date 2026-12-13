@@ -87,6 +87,7 @@ export default function QuickOnboardCard({
   const [manualQuery, setManualQuery] = useState("");
   const [filterQuery, setFilterQuery] = useState("");
   const trackRef = useRef(null);
+  const chromeSwipeRef = useRef(null);
   const firstSlideId = slides[0]?.station?.id || "";
 
   useEffect(() => {
@@ -161,6 +162,23 @@ export default function QuickOnboardCard({
     if (nextIdx !== slideIdx) setSlideIdx(nextIdx);
   };
 
+  const handleChromeTouchStart = (e) => {
+    const t = e.touches?.[0];
+    chromeSwipeRef.current = t ? { x: t.clientX, y: t.clientY } : null;
+  };
+
+  const handleChromeTouchEnd = (e) => {
+    const start = chromeSwipeRef.current;
+    chromeSwipeRef.current = null;
+    if (!start || slides.length <= 1) return;
+    const t = e.changedTouches?.[0];
+    if (!t) return;
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+    if (Math.abs(dx) < 36 || Math.abs(dx) <= Math.abs(dy) * 1.3) return;
+    goToSlide(dx < 0 ? safeIdx + 1 : safeIdx - 1);
+  };
+
   return (
     <Card
       size="sm"
@@ -168,7 +186,11 @@ export default function QuickOnboardCard({
       aria-label="Sudah di transportasi"
       className="flex h-[clamp(310px,46dvh,370px)] flex-col gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card/95 py-0 shadow-lg ring-0 backdrop-blur-md"
     >
-      <div className="shrink-0 bg-muted/40">
+      <div
+        onTouchStart={handleChromeTouchStart}
+        onTouchEnd={handleChromeTouchEnd}
+        className="shrink-0 bg-muted/40"
+      >
         <CardHeader className="flex flex-row items-center justify-between gap-1.5 px-3 py-2">
           <div className="flex min-w-0 items-center gap-2">
             {activeStation && !quickOnboard.locating ? (
@@ -511,7 +533,11 @@ export default function QuickOnboardCard({
             const targetIdx = hasNext ? safeIdx + 1 : safeIdx - 1;
             const neighbor = slides[targetIdx];
             return (
-              <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border/50 bg-muted/25 px-3 py-0.5">
+              <div
+                onTouchStart={handleChromeTouchStart}
+                onTouchEnd={handleChromeTouchEnd}
+                className="flex shrink-0 items-center justify-between gap-2 border-t border-border/50 bg-muted/25 px-3 py-0.5"
+              >
                 <div
                   role="tablist"
                   aria-label="Geser stasiun terdekat"
