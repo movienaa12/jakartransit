@@ -2108,7 +2108,7 @@ export function buildSearchIndex(data) {
       codes[0]?.lineId || (s.lines || []).find((id) => KRL_LINE_META[id]) || s.lines?.[0] || null;
     const codeTokens = codes.length ? codes.map((c) => `${c.code} ${c.prefix} ${c.number}`).join(" ") : "";
     const operational = isStationOperational(s);
-    const kindLabel = isPlang ? "Plang" : MODE_META[s.mode]?.kind === "halte" ? "Halte" : "Stasiun";
+    const kindLabel = isPlang ? "Bus stop" : MODE_META[s.mode]?.kind === "halte" ? "Halte" : "Stasiun";
     items.push({
       type: "station",
       id: s.id,

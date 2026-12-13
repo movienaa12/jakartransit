@@ -8,8 +8,10 @@ import {
   ChevronUp,
   Clock,
   Compass,
+  CornerDownRight,
   Crosshair,
   ExternalLink,
+  Flag,
   Footprints,
   Info,
   Layers,
@@ -23,6 +25,7 @@ import {
   Pause,
   Play,
   Plus,
+  Repeat,
   RotateCcw,
   Search,
   SkipForward,
@@ -3670,18 +3673,21 @@ export default function App() {
                   className="absolute right-16 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-3 z-20 max-w-sm space-y-2 rounded-2xl border border-border/80 bg-card/95 px-3 py-2.5 shadow-lg backdrop-blur-md md:top-3 md:right-auto md:bottom-auto md:left-3"
                 >
                   <div className="flex items-baseline justify-between gap-2">
-                    <p className="min-w-0 truncate text-xs font-extrabold text-foreground">
+                    <p className="flex min-w-0 items-center gap-1 text-xs font-extrabold text-foreground">
                       {simState.progress >= 0.999 ? (
-                        <>Tiba · {hudDestName}</>
+                        <span className="truncate">Tiba · {hudDestName}</span>
                       ) : (
                         <>
-                          <span className="font-semibold text-muted-foreground">Berikutnya </span>
-                          {nextName}
+                          <CornerDownRight
+                            className="size-3 shrink-0 text-muted-foreground"
+                            aria-label="Berikutnya"
+                          />
+                          <span className="truncate">{nextName}</span>
                         </>
                       )}
                     </p>
                     <span className="shrink-0 text-[11px] font-semibold tabular-nums text-muted-foreground">
-                      {remCount !== null && remCount > 0 ? `${remCount} st · ` : ""}
+                      {remCount !== null && remCount > 0 ? `${remCount} ${stopUnitLabel} · ` : ""}
                       {trackingProgress.etaTime ? `~${trackingProgress.etaTime}` : activeTrackingSession.arriveTime}
                     </span>
                   </div>
@@ -3700,7 +3706,7 @@ export default function App() {
                               : "Lanjutkan simulasi"
                         }
                         onClick={handleToggleSimPlay}
-                        className="size-9 cursor-pointer touch-manipulation rounded-full md:size-8"
+                        className="size-10 cursor-pointer touch-manipulation rounded-full md:size-8"
                       >
                         {simState.playing ? (
                           <Pause className="size-3.5" aria-hidden="true" />
@@ -3715,7 +3721,7 @@ export default function App() {
                         disabled={simState.progress >= 0.999}
                         onClick={handleSkipSimStop}
                         aria-label="Lompat ke stasiun berikutnya"
-                        className="size-9 cursor-pointer touch-manipulation rounded-full md:size-8"
+                        className="size-10 cursor-pointer touch-manipulation rounded-full md:size-8"
                       >
                         <SkipForward className="size-3.5" aria-hidden="true" />
                       </Button>
@@ -3725,7 +3731,7 @@ export default function App() {
                         size="xs"
                         onClick={cycleSpeed}
                         aria-label={`Kecepatan simulasi ${simState.speed} kali, ketuk untuk ubah`}
-                        className="h-9 min-w-11 cursor-pointer touch-manipulation rounded-full px-2.5 text-xs font-bold tabular-nums md:h-8"
+                        className="h-10 min-w-11 cursor-pointer touch-manipulation rounded-full px-2.5 text-xs font-bold tabular-nums md:h-8"
                       >
                         {simState.speed}×
                       </Button>
@@ -3735,7 +3741,7 @@ export default function App() {
                       variant="secondary"
                       size="xs"
                       onClick={handleStopTracking}
-                      className="h-9 shrink-0 cursor-pointer touch-manipulation rounded-full px-3.5 text-xs font-bold md:h-8"
+                      className="h-10 shrink-0 cursor-pointer touch-manipulation rounded-full px-3.5 text-xs font-bold md:h-8"
                     >
                       Selesai
                     </Button>
@@ -3748,7 +3754,7 @@ export default function App() {
               <div
                 role="region"
                 aria-label="Status live GPS tracking"
-                className="absolute right-16 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-3 z-20 max-w-sm rounded-3xl border border-border/80 bg-card/95 p-3 shadow-lg backdrop-blur-md md:top-3 md:right-auto md:bottom-auto md:left-3"
+                className="absolute right-16 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-3 z-20 max-h-[min(56dvh,420px)] max-w-sm overflow-y-auto overscroll-contain rounded-3xl border border-border/80 bg-card/95 p-3 shadow-lg backdrop-blur-md md:top-3 md:right-auto md:bottom-auto md:left-3"
               >
                 {/* Baris 1: Status Live + titik GPS terpadu + jadwal aktif (ketuk untuk detail teknis) */}
                 <div className="flex items-center justify-between gap-2">
@@ -3778,18 +3784,19 @@ export default function App() {
                       <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                     )}
                   </button>
-                  <div className="flex shrink-0 items-center gap-2">
+                  <div className="flex shrink-0 items-center gap-1.5">
                     {!trackingProgress.isArrived && (
                       <Button
                         type="button"
                         variant="outline"
                         size="xs"
-                        aria-label="Sesuaikan tujuan atau kereta"
+                        aria-label="Ubah tujuan atau armada"
+                        title="Ubah tujuan atau armada"
                         onClick={() => setTrainSwitchOpen(true)}
-                        className="h-9 shrink-0 cursor-pointer touch-manipulation rounded-full px-2.5 text-[11px] font-semibold md:h-7"
+                        className="size-10 shrink-0 cursor-pointer touch-manipulation rounded-full px-0 text-[11px] font-semibold md:h-7 md:w-auto md:px-2.5"
                       >
-                        <ArrowLeftRight className="size-3" aria-hidden="true" />
-                        <span>Ubah</span>
+                        <ArrowLeftRight className="size-3.5 md:size-3" aria-hidden="true" />
+                        <span className="hidden md:inline">Ubah</span>
                       </Button>
                     )}
                     <Button
@@ -3797,7 +3804,7 @@ export default function App() {
                       variant="secondary"
                       size="xs"
                       onClick={handleStopTracking}
-                      className="h-9 shrink-0 cursor-pointer touch-manipulation rounded-full px-3 text-[11px] font-semibold md:h-7 md:px-2.5"
+                      className="h-10 shrink-0 cursor-pointer touch-manipulation rounded-full px-3 text-[11px] font-semibold md:h-7 md:px-2.5"
                     >
                       Selesai
                     </Button>
@@ -3866,34 +3873,36 @@ export default function App() {
                   ) : (
                     <>
                       <div className="flex items-baseline justify-between gap-2">
-                        <span className="text-[11px] font-medium text-muted-foreground">
-                          Berikutnya
-                        </span>
+                        <p className="flex min-w-0 items-center gap-1 text-sm font-extrabold leading-tight text-foreground">
+                          <CornerDownRight
+                            className="size-3 shrink-0 text-muted-foreground"
+                            aria-label="Berikutnya"
+                          />
+                          <span className="truncate">
+                            {trackingProgress.nextStop?.stationName ||
+                              trackingProgress.currentStop?.stationName ||
+                              activeTrackingSession.route.from?.name}
+                          </span>
+                        </p>
                         <span className="shrink-0 text-xs font-extrabold tabular-nums text-primary">
                           Tiba ~{trackingProgress.nextStopEtaTime || trackingProgress.etaTime}
+                          {Number.isFinite(trackingProgress.nextStopRemainingMinutes) && (
+                            <span className="ml-1 text-[11px] font-semibold text-muted-foreground">
+                              · {trackingProgress.nextStopRemainingMinutes}m
+                            </span>
+                          )}
                         </span>
-                      </div>
-                      <div className="mt-0.5 flex items-baseline justify-between gap-2">
-                        <p className="min-w-0 truncate text-sm font-extrabold leading-tight text-foreground">
-                          {trackingProgress.nextStop?.stationName ||
-                            trackingProgress.currentStop?.stationName ||
-                            activeTrackingSession.route.from?.name}
-                        </p>
-                        {Number.isFinite(trackingProgress.nextStopRemainingMinutes) && (
-                          <span className="shrink-0 text-[11px] font-semibold tabular-nums text-muted-foreground">
-                            {trackingProgress.nextStopRemainingMinutes} mnt
-                          </span>
-                        )}
                       </div>
 
                       {/* Baris 3: Tujuan akhir lebar penuh, jam Tiba tidak pernah terpotong */}
                       <div className="mt-1.5 flex items-baseline justify-between gap-2 text-[11px] tabular-nums text-muted-foreground">
-                        <span className="min-w-0 truncate">
-                          Tujuan <span className="font-semibold text-foreground">{hudDestName}</span>
+                        <span className="flex min-w-0 items-center gap-1">
+                          <Flag className="size-3 shrink-0" aria-label="Tujuan" />
+                          <span className="truncate font-semibold text-foreground">{hudDestName}</span>
                         </span>
                         <span className="shrink-0">
                           <span className="font-semibold text-foreground">
-                            Tiba ~{trackingProgress.etaTime}
+                            ~{trackingProgress.etaTime}
                           </span>
                           {" · "}
                           {trackingProgress.remainingStops} {stopUnitLabel}
@@ -3909,11 +3918,14 @@ export default function App() {
                   hudTransferIdx !== null &&
                   transitHandoffDepartures.length > 0 && (
                     <div className="mt-2.5 border-t border-border/60 pt-2">
-                      <span className="mb-1.5 block text-[11px] font-semibold leading-snug text-muted-foreground tabular-nums">
-                        Lanjutan · {shortTransitHubName(hudTransitName)}
-                        {hudHandoff?.phase !== "at_station" && hudPreview?.arrivalTime
-                          ? ` · ~${hudPreview.arrivalTime}`
-                          : ""}
+                      <span className="mb-1.5 flex min-w-0 items-center gap-1 text-[11px] font-semibold leading-snug text-muted-foreground tabular-nums">
+                        <Repeat className="size-3 shrink-0 text-primary" aria-label="Lanjutan" />
+                        <span className="truncate">
+                          {shortTransitHubName(hudTransitName)}
+                          {hudHandoff?.phase !== "at_station" && hudPreview?.arrivalTime
+                            ? ` · ~${hudPreview.arrivalTime}`
+                            : ""}
+                        </span>
                       </span>
                       <div className="divide-y divide-border/50 overflow-hidden rounded-xl border border-border/60 bg-muted/35">
                         {transitHandoffDepartures.slice(0, 2).map((dep) => {
@@ -3924,7 +3936,7 @@ export default function App() {
                               key={dep.id}
                               type="button"
                               onClick={() => handleConfirmTransitHandoff(hudTransferIdx, dep)}
-                              className="flex min-h-9 w-full cursor-pointer items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-muted/80"
+                              className="flex min-h-10 w-full cursor-pointer touch-manipulation items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-muted/80 md:min-h-9"
                             >
                               <span className="flex min-w-0 items-center gap-1.5">
                                 {depLine && (
@@ -3963,19 +3975,21 @@ export default function App() {
                 {/* Pilihan kereta lanjutan terdekat di hub (Quick Onboard) 1 kartu swipe horizontal per moda/line */}
                 {!trackingProgress.isArrived && !hudHandoff && hubTransitStation && (() => {
                   const busToRailArrTime = hubTransitMeta?.arrivalTime || hudPreview?.arrivalTime || "";
-                  const busToRailWalkMin = hubTransitMeta?.walkMinutes || 3;
-                  const compactArrivalLabel = hubTransitMeta?.isBusToRail
-                    ? hubTransitMeta.isAtHub
-                      ? `jalan ${busToRailWalkMin} mnt`
-                      : busToRailArrTime
-                        ? `~${busToRailArrTime} (jalan ${busToRailWalkMin} mnt)`
-                        : `jalan ${busToRailWalkMin} mnt`
+                  const busToRailWalkMin = hubTransitMeta?.isBusToRail
+                    ? hubTransitMeta.walkMinutes || 3
                     : null;
+                  const resolvedArrivalTime = hubTransitMeta?.isBusToRail
+                    ? !hubTransitMeta.isAtHub && busToRailArrTime
+                      ? busToRailArrTime
+                      : null
+                    : !trackingProgress.quickHubTransit
+                      ? hudPreview?.arrivalTime || null
+                      : null;
                   return (
                     <HubTransitSwipeCard
                       station={hubTransitStation}
-                      arrivalTime={!trackingProgress.quickHubTransit ? hudPreview?.arrivalTime || null : null}
-                      arrivalLabel={compactArrivalLabel}
+                      arrivalTime={resolvedArrivalTime}
+                      walkMinutes={busToRailWalkMin}
                       showCatchStatus={Boolean(hubTransitMeta?.isBusToRail)}
                       groups={hubTransitGroups}
                       onSelectOption={handlePreviewHubTransitOption}
@@ -4117,10 +4131,11 @@ export default function App() {
             disabled={locating || (!activeTrackingSession && nearbyRadar.locating)}
             onClick={() => handleLocate(false)}
             className={`h-11 w-11 cursor-pointer touch-manipulation rounded-2xl border shadow-md backdrop-blur-md md:size-10 md:rounded-xl ${
-              (activeTrackingSession && activeTrackingSession.isFollowingMap) ||
-              (!activeTrackingSession && nearbyRadar.open)
+              activeTrackingSession && activeTrackingSession.isFollowingMap
                 ? "border-primary bg-primary text-primary-foreground hover:bg-primary/90"
-                : "border-border/80 bg-card/95 text-foreground hover:bg-muted dark:hover:bg-muted"
+                : !activeTrackingSession && nearbyRadar.open
+                  ? "border-primary bg-accent text-primary ring-2 ring-primary/25 hover:bg-accent/90"
+                  : "border-border/80 bg-card/95 text-foreground hover:bg-muted dark:hover:bg-muted"
             }`}
           >
             <Crosshair
@@ -4508,7 +4523,7 @@ export default function App() {
                       type="button"
                       aria-pressed={item.isCurrentDest}
                       onClick={() => handleChangeTrackingDestination(item.station.id)}
-                      className={`inline-flex min-h-9 cursor-pointer touch-manipulation items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors md:min-h-8 ${item.isCurrentDest
+                      className={`inline-flex min-h-10 cursor-pointer touch-manipulation items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors md:min-h-8 ${item.isCurrentDest
                           ? "border-primary bg-primary text-primary-foreground shadow-2xs"
                           : "border-border/80 bg-card text-foreground hover:bg-muted"
                         }`}

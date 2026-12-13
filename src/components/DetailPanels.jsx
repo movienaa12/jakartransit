@@ -805,7 +805,7 @@ export function LineDetailPanel({
                           const rowHeader = (
                             <div className="flex items-center justify-between gap-3">
                               <div className="min-w-0 flex-1">
-                                <p className="truncate font-bold text-foreground">{dirLabel}</p>
+                                <p className="line-clamp-2 font-bold text-foreground">{dirLabel}</p>
                                 {(freqText || d.peak || d.noDep || canToggle) && (
                                   <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
                                     {freqText && <span>{freqText}</span>}
@@ -1317,7 +1317,7 @@ export function StationDetailPanel({
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-[11px] font-medium text-muted-foreground">
-                  {isPlang ? "Plang" : meta.kind === "halte" ? "Halte" : "Stasiun"}
+                  {isPlang ? "Bus stop" : meta.kind === "halte" ? "Halte" : "Stasiun"}
                   {lines.length ? ` · ${lines.length} jalur` : ""}
                 </span>
                 {!isOperational && (
@@ -1448,7 +1448,7 @@ export function StationDetailPanel({
                         type="button"
                         title={`${getLineDisplayName(l)} · ${getLineRouteLabel(l)}`}
                         onClick={() => onSelectLine(l.id)}
-                        className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border border-border/80 bg-card pr-2.5 pl-1 text-xs font-bold text-foreground transition-colors hover:bg-muted/70 active:scale-95"
+                        className="inline-flex min-h-10 cursor-pointer touch-manipulation items-center gap-1.5 rounded-full border border-border/80 bg-card pr-2.5 pl-1 text-xs font-bold text-foreground transition-colors hover:bg-muted/70 active:scale-95 md:min-h-8"
                       >
                         <ModeRingBadge mode={l.mode} line={l} size="xs" />
                         <span className="max-w-[10rem] truncate">{l.to || l.ref}</span>
@@ -1469,7 +1469,7 @@ export function StationDetailPanel({
                         type="button"
                         title={`${getLineDisplayName(l)} · ${getLineRouteLabel(l)}`}
                         onClick={() => onSelectLine(l.id)}
-                        className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-border/80 bg-card pr-2.5 pl-1 text-xs font-bold text-foreground transition-colors hover:bg-muted/70 active:scale-95"
+                        className="inline-flex min-h-10 cursor-pointer touch-manipulation items-center gap-1.5 rounded-xl border border-border/80 bg-card pr-2.5 pl-1 text-xs font-bold text-foreground transition-colors hover:bg-muted/70 active:scale-95 md:min-h-8"
                       >
                         <ModeRingBadge mode={l.mode} line={l} size="xs" />
                         <span className="max-w-[10rem] truncate">{l.to || l.ref}</span>
@@ -1536,7 +1536,7 @@ export function StationDetailPanel({
                     Arah {oppositePlang.headsign || "sebaliknya"}
                   </span>
                   <span className="block truncate text-[11px] font-medium text-muted-foreground">
-                    Plang {oppositePlang.station.name} · ±{oppositePlang.meters} m
+                    Bus stop {oppositePlang.station.name} · ±{oppositePlang.meters} m
                   </span>
                 </span>
               </span>
@@ -1787,7 +1787,7 @@ export function StationDetailPanel({
                                         {r.dest ? (
                                           <>
                                             <span className="font-semibold text-foreground/85">
-                                              Berakhir di {r.dest}
+                                              → {r.dest}
                                             </span>
                                             {subText && subText !== g.dest ? ` · ${subText}` : ""}
                                           </>
@@ -1890,19 +1890,25 @@ export function StationDetailPanel({
 
               return (
                 <div className="space-y-4">
-                  <PeriodFilterTabs
-                    periods={STATION_PERIODS}
-                    counts={periodCounts}
-                    activeId={allPeriod}
-                    ariaLabel="Filter periode waktu keberangkatan"
-                    onSelect={(id) => {
-                      setAllPeriod(id);
-                      setExpandedRowKey(null);
-                      onPreviewTrip?.(null);
-                    }}
-                    className="ptj-no-scrollbar flex items-center gap-1.5 overflow-x-auto rounded-2xl bg-muted p-1.5 sm:grid sm:grid-cols-5"
-                    itemClassName="min-w-[70px] shrink-0 sm:min-w-0"
-                  />
+                  <div className="relative">
+                    <PeriodFilterTabs
+                      periods={STATION_PERIODS}
+                      counts={periodCounts}
+                      activeId={allPeriod}
+                      ariaLabel="Filter periode waktu keberangkatan"
+                      onSelect={(id) => {
+                        setAllPeriod(id);
+                        setExpandedRowKey(null);
+                        onPreviewTrip?.(null);
+                      }}
+                      className="ptj-no-scrollbar flex items-center gap-1.5 overflow-x-auto rounded-2xl bg-muted p-1.5 pr-7 sm:grid sm:grid-cols-5 sm:pr-1.5"
+                      itemClassName="min-w-[70px] shrink-0 sm:min-w-0"
+                    />
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-y-0 right-0 w-7 rounded-r-2xl bg-gradient-to-l from-muted via-muted/80 to-transparent sm:hidden"
+                    />
+                  </div>
 
                   {allItems.map((g) => {
                     const lineObj = lineById[g.lineId];
