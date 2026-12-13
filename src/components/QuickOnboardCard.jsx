@@ -83,10 +83,12 @@ export default function QuickOnboardCard({
   }, [quickOnboard]);
 
   const [slideIdx, setSlideIdx] = useState(0);
+  const [activeSlideHeight, setActiveSlideHeight] = useState(null);
   const [showManualStation, setShowManualStation] = useState(false);
   const [manualQuery, setManualQuery] = useState("");
   const [filterQuery, setFilterQuery] = useState("");
   const trackRef = useRef(null);
+  const slideRefs = useRef([]);
   const chromeSwipeRef = useRef(null);
   const firstSlideId = slides[0]?.station?.id || "";
 
@@ -111,6 +113,24 @@ export default function QuickOnboardCard({
   useEffect(() => {
     setFilterQuery("");
   }, [activeStation?.id]);
+
+  useEffect(() => {
+    if (isManualMode || !quickOnboard?.open || quickOnboard?.locating) {
+      setActiveSlideHeight(null);
+      return undefined;
+    }
+    const el = slideRefs.current[safeIdx];
+    if (!el) {
+      setActiveSlideHeight(null);
+      return undefined;
+    }
+    const measure = () => setActiveSlideHeight(el.offsetHeight);
+    measure();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [safeIdx, slides.length, isManualMode, quickOnboard?.open, quickOnboard?.locating, filterQuery]);
 
   const manualResults = useMemo(() => {
     if (!isManualMode || !manualQuery.trim()) return [];
@@ -184,7 +204,7 @@ export default function QuickOnboardCard({
       size="sm"
       role="region"
       aria-label="Sudah di transportasi"
-      className="flex h-[clamp(310px,46dvh,370px)] flex-col gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card/95 py-0 shadow-lg ring-0 backdrop-blur-md"
+      className="flex max-h-[min(46dvh,370px)] flex-col gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card/95 py-0 shadow-lg ring-0 backdrop-blur-md"
     >
       <div
         onTouchStart={handleChromeTouchStart}
@@ -426,7 +446,8 @@ export default function QuickOnboardCard({
             <div
               ref={trackRef}
               onScroll={handleTrackScroll}
-              className="ptj-no-scrollbar flex min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden overscroll-x-contain"
+              style={activeSlideHeight ? { height: `${activeSlideHeight}px` } : undefined}
+              className="ptj-no-scrollbar flex min-h-0 shrink snap-x snap-mandatory items-start overflow-x-auto overflow-y-hidden overscroll-x-contain transition-[height] duration-200 ease-out"
             >
               {slides.map((slide, idx) => {
                 const groups =
@@ -442,8 +463,12 @@ export default function QuickOnboardCard({
                 return (
                   <div
                     key={slide.station.id}
-                    className="h-full w-full shrink-0 snap-start snap-always overflow-y-auto overscroll-y-contain px-3 py-2.5"
+                    ref={(node) => {
+                      slideRefs.current[idx] = node;
+                    }}
+                    className="w-full shrink-0 snap-start snap-always px-3 py-2.5"
                   >
+                    <div className="max-h-[200px] overflow-y-auto overscroll-y-contain">
                     {groups.length > 0 ? (
                       <div className="space-y-1.5">
                         {groups.map((grp) => (
@@ -522,6 +547,7 @@ export default function QuickOnboardCard({
                         Belum ada keberangkatan aktif di sekitar {slide.station.name} saat ini.
                       </div>
                     )}
+                    </div>
                   </div>
                 );
               })}
