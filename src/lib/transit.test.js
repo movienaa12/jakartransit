@@ -6,6 +6,7 @@ import {
   blendNextStopEtaWithSpeed,
   buildHubTransitPreview,
   buildNearbyDepartureRoute,
+  buildPidsRouteStripWindow,
   buildQuickOnboardRoute,
   buildRideSimulationSteps,
   buildSearchIndex,
@@ -49,8 +50,10 @@ import {
   getStationCodes,
   getStationFareGroups,
   getStationLineCode,
+  getStationPlatformGuide,
   getStationServiceInfo,
   getTrackingTripId,
+  getTrackingStopStatus,
   getTransitHandoffDepartures,
   getUpcomingHubTransitOptions,
   groupQuickOnboardByCorridor,
@@ -6032,7 +6035,70 @@ test("getBoardNextStopNames and isAirportDestination match BNI City and Duri sig
 
     const bniJalur1 = bniBoard.allItems.find((g) => g.lineId === "krl-C" && g.platform === "Jalur 1");
     assert.ok(bniJalur1 && !bniJalur1.dest.includes("Bekasi"), `unexpected Bekasi in BNI City Jalur 1: ${bniJalur1?.dest}`);
+
+    // Panduan peron: BNI City Jalur 1 menggabungkan krl-C & krl-A seperti pilar stasiun
+    const bniGuide = getStationPlatformGuide(bniCity, bniBoard.allItems, { stationById: stById, lineById });
+    assert.equal(bniGuide.length, 2);
+    assert.equal(bniGuide[0].platform, "Jalur 1");
+    assert.deepEqual(bniGuide[0].entries.map((e) => e.lineId), ["krl-C", "krl-A"]);
+    assert.deepEqual(bniGuide[0].entries[0].nextStops, ["Tanah Abang", "Duri"]);
+
+    const mriGuide = getStationPlatformGuide(manggarai, mriBoard.allItems, { stationById: stById, lineById });
+    assert.deepEqual(
+      mriGuide.map((p) => p.platform),
+      ["Jalur 2", "Jalur 3, 4", "Jalur 7, 8", "Jalur 9, 10", "Jalur 11, 12"]
+    );
   } finally {
     globalThis.window = prevWindow;
   }
+});
+
+test("getTrackingStopStatus and buildPidsRouteStripWindow drive CLI-125 PIDS dwell and 5-stop window", () => {
+  const from = byName("Lebak Bulus");
+  const to = byName("Bundaran HI");
+  const route = findRoute(data, from.id, to.id);
+  const session = createTrackingSession(route, { nowSec: 8 * 3600 });
+  assert.ok(session && session.stops.length >= 10);
+
+  // Simulasi dwell -> Berhenti di; keluar dwell -> tidak berhenti
+  const progAt3 = {
+    passedStopIndex: 3,
+    activeLegIndex: 0,
+    currentStop: session.stops[3],
+    nextStop: session.stops[4],
+    isArrived: false,
+    distanceToNearestMeters: 500,
+  };
+  const simDwell = getTrackingStopStatus(session, progAt3, {
+    active: true,
+    dwelling: true,
+    guidance: { kind: "ride" },
+  });
+  assert.equal(simDwell.isStoppedAtStation, true);
+  assert.equal(simDwell.stationName, session.stops[3].stationName);
+
+  const simMoving = getTrackingStopStatus(session, progAt3, {
+    active: true,
+    dwelling: false,
+    guidance: { kind: "ride" },
+  });
+  assert.equal(simMoving.isStoppedAtStation, false);
+
+  // Live GPS: <= 200m -> Berhenti di; > 200m -> bergerak (Berikutnya)
+  const gpsAtStop = getTrackingStopStatus(session, { ...progAt3, distanceToNearestMeters: 85 });
+  assert.equal(gpsAtStop.isStoppedAtStation, true);
+  assert.equal(gpsAtStop.stationName, session.stops[3].stationName);
+
+  const gpsMoving = getTrackingStopStatus(session, { ...progAt3, distanceToNearestMeters: 350 });
+  assert.equal(gpsMoving.isStoppedAtStation, false);
+
+  // Window PIDS: 1 terlewati + 1 saat ini + 3 mendatang = 5 stop
+  const win = buildPidsRouteStripWindow(session, progAt3, { maxStops: 5 });
+  assert.equal(win.items.length, 5);
+  assert.deepEqual(
+    win.items.map((x) => x.status),
+    ["passed", "current", "next", "upcoming", "upcoming"]
+  );
+  assert.equal(win.items[1].stationId, session.stops[3].stationId);
+  assert.equal(win.remainingAfterWindow, session.stops.length - 1 - 6);
 });

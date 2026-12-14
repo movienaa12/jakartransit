@@ -41,6 +41,7 @@ import {
   getStationCodes,
   getStationFareGroups,
   getStationLineCode,
+  getStationPlatformGuide,
   getStationServiceInfo,
   isAirportDestination,
   isBusMode,
@@ -1276,12 +1277,14 @@ export function StationDetailPanel({
   const [boardTab, setBoardTab] = useState("upcoming"); // "upcoming" | "all"
   const [allPeriod, setAllPeriod] = useState("all"); // "all" | "pagi" | "siang" | "sore" | "malam"
   const [expandedRowKey, setExpandedRowKey] = useState(null);
+  const [showPlatformGuide, setShowPlatformGuide] = useState(false);
 
   useEffect(() => {
     setShowAllCodes(false);
     setBoardTab("upcoming");
     setAllPeriod("all");
     setExpandedRowKey(null);
+    setShowPlatformGuide(false);
     const id = setInterval(() => setTick((t) => t + 1), 30000);
     return () => clearInterval(id);
   }, [station.id]);
@@ -1302,6 +1305,12 @@ export function StationDetailPanel({
   const board = schedulesReady
     ? getStationBoard(station, lineById)
     : { hasData: false, items: [], allItems: [], extraCount: 0, srcs: [], notes: [], dateLabel: "" };
+  const platformGuide = schedulesReady && isOperational
+    ? getStationPlatformGuide(station, board.allItems?.length ? board.allItems : board.items, {
+        stationById,
+        lineById,
+      })
+    : [];
   const fareGroups = getStationFareGroups(station, lineById);
   const serviceInfos = data && isOperational ? getStationServiceInfo(data, station.id) : [];
   const serviceInfoByLine = Object.fromEntries(serviceInfos.map((info) => [info.lineId, info]));
@@ -1622,6 +1631,110 @@ export function StationDetailPanel({
         )
       ) : (
         <div className="space-y-3">
+          {/* Kartu ringkas Panduan Peron bergaya papan arah stasiun */}
+          {platformGuide.length > 0 && (
+            <Card
+              size="sm"
+              className="gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card py-0 shadow-xs ring-0"
+            >
+              <button
+                type="button"
+                aria-expanded={showPlatformGuide}
+                onClick={() => setShowPlatformGuide((v) => !v)}
+                className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 bg-muted/45 px-4 py-2.5 text-left transition-colors hover:bg-muted/70 md:min-h-10"
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="text-[13px] font-extrabold text-foreground">Panduan peron</span>
+                  <Badge
+                    variant="secondary"
+                    className="h-5 shrink-0 px-2 text-[11px] font-semibold tabular-nums text-muted-foreground"
+                  >
+                    {platformGuide.length} peron
+                  </Badge>
+                </span>
+                <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-primary">
+                  {showPlatformGuide ? "Sembunyikan" : "Tampilkan"}
+                  {showPlatformGuide ? (
+                    <ChevronUp className="size-3.5" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="size-3.5" aria-hidden="true" />
+                  )}
+                </span>
+              </button>
+
+              {showPlatformGuide && (
+                <>
+                  <Separator />
+                  <CardContent className="divide-y divide-border/60 px-3.5 py-1">
+                    {platformGuide.map((grp) => {
+                      const { kind, text } = formatPlatformParts(grp.platform);
+                      return (
+                        <div key={grp.platform} className="flex items-start gap-3 py-2.5">
+                          <div
+                            aria-label={grp.platform}
+                            className="flex min-w-14 shrink-0 flex-col items-center justify-center rounded-xl bg-primary px-2 py-1.5 text-center leading-none tabular-nums text-primary-foreground shadow-2xs select-none"
+                          >
+                            <span className="text-[9.5px] font-semibold tracking-wide uppercase opacity-85">
+                              {kind}
+                            </span>
+                            <span className="mt-0.5 text-sm font-black">{text}</span>
+                          </div>
+
+                          <div className="min-w-0 flex-1 space-y-2">
+                            {grp.entries.map((entry) => {
+                              const lineObj = lineById[entry.lineId];
+                              const vis = getLineVisual(lineObj || entry.lineId, entry.mode);
+                              return (
+                                <div key={entry.key} className="flex min-w-0 items-stretch gap-2">
+                                  <span
+                                    aria-hidden="true"
+                                    style={
+                                      vis.varName
+                                        ? { backgroundColor: `var(${vis.varName})` }
+                                        : undefined
+                                    }
+                                    className={`w-[3px] shrink-0 rounded-full ${vis.bgClass}`}
+                                  />
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <ModeRingBadge
+                                        mode={entry.mode}
+                                        line={lineObj}
+                                        lineId={entry.lineId}
+                                        size="2xs"
+                                      />
+                                      <span className="break-words text-xs font-extrabold leading-snug text-foreground">
+                                        {entry.dest}
+                                      </span>
+                                      {entry.isAirport && <AirportCodeBadge />}
+                                      {entry.viaGroup && (
+                                        <Badge
+                                          variant="outline"
+                                          className="h-4.5 border-border bg-muted/40 px-1.5 text-[10.5px] font-semibold text-muted-foreground"
+                                        >
+                                          {entry.viaGroup}
+                                        </Badge>
+                                      )}
+                                    </div>
+                                    {entry.nextStops.length > 0 && (
+                                      <p className="mt-0.5 break-words text-[11.5px] font-medium leading-snug text-muted-foreground">
+                                        Lewat {entry.nextStops.join(" · ")}
+                                      </p>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </CardContent>
+                </>
+              )}
+            </Card>
+          )}
+
           {/* Pilihan tampilan jadwal: Akan datang vs Semua jadwal tersedia hari ini */}
           {(board.allItems?.length || 0) > 0 && (
             <div
@@ -1709,10 +1822,15 @@ export function StationDetailPanel({
                     <Card
                       key={g.key}
                       size="sm"
-                      className="gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card py-0 shadow-xs ring-0"
+                      className="relative gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card py-0 shadow-xs ring-0"
                     >
+                      <span
+                        aria-hidden="true"
+                        style={vis.varName ? { backgroundColor: `var(${vis.varName})` } : undefined}
+                        className={`pointer-events-none absolute inset-y-0 left-0 w-1 ${vis.bgClass}`}
+                      />
                       {/* Header grup arah — judul + stasiun kunci di kiri, penanda peron kontras tinggi di kanan */}
-                      <CardHeader className="flex flex-col items-stretch gap-1.5 bg-muted/45 px-4 py-3">
+                      <CardHeader className="flex flex-col items-stretch gap-1.5 bg-muted/45 pr-4 pl-5 py-3">
                         <div className="flex w-full items-start justify-between gap-3">
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-1.5">
@@ -1744,7 +1862,7 @@ export function StationDetailPanel({
                       <Separator />
 
                       {/* Daftar keberangkatan berikutnya */}
-                      <CardContent className="divide-y divide-border/60 px-2 py-1">
+                      <CardContent className="divide-y divide-border/60 pr-2 pl-3 py-1">
                         {g.rows.map((r, ri) => {
                           const subParts = [];
                           if (g.lineName && g.lineName !== firstVia) subParts.push(g.lineName);
@@ -1880,7 +1998,7 @@ export function StationDetailPanel({
                       </CardContent>
 
                       {/* Footer tiket keberangkatan terakhir */}
-                      <div className="flex items-center justify-between gap-2 border-t border-dashed border-border bg-muted/30 px-4 py-2.5 text-[11.5px]">
+                      <div className="flex items-center justify-between gap-2 border-t border-dashed border-border bg-muted/30 pr-4 pl-5 py-2.5 text-[11.5px]">
                         <span className="truncate text-muted-foreground">
                           {vehicleWord} ke {g.lastDest || g.dest}
                           {g.lastTid ? ` · KA ${g.lastTid}` : ""}
@@ -1965,9 +2083,14 @@ export function StationDetailPanel({
                       <Card
                         key={`all-${g.key}`}
                         size="sm"
-                        className="gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card py-0 shadow-xs ring-0"
+                        className="relative gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card py-0 shadow-xs ring-0"
                       >
-                        <CardHeader className="flex flex-col items-stretch gap-1.5 bg-muted/45 px-4 py-3">
+                        <span
+                          aria-hidden="true"
+                          style={vis.varName ? { backgroundColor: `var(${vis.varName})` } : undefined}
+                          className={`pointer-events-none absolute inset-y-0 left-0 w-1 ${vis.bgClass}`}
+                        />
+                        <CardHeader className="flex flex-col items-stretch gap-1.5 bg-muted/45 pr-4 pl-5 py-3">
                           <div className="flex w-full min-w-0 items-start justify-between gap-3">
                             <div className="flex min-w-0 flex-1 items-start gap-2">
                               <ModeRingBadge
@@ -2012,7 +2135,7 @@ export function StationDetailPanel({
 
                         <Separator />
 
-                        <CardContent className="space-y-2.5 px-3.5 py-3">
+                        <CardContent className="space-y-2.5 pr-3.5 pl-4.5 py-3">
                           {filteredRows.length === 0 ? (
                             <p className="py-2 text-center text-xs text-muted-foreground">
                               Tidak ada jadwal pada periode {activePeriodObj.label.toLowerCase()}.

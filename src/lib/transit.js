@@ -5056,6 +5056,38 @@ export function getBoardNextStopNames(
   return out;
 }
 
+// Kelompokkan arah papan stasiun berdasarkan nomor peron/jalur untuk kartu "Panduan peron".
+export function getStationPlatformGuide(
+  station,
+  boardItems,
+  { stationById = {}, lineById = {} } = {}
+) {
+  if (!station || !Array.isArray(boardItems) || boardItems.length === 0) return [];
+  const byPlatform = new Map();
+  for (const g of boardItems) {
+    if (!g?.platform) continue;
+    let bucket = byPlatform.get(g.platform);
+    if (!bucket) {
+      bucket = { platform: g.platform, entries: [] };
+      byPlatform.set(g.platform, bucket);
+    }
+    const dedupKey = `${g.lineId}|${g.dest}|${g.viaGroup || ""}`;
+    if (bucket.entries.some((e) => e.dedupKey === dedupKey)) continue;
+    bucket.entries.push({
+      key: g.key || dedupKey,
+      dedupKey,
+      lineId: g.lineId,
+      mode: g.mode,
+      lineName: g.lineName,
+      dest: g.dest,
+      viaGroup: g.viaGroup || "",
+      nextStops: getBoardNextStopNames(station, g, { stationById, lineById, limit: 3 }),
+      isAirport: isAirportDestination(g.dest, g.lineId),
+    });
+  }
+  return [...byPlatform.values()];
+}
+
 export function getLineSchedule(lineId) {
   const SCHED = typeof window !== "undefined" ? window.TRANSIT_SCHEDULES : null;
   if (!SCHED || !SCHED[lineId]) return null;

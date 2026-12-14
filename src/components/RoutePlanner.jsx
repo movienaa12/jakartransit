@@ -41,11 +41,13 @@ import {
 } from "@/components/DetailPanels.jsx";
 import TransitSearchBox from "@/components/TransitSearchBox.jsx";
 import {
+  buildPidsRouteStripWindow,
   estimateRouteFare,
   formatRupiah,
   getLineDisplayName,
   getLineVisual,
   getStationCodes,
+  getTrackingStopStatus,
   getTrackingTripId,
   isBusMode,
   isSchedulePeriod,
@@ -374,6 +376,168 @@ function formatPlanDate(iso, todayIso, tomorrowIso) {
   if (iso === todayIso) return { label: "Hari ini", shortDate, dayType };
   if (iso === tomorrowIso) return { label: "Besok", shortDate, dayType };
   return { label: shortDate, shortDate, dayType };
+}
+
+function shortPidsStopName(name) {
+  return String(name || "")
+    .replace(/^(?:Stasiun|Halte|Terminal|Term\.)\s+/i, "")
+    .trim();
+}
+
+export function MiniPidsRouteStrip({
+  session,
+  progress,
+  stationById = {},
+  isStoppedAtStation = false,
+  compact = false,
+  className = "",
+}) {
+  const win = buildPidsRouteStripWindow(session, progress, { maxStops: 5 });
+  if (!win || !win.items.length) return null;
+
+  const vis = win.line ? getLineVisual(win.line, win.line.mode) : null;
+  const lineBgStyle = vis?.varName ? { backgroundColor: `var(${vis.varName})` } : undefined;
+  const lineBorderStyle = vis?.varName ? { borderColor: `var(${vis.varName})` } : undefined;
+  const count = win.items.length;
+
+  return (
+    <div
+      role="region"
+      aria-label="Strip progres pemberhentian"
+      className={`rounded-xl border border-border/70 bg-card/90 ${
+        compact ? "px-2 py-2" : "px-2.5 py-2.5"
+      } ${className}`}
+    >
+      <div
+        className="grid items-start"
+        style={{ gridTemplateColumns: `repeat(${count}, minmax(0, 1fr))` }}
+      >
+        {win.items.map((item, idx) => {
+          const isFirst = idx === 0;
+          const isLast = idx === count - 1;
+          const isPassed = item.status === "passed";
+          const isCurrent = item.status === "current";
+          const isNext = item.status === "next";
+          const leftPassed = isPassed || isCurrent;
+          const rightPassed = isPassed;
+          const stObj = item.station || stationById[item.stationId] || null;
+          const transitCodes = stObj
+            ? getStationCodes(stObj).filter((c) => c.lineId !== item.lineId)
+            : [];
+          const showRings =
+            transitCodes.length > 0 && (item.isTransfer || !isPassed);
+          const label = shortPidsStopName(item.stationName);
+
+          return (
+            <div
+              key={`${item.stationId}-${item.index}`}
+              className="flex min-w-0 flex-col items-center px-0.5"
+            >
+              {/* Jalur linear + simpul pemberhentian */}
+              <div className="relative flex h-5 w-full items-center justify-center">
+                {!isFirst && (
+                  <span
+                    aria-hidden="true"
+                    style={!leftPassed ? lineBgStyle : undefined}
+                    className={`absolute top-1/2 right-1/2 left-0 h-[2.5px] -translate-y-1/2 ${
+                      leftPassed
+                        ? "bg-muted-foreground/30"
+                        : vis?.bgClass || "bg-primary/60"
+                    }`}
+                  />
+                )}
+                {!isLast && (
+                  <span
+                    aria-hidden="true"
+                    style={!rightPassed ? lineBgStyle : undefined}
+                    className={`absolute top-1/2 right-0 left-1/2 h-[2.5px] -translate-y-1/2 ${
+                      rightPassed
+                        ? "bg-muted-foreground/30"
+                        : vis?.bgClass || "bg-primary/60"
+                    }`}
+                  />
+                )}
+
+                {isCurrent ? (
+                  <span
+                    aria-current="step"
+                    className="relative z-10 flex size-3.5 items-center justify-center"
+                  >
+                    {!progress?.isArrived && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute inline-flex size-full animate-ping rounded-full bg-primary/45 motion-reduce:animate-none"
+                      />
+                    )}
+                    <span
+                      className={`relative inline-flex size-3 rounded-full border-2 border-card bg-primary shadow-2xs ${
+                        isStoppedAtStation ? "ring-2 ring-primary/35" : ""
+                      }`}
+                    />
+                  </span>
+                ) : isPassed ? (
+                  <span
+                    aria-hidden="true"
+                    className="relative z-10 size-2 rounded-full bg-muted-foreground/45"
+                  />
+                ) : item.isDestination ? (
+                  <span
+                    aria-hidden="true"
+                    className="relative z-10 size-2.5 rounded-full border-2 border-destructive bg-card"
+                  />
+                ) : isNext ? (
+                  <span
+                    aria-hidden="true"
+                    className="relative z-10 size-2.5 rounded-full border-2 border-primary bg-card"
+                  />
+                ) : (
+                  <span
+                    aria-hidden="true"
+                    style={lineBorderStyle}
+                    className={`relative z-10 size-2 rounded-full border-2 bg-card ${
+                      vis?.borderClass || "border-primary/60"
+                    }`}
+                  />
+                )}
+              </div>
+
+              {/* Nama pemberhentian rata horizontal (tanpa teks miring) */}
+              <span
+                title={item.stationName}
+                className={`mt-1 line-clamp-2 w-full text-center text-[10px] leading-tight break-words ${
+                  isCurrent
+                    ? "font-extrabold text-primary"
+                    : isNext
+                      ? "font-bold text-foreground"
+                      : isPassed
+                        ? "font-medium text-muted-foreground/70"
+                        : "font-medium text-muted-foreground"
+                }`}
+              >
+                {label}
+              </span>
+
+              {/* Ikon transit mini di simpul transit */}
+              {showRings && (
+                <TransitLineRings
+                  codes={transitCodes}
+                  maxVisible={2}
+                  showLabel={false}
+                  className="mt-1 justify-center gap-0.5"
+                />
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {win.remainingAfterWindow > 0 && (
+        <p className="mt-1.5 border-t border-border/50 pt-1 text-right text-[10px] font-medium tabular-nums text-muted-foreground">
+          +{win.remainingAfterWindow} lagi menuju {shortPidsStopName(win.destinationName)}
+        </p>
+      )}
+    </div>
+  );
 }
 
 export function HubTransitSwipeCard({
@@ -1251,63 +1415,100 @@ export default function RoutePlanner({
             </div>
 
             <CardContent className="space-y-2.5 px-4 py-3">
-              {/* Hierarki ETA: Fokus Utama Stasiun Berikutnya + "Tiba", diikuti Stasiun Tujuan / Akhir */}
-              <div className="overflow-hidden rounded-2xl border border-border/70 bg-muted/30">
-                <div className="px-3.5 py-2.5">
-                  <div className="flex items-baseline justify-between gap-3">
-                    <div className="min-w-0">
-                      <span className="block text-[11px] font-medium text-muted-foreground">
-                        {trackingProgress.isArrived
-                          ? "Status perjalanan"
-                          : `${stopUnitLabel[0].toUpperCase()}${stopUnitLabel.slice(1)} berikutnya`}
-                      </span>
-                      <span className="mt-0.5 block truncate text-sm font-bold text-foreground">
-                        {trackingProgress.isArrived
-                          ? `Tiba di ${destName}`
-                          : nextStop?.stationName || destName}
-                      </span>
-                    </div>
-                    <div className="shrink-0 text-right tabular-nums">
-                      <span className="block text-sm font-extrabold leading-tight text-primary">
-                        {trackingProgress.isArrived
-                          ? `Tiba ${trackingProgress.etaTime}`
-                          : trackingProgress.nextStopEtaTime
-                            ? `Tiba ~${trackingProgress.nextStopEtaTime}`
-                            : `Tiba ~${trackingProgress.etaTime}`}
-                      </span>
-                      <span className="mt-0.5 block text-[11px] font-semibold text-muted-foreground">
-                        {trackingProgress.isArrived
-                          ? "Selesai"
-                          : Number.isFinite(trackingProgress.nextStopRemainingMinutes)
-                            ? `${trackingProgress.nextStopRemainingMinutes} mnt lagi`
-                            : `${trackingProgress.remainingMinutes} mnt lagi`}
-                      </span>
-                    </div>
-                  </div>
-                  {!trackingProgress.isArrived && currentName && currentName !== nextStop?.stationName && (
-                    <span className="mt-1 block truncate text-[11px] text-muted-foreground">
-                      Terakhir di {currentName}
-                    </span>
-                  )}
-                </div>
+              {/* Hierarki ETA: Fokus Utama Status Berhenti / Stasiun Berikutnya + "Tiba", diikuti Tujuan */}
+              {(() => {
+                const stopStatus = getTrackingStopStatus(
+                  activeTrackingSession,
+                  trackingProgress,
+                  simState
+                );
+                const isStoppedHere =
+                  !trackingProgress.isArrived && stopStatus.isStoppedAtStation;
+                return (
+                  <>
+                    <div className="overflow-hidden rounded-2xl border border-border/70 bg-muted/30">
+                      <div className="px-3.5 py-2.5">
+                        <div className="flex items-baseline justify-between gap-3">
+                          <div className="min-w-0">
+                            <span
+                              className={`block text-[11px] ${
+                                isStoppedHere
+                                  ? "font-bold text-primary"
+                                  : "font-medium text-muted-foreground"
+                              }`}
+                            >
+                              {trackingProgress.isArrived
+                                ? "Status perjalanan"
+                                : isStoppedHere
+                                  ? "Berhenti di"
+                                  : `${stopUnitLabel[0].toUpperCase()}${stopUnitLabel.slice(1)} berikutnya`}
+                            </span>
+                            <span
+                              className={`mt-0.5 block truncate text-sm font-bold ${
+                                isStoppedHere ? "text-primary" : "text-foreground"
+                              }`}
+                            >
+                              {trackingProgress.isArrived
+                                ? `Tiba di ${destName}`
+                                : isStoppedHere
+                                  ? stopStatus.stationName
+                                  : nextStop?.stationName || destName}
+                            </span>
+                          </div>
+                          <div className="shrink-0 text-right tabular-nums">
+                            <span className="block text-sm font-extrabold leading-tight text-primary">
+                              {trackingProgress.isArrived
+                                ? `Tiba ${trackingProgress.etaTime}`
+                                : trackingProgress.nextStopEtaTime
+                                  ? `Tiba ~${trackingProgress.nextStopEtaTime}`
+                                  : `Tiba ~${trackingProgress.etaTime}`}
+                            </span>
+                            <span className="mt-0.5 block text-[11px] font-semibold text-muted-foreground">
+                              {trackingProgress.isArrived
+                                ? "Selesai"
+                                : Number.isFinite(trackingProgress.nextStopRemainingMinutes)
+                                  ? `${trackingProgress.nextStopRemainingMinutes} mnt lagi`
+                                  : `${trackingProgress.remainingMinutes} mnt lagi`}
+                            </span>
+                          </div>
+                        </div>
+                        {!trackingProgress.isArrived &&
+                          !isStoppedHere &&
+                          currentName &&
+                          currentName !== nextStop?.stationName && (
+                            <span className="mt-1 block truncate text-[11px] text-muted-foreground">
+                              Terakhir di {currentName}
+                            </span>
+                          )}
+                      </div>
 
-                {!trackingProgress.isArrived && (
-                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-border/60 bg-card/60 px-3.5 py-2 text-xs">
-                    <span className="max-w-full shrink-0 truncate text-muted-foreground">
-                      Tujuan{" "}
-                      <span className="font-semibold text-foreground">{destName}</span>
-                    </span>
-                    <span className="shrink-0 tabular-nums text-muted-foreground">
-                      <span className="font-bold text-foreground">Tiba ~{trackingProgress.etaTime}</span>
-                      {" · "}
-                      {trackingProgress.remainingMinutes} mnt
-                      {trackingProgress.remainingStops > 0
-                        ? ` · ${trackingProgress.remainingStops} ${stopUnitLabel}`
-                        : ""}
-                    </span>
-                  </div>
-                )}
-              </div>
+                      {!trackingProgress.isArrived && (
+                        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-border/60 bg-card/60 px-3.5 py-2 text-xs">
+                          <span className="max-w-full shrink-0 truncate text-muted-foreground">
+                            Tujuan{" "}
+                            <span className="font-semibold text-foreground">{destName}</span>
+                          </span>
+                          <span className="shrink-0 tabular-nums text-muted-foreground">
+                            <span className="font-bold text-foreground">Tiba ~{trackingProgress.etaTime}</span>
+                            {" · "}
+                            {trackingProgress.remainingMinutes} mnt
+                            {trackingProgress.remainingStops > 0
+                              ? ` · ${trackingProgress.remainingStops} ${stopUnitLabel}`
+                              : ""}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    <MiniPidsRouteStrip
+                      session={activeTrackingSession}
+                      progress={trackingProgress}
+                      stationById={stationById}
+                      isStoppedAtStation={isStoppedHere}
+                    />
+                  </>
+                );
+              })()}
 
               {/* Kereta Lanjutan Terdekat (multi-leg) langsung tampil tanpa ketuk dulu: KA · arah · jam */}
               {!trackingProgress.isArrived &&

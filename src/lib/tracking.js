@@ -4972,3 +4972,104 @@ export function buildNearbyDepartureRoute(
   });
 }
 
+// Deteksi status "Berhenti di" saat armada berada dalam radius stasiun/halte atau fase dwell simulasi.
+export function getTrackingStopStatus(session, progress, simState = null) {
+  if (!session || !progress || progress.isArrived) {
+    return { isStoppedAtStation: false, stationName: null };
+  }
+  const stops = session.stops || [];
+  if (simState?.active) {
+    const isDwellingStop =
+      Boolean(simState.dwelling) &&
+      simState.guidance?.kind !== "walk" &&
+      simState.guidance?.kind !== "arrive";
+    if (!isDwellingStop) return { isStoppedAtStation: false, stationName: null };
+    const name =
+      progress.currentStop?.stationName ||
+      stops[progress.passedStopIndex ?? 0]?.stationName ||
+      null;
+    return { isStoppedAtStation: Boolean(name), stationName: name };
+  }
+  if (Number.isInteger(progress.arrivedStopIdx) && stops[progress.arrivedStopIdx]) {
+    return {
+      isStoppedAtStation: true,
+      stationName: stops[progress.arrivedStopIdx].stationName || null,
+    };
+  }
+  if (
+    progress.currentStop?.stationName &&
+    Number.isFinite(progress.distanceToNearestMeters) &&
+    progress.distanceToNearestMeters <= GPS_STATION_PASS_RADIUS_METERS
+  ) {
+    return {
+      isStoppedAtStation: true,
+      stationName: progress.currentStop.stationName,
+    };
+  }
+  return { isStoppedAtStation: false, stationName: null };
+}
+
+// Susun jendela kompak 4–5 pemberhentian aktif untuk Mini Linear PIDS Route Strip.
+export function buildPidsRouteStripWindow(session, progress, { maxStops = 5 } = {}) {
+  const stops = session?.stops;
+  if (!Array.isArray(stops) || stops.length < 2) return null;
+
+  const limit = Math.max(2, Math.min(5, maxStops));
+  const lastIdx = stops.length - 1;
+  const rawIdx = progress?.isArrived
+    ? lastIdx
+    : Number.isInteger(progress?.arrivedStopIdx)
+      ? progress.arrivedStopIdx
+      : (progress?.passedStopIndex ?? 0);
+  const curIdx = Math.max(0, Math.min(lastIdx, rawIdx));
+
+  let startIdx = Math.max(0, curIdx - 1);
+  const endIdx = Math.min(lastIdx, startIdx + limit - 1);
+  startIdx = Math.max(0, endIdx - limit + 1);
+
+  const transferIds = new Set();
+  for (const t of session.transfers || []) {
+    if (t.alightStation?.id) transferIds.add(t.alightStation.id);
+    if (t.boardStation?.id) transferIds.add(t.boardStation.id);
+  }
+
+  const legs = session.route?.legs || [];
+  const activeLegIdx = Number.isInteger(progress?.activeLegIndex)
+    ? progress.activeLegIndex
+    : stops[curIdx]?.legIndex;
+  const activeLeg =
+    (Number.isInteger(activeLegIdx) && legs[activeLegIdx]?.type === "ride"
+      ? legs[activeLegIdx]
+      : legs.find((l) => l.type === "ride")) || null;
+
+  const items = [];
+  for (let i = startIdx; i <= endIdx; i++) {
+    const s = stops[i];
+    items.push({
+      index: i,
+      stationId: s.stationId,
+      stationName: s.stationName,
+      station: s.station || null,
+      lineId: s.lineId || activeLeg?.line?.id || null,
+      status:
+        i < curIdx
+          ? "passed"
+          : i === curIdx
+            ? "current"
+            : i === curIdx + 1
+              ? "next"
+              : "upcoming",
+      isDestination: i === lastIdx,
+      isTransfer: Boolean(s.isTransfer || transferIds.has(s.stationId)),
+    });
+  }
+
+  return {
+    line: activeLeg?.line || null,
+    curIdx,
+    remainingAfterWindow: lastIdx - endIdx,
+    destinationName: stops[lastIdx]?.stationName || "",
+    items,
+  };
+}
+

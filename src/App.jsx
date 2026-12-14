@@ -66,7 +66,10 @@ import {
   StationExtraCodePills,
   StationRingCluster,
 } from "@/components/DetailPanels.jsx";
-import RoutePlanner, { HubTransitSwipeCard } from "@/components/RoutePlanner.jsx";
+import RoutePlanner, {
+  HubTransitSwipeCard,
+  MiniPidsRouteStrip,
+} from "@/components/RoutePlanner.jsx";
 import NearbyRadarCard from "@/components/NearbyRadarCard.jsx";
 import QuickOnboardCard from "@/components/QuickOnboardCard.jsx";
 import { createTransitMap, parseMapHash } from "@/lib/map.js";
@@ -98,6 +101,7 @@ import {
   getQuickOnboardOptions,
   getRouteDayDepartures,
   getStationCodes,
+  getTrackingStopStatus,
   getTransitHandoffDepartures,
   GPS_LOW_ACCURACY_METERS,
   HUB_TRANSIT_MAX_FUTURE_MINUTES,
@@ -3613,22 +3617,31 @@ export default function App() {
               );
             const walkMins =
               activeWalkTransfer?.walkMinutes || hubTransitMeta?.walkMinutes || 3;
+            const stopStatus =
+              isActiveTrip && !isArrived && !isTransferWalkPhase
+                ? getTrackingStopStatus(activeTrackingSession, trackingProgress, simState)
+                : { isStoppedAtStation: false, stationName: null };
+            const isStoppedAtStation = stopStatus.isStoppedAtStation;
             const topRowLabel = isActiveTrip
               ? isArrived
                 ? "Status"
                 : isTransferWalkPhase
                   ? "Transit"
-                  : "Berikutnya"
+                  : isStoppedAtStation
+                    ? "Berhenti di"
+                    : "Berikutnya"
               : "Asal";
             const topRowText = isActiveTrip
               ? isArrived
                 ? `Tiba di ${destName}`
                 : isTransferWalkPhase
                   ? `Jalan kaki ke ${walkHubName || "hub"} · ~${walkMins} mnt`
-                  : trackingProgress.nextStop?.stationName ||
-                    trackingProgress.currentStop?.stationName ||
-                    activeTrackingSession.route.from?.name ||
-                    "Asal"
+                  : isStoppedAtStation
+                    ? stopStatus.stationName
+                    : trackingProgress.nextStop?.stationName ||
+                      trackingProgress.currentStop?.stationName ||
+                      activeTrackingSession.route.from?.name ||
+                      "Asal"
               : stationById[originId]?.name || "Asal";
 
             const handleTopCardEdit = () => {
@@ -3656,6 +3669,14 @@ export default function App() {
                         className="size-4 shrink-0 text-primary"
                         aria-hidden="true"
                       />
+                    ) : isStoppedAtStation ? (
+                      <span
+                        aria-hidden="true"
+                        className="relative flex size-4 shrink-0 items-center justify-center"
+                      >
+                        <span className="absolute inline-flex size-full animate-ping rounded-full bg-primary/40 motion-reduce:animate-none" />
+                        <span className="relative inline-flex size-3 rounded-full border-2 border-card bg-primary" />
+                      </span>
                     ) : (
                       <svg
                         viewBox="0 0 16 16"
@@ -3668,10 +3689,22 @@ export default function App() {
                       </svg>
                     )}
                     <div className="min-w-0 flex-1">
-                      <span className="block text-[10px] font-semibold leading-none text-muted-foreground">
+                      <span
+                        className={`block text-[10px] leading-none ${
+                          isStoppedAtStation
+                            ? "font-bold text-primary"
+                            : "font-semibold text-muted-foreground"
+                        }`}
+                      >
                         {topRowLabel}
                       </span>
-                      <p className="mt-0.5 truncate text-[13px] font-bold leading-snug text-foreground">
+                      <p
+                        className={`mt-0.5 truncate text-[13px] leading-snug ${
+                          isStoppedAtStation
+                            ? "font-extrabold text-primary"
+                            : "font-bold text-foreground"
+                        }`}
+                      >
                         {topRowText}
                       </p>
                     </div>
@@ -4007,29 +4040,41 @@ export default function App() {
                 )}
 
                 {showHudDetails && (
-                  <div className="mt-2 space-y-1.5 rounded-2xl bg-muted/50 px-3 py-2 text-[11px] text-muted-foreground">
-                    <p className="flex min-w-0 items-center gap-1.5 font-medium tabular-nums text-foreground">
-                      <span
-                        className={`size-1.5 shrink-0 rounded-full ${isLowGps || isStaleGps ? "bg-status-warn" : "bg-status-live"
-                          }`}
-                        aria-hidden="true"
-                      />
-                      <span className="truncate">
-                        {isLowGps
-                          ? "Sinyal GPS lemah · progres dipertahankan"
-                          : isStaleGps
-                            ? "Sinyal GPS tertunda · menunggu pembaruan"
-                            : `GPS akurat${trackingProgress.speedLabel
-                              ? ` · ${trackingProgress.speedLabel}`
-                              : ""
+                  <div className="mt-2 space-y-2 rounded-2xl bg-muted/50 px-3 py-2 text-[11px] text-muted-foreground">
+                    <div className="space-y-1">
+                      <p className="flex min-w-0 items-center gap-1.5 font-medium tabular-nums text-foreground">
+                        <span
+                          className={`size-1.5 shrink-0 rounded-full ${isLowGps || isStaleGps ? "bg-status-warn" : "bg-status-live"
                             }`}
-                      </span>
-                    </p>
-                    <p className="truncate tabular-nums">
-                      {activeTrackingSession.route.from?.name}{" "}
-                      {activeTrackingSession.departureTime} → {hudDestName}{" "}
-                      {activeTrackingSession.arriveTime}
-                    </p>
+                          aria-hidden="true"
+                        />
+                        <span className="truncate">
+                          {isLowGps
+                            ? "Sinyal GPS lemah · progres dipertahankan"
+                            : isStaleGps
+                              ? "Sinyal GPS tertunda · menunggu pembaruan"
+                              : `GPS akurat${trackingProgress.speedLabel
+                                ? ` · ${trackingProgress.speedLabel}`
+                                : ""
+                              }`}
+                        </span>
+                      </p>
+                      <p className="truncate tabular-nums">
+                        {activeTrackingSession.route.from?.name}{" "}
+                        {activeTrackingSession.departureTime} → {hudDestName}{" "}
+                        {activeTrackingSession.arriveTime}
+                      </p>
+                    </div>
+                    <MiniPidsRouteStrip
+                      session={activeTrackingSession}
+                      progress={trackingProgress}
+                      stationById={stationById}
+                      isStoppedAtStation={
+                        getTrackingStopStatus(activeTrackingSession, trackingProgress, simState)
+                          .isStoppedAtStation
+                      }
+                      compact
+                    />
                   </div>
                 )}
 
