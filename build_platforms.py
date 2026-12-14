@@ -53,8 +53,17 @@ WIKI_OVERRIDES = {
     ("krl", "Lumpang Parayasa"): "Stasiun Parayasa",
 }
 
-# Override operasional untuk stasiun hub yang tabel Wikipedia-nya menyatukan jalur berbeda
+# Override operasional untuk stasiun hub yang tabel Wikipedia-nya menyatukan jalur berbeda / salah sunting
 STATION_PLATFORM_OVERRIDES = {
+    # Stasiun Manggarai: tabel Wikipedia lantai dasar (Jalur 1) salah menulis Lin Bogor Jakarta Kota;
+    # Lin Bogor arah Jakarta Kota hanya beroperasi di lantai 2 (Jalur 9, 10).
+    "4815286700": [
+        {"l": "krl-A", "d": ["bandara soekarno hatta"], "p": "Jalur 7, 8"},
+        {"l": "krl-B", "d": ["jakarta kota"], "p": "Jalur 9, 10"},
+        {"l": "krl-B", "d": ["bogor", "nambo"], "p": "Jalur 11, 12"},
+        {"l": "krl-C", "d": ["angke", "kampung bandan"], "p": "Jalur 2"},
+        {"l": "krl-C", "d": ["bekasi", "cikarang"], "p": "Jalur 3, 4"},
+    ],
     # Stasiun Tanah Abang: Jalur 5 ke Rangkasbitung/Maja, Jalur 6 ke Serpong/Parungpanjang/Tigaraksa
     "4836555990": [
         {"l": "krl-C", "d": ["angke", "kampung bandan"], "p": "Jalur 1"},

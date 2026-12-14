@@ -15,10 +15,16 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ModeRingBadge, StationRingCluster } from "@/components/DetailPanels.jsx";
+import {
+  AirportCodeBadge,
+  ModeRingBadge,
+  PlatformBadge,
+  StationRingCluster,
+} from "@/components/DetailPanels.jsx";
 import {
   getLineVisual,
   getStationCodes,
+  isAirportDestination,
   isBusMode,
   isPlangMode,
   MODE_META,
@@ -196,6 +202,7 @@ function NearbyStationSlide({
                       <span className="truncate text-xs font-bold text-foreground">
                         {dep.dest || dep.lineName}
                       </span>
+                      {isAirportDestination(dep.dest, dep.lineId) && <AirportCodeBadge />}
                       {dep.trainId && (
                         <Badge
                           variant="secondary"
@@ -205,15 +212,17 @@ function NearbyStationSlide({
                         </Badge>
                       )}
                     </div>
-                    <p className="truncate text-[11px] text-muted-foreground">
-                      {[
-                        vis?.code || null,
-                        dep.platform || null,
-                        dep.via || (!dep.platform ? dep.lineName : null),
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </p>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                      {dep.platform && <PlatformBadge platform={dep.platform} size="sm" />}
+                      <span className="min-w-0 truncate">
+                        {[
+                          vis?.code || null,
+                          dep.via || (!dep.platform ? dep.lineName : null),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    </div>
                   </div>
                   <div className="shrink-0 text-right">
                     <p className="text-xs font-extrabold tabular-nums text-foreground">

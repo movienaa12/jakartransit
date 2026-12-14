@@ -1369,9 +1369,7 @@ export default function RoutePlanner({
                                   </span>
                                 )}
                                 {dep.platform && (
-                                  <span className="shrink-0 text-[11px] text-muted-foreground">
-                                    · P{dep.platform}
-                                  </span>
+                                  <PlatformBadge platform={dep.platform} size="sm" />
                                 )}
                               </span>
                               <span className="shrink-0 font-bold tabular-nums text-primary">

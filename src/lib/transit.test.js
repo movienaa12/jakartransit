@@ -30,6 +30,7 @@ import {
   formatQuickOnboardTimeStatus,
   formatRupiah,
   getActiveLegTrainCandidates,
+  getBoardNextStopNames,
   getDepartureTripStops,
   getDisplayLineStations,
   getHubTransitGroups,
@@ -67,6 +68,7 @@ import {
   haversineMeters,
   HUB_TRANSIT_MAX_FUTURE_MINUTES,
   HUB_TRANSIT_PREVIEW_MAX_STOPS,
+  isAirportDestination,
   isSchedulePeriod,
   isStationOperational,
   loadLazyTransitMode,
@@ -5967,6 +5969,69 @@ test("Multi-leg tracking auto-advances activeLegIndex across Kampung Bandan (<= 
     const stopIds = stitchedRoute.legs[0].stops.map((s) => s.id);
     assert.ok(stopIds.indexOf(kpb.id) > 0 && stopIds.indexOf(kpb.id) < stopIds.length - 1);
     assert.equal(stopIds[stopIds.length - 1], klender.id);
+  } finally {
+    globalThis.window = prevWindow;
+  }
+});
+
+test("getBoardNextStopNames and isAirportDestination match BNI City and Duri signage", () => {
+  const loadWin = (rel, marker) => {
+    const txt = fs.readFileSync(new URL(rel, import.meta.url), "utf8");
+    const i = txt.lastIndexOf(marker);
+    const b = txt.indexOf("{", i);
+    return JSON.parse(txt.slice(b, txt.lastIndexOf("}") + 1));
+  };
+  const bniCity = byName("BNI City");
+  const duri = data.stations.find((s) => s.name === "Duri");
+  const stById = Object.fromEntries(data.stations.map((s) => [s.id, s]));
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    TRANSIT_DATA: data,
+    TRANSIT_GAPEKA: loadWin("../../js/gapeka.js", "window.TRANSIT_GAPEKA"),
+    TRANSIT_RELASI: loadWin("../../js/relasi.js", "window.TRANSIT_RELASI"),
+    TRANSIT_TIMETABLES: loadWin("../../js/timetables.js", "window.TRANSIT_TIMETABLES"),
+    TRANSIT_PLATFORMS: loadWin("../../js/platforms.js", "window.TRANSIT_PLATFORMS"),
+  };
+  try {
+    const now0800 = { sec: 8 * 3600, dow: 2, d: 11, m: 12, y: 2026 };
+    const bniBoard = getStationBoard(bniCity, lineById, now0800);
+    const kpbGrp = bniBoard.items.find((g) => g.lineId === "krl-C" && g.dest.includes("Kampung Bandan"));
+    assert.ok(kpbGrp, "expected BNI City krl-C Kampung Bandan board group");
+    assert.deepEqual(
+      getBoardNextStopNames(bniCity, kpbGrp, { stationById: stById, lineById, limit: 3 }),
+      ["Tanah Abang", "Duri"]
+    );
+
+    const duriBoard = getStationBoard(duri, lineById, now0800);
+    const airportGrp = duriBoard.allItems.find(
+      (g) => g.lineId === "krl-A" && isAirportDestination(g.dest, g.lineId)
+    );
+    assert.ok(airportGrp, "expected Duri krl-A airport board group");
+    assert.deepEqual(
+      getBoardNextStopNames(duri, airportGrp, { stationById: stById, lineById, limit: 3 }),
+      ["Rawa Buaya", "Batu Ceper"]
+    );
+    assert.equal(isAirportDestination("Bandara Soekarno-Hatta", "krl-A"), true);
+    assert.equal(isAirportDestination("Manggarai", "krl-A"), false);
+    assert.equal(isAirportDestination("Terminal 3", "kalayang-1"), true);
+
+    // Regresi peron loop krl-C & override Manggarai
+    const manggarai = data.stations.find((s) => s.name === "Manggarai");
+    const matraman = data.stations.find((s) => s.name === "Matraman");
+    const mriBoard = getStationBoard(manggarai, lineById, now0800);
+    const mriJakk = mriBoard.allItems.find((g) => g.lineId === "krl-B" && g.dest === "Jakarta Kota");
+    assert.equal(mriJakk?.platform, "Jalur 9, 10");
+    const mriJalur2 = mriBoard.allItems.find((g) => g.lineId === "krl-C" && g.platform === "Jalur 2");
+    assert.ok(mriJalur2 && !mriJalur2.dest.includes("Tambun"), `unexpected Tambun in Manggarai Jalur 2: ${mriJalur2?.dest}`);
+    const mriEast = mriBoard.allItems.find((g) => g.lineId === "krl-C" && g.platform === "Jalur 3, 4");
+    assert.ok(mriEast?.dest.includes("Tambun"), `expected Tambun in Manggarai Jalur 3, 4: ${mriEast?.dest}`);
+
+    const matBoard = getStationBoard(matraman, lineById, now0800);
+    const matEast = matBoard.allItems.find((g) => g.lineId === "krl-C" && g.platform === "Jalur 2");
+    assert.ok(matEast?.dest.includes("Tambun"), `expected Tambun in Matraman Jalur 2: ${matEast?.dest}`);
+
+    const bniJalur1 = bniBoard.allItems.find((g) => g.lineId === "krl-C" && g.platform === "Jalur 1");
+    assert.ok(bniJalur1 && !bniJalur1.dest.includes("Bekasi"), `unexpected Bekasi in BNI City Jalur 1: ${bniJalur1?.dest}`);
   } finally {
     globalThis.window = prevWindow;
   }

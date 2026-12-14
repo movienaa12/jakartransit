@@ -4243,11 +4243,21 @@ export function resolveStationPlatform(stationId, lineId, dest, viaKey = "", lin
   const stIds = line?.stations;
   const allStns = typeof window !== "undefined" ? window.TRANSIT_DATA?.stations : null;
   if (Array.isArray(stIds) && Array.isArray(allStns)) {
-    const curIdx = stIds.indexOf(stationId);
+    let seq = stIds;
+    if (lineId === "krl-C") {
+      const jng = stIds.indexOf(KRL_C_JNG_ID);
+      const kpb = stIds.indexOf(KRL_C_KPB_ID);
+      const rawIdx = stIds.indexOf(stationId);
+      if (jng >= 0 && kpb > jng && rawIdx >= 0 && (rawIdx >= kpb || rawIdx <= jng)) {
+        // Lintasan selatan krl-C melingkar: KPB -> Angke..Matraman -> Jatinegara..Cikarang
+        seq = [...stIds.slice(kpb), ...stIds.slice(0, jng + 1).reverse()];
+      }
+    }
+    const curIdx = seq.indexOf(stationId);
     if (curIdx >= 0) {
       const idxOfName = (targetNorm) => {
-        for (let i = 0; i < stIds.length; i++) {
-          const stObj = allStns.find((s) => s.id === stIds[i]);
+        for (let i = 0; i < seq.length; i++) {
+          const stObj = allStns.find((s) => s.id === seq[i]);
           if (stObj && normPlatformDest(stObj.name) === targetNorm) return i;
         }
         return -1;
@@ -5012,6 +5022,38 @@ export function getDepartureTripStops(
   }
 
   return null;
+}
+
+export function isAirportDestination(dest, lineId = "") {
+  const text = String(dest || "");
+  if (/soekarno[\s-]*hatta|soetta|bandara|\bcgk\b/i.test(text)) return true;
+  return String(lineId || "").startsWith("kalayang-") && /terminal\s*[123]/i.test(text);
+}
+
+// Ambil maksimal `limit` stasiun perantara terdekat untuk petunjuk arah papan peron.
+export function getBoardNextStopNames(
+  station,
+  group,
+  { stationById = {}, lineById = {}, limit = 3 } = {}
+) {
+  if (!station || !group) return [];
+  const pool = group.rows?.length ? group.rows : group.allRows || [];
+  const primaryDest = group.dests?.[0] || group.dest;
+  const sampleRow = pool.find((r) => !primaryDest || r.dest === primaryDest) || pool[0];
+  if (!sampleRow) return [];
+  const trip = getDepartureTripStops(station, sampleRow, group, { stationById, lineById });
+  if (!trip || trip.stops.length < 3) return [];
+  const destSet = new Set(
+    [group.dest, ...(group.dests || []), sampleRow.dest].filter(Boolean).map(canonicalStationKey)
+  );
+  const out = [];
+  for (const s of trip.stops.slice(1, -1)) {
+    const name = s.station?.name;
+    if (!name || destSet.has(canonicalStationKey(name))) continue;
+    out.push(name);
+    if (out.length >= limit) break;
+  }
+  return out;
 }
 
 export function getLineSchedule(lineId) {

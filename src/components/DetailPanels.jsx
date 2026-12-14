@@ -13,6 +13,7 @@ import {
   MapPin,
   Moon,
   Navigation,
+  Plane,
   Sun,
   Sunrise,
   Sunset,
@@ -26,6 +27,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   BSD_LINE_META,
   findOppositePlang,
+  getBoardNextStopNames,
   getDepartureTripStops,
   getDisplayLineStations,
   getLineDirections,
@@ -40,6 +42,7 @@ import {
   getStationFareGroups,
   getStationLineCode,
   getStationServiceInfo,
+  isAirportDestination,
   isBusMode,
   isPlangMode,
   isStationOperational,
@@ -77,7 +80,7 @@ export function PlatformBadge({ platform, size = "md", className = "" }) {
       <span
         title={title}
         aria-label={`Berangkat dari ${platform}`}
-        className={`inline-flex h-5 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-primary/25 bg-accent px-2 text-[11px] font-bold leading-none tabular-nums text-accent-foreground select-none ${className}`}
+        className={`inline-flex h-5 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-primary/30 bg-accent px-1.5 text-[11px] font-bold leading-none tabular-nums text-accent-foreground select-none ${className}`}
       >
         <span className="font-semibold opacity-80">{kind}</span>
         <span className="font-extrabold">{text}</span>
@@ -89,10 +92,23 @@ export function PlatformBadge({ platform, size = "md", className = "" }) {
     <span
       title={title}
       aria-label={`Berangkat dari ${platform}`}
-      className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-primary/25 bg-accent px-2.5 text-xs leading-none tabular-nums text-accent-foreground shadow-2xs select-none ${className}`}
+      className={`inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-primary px-2.5 text-xs leading-none tabular-nums text-primary-foreground shadow-2xs select-none ${className}`}
     >
-      <span className="font-semibold opacity-80">{kind}</span>
-      <span className="font-extrabold">{text}</span>
+      <span className="font-semibold opacity-90">{kind}</span>
+      <span className="font-black">{text}</span>
+    </span>
+  );
+}
+
+export function AirportCodeBadge({ className = "" }) {
+  return (
+    <span
+      title="Bandara Internasional Soekarno-Hatta (CGK)"
+      aria-label="Bandara Soekarno-Hatta CGK"
+      className={`inline-flex h-5 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-primary/30 bg-accent px-1.5 text-[10.5px] font-extrabold leading-none tracking-wide text-accent-foreground select-none ${className}`}
+    >
+      <Plane className="size-3 shrink-0" aria-hidden="true" />
+      CGK
     </span>
   );
 }
@@ -1680,6 +1696,12 @@ export function StationDetailPanel({
                   const lineObj = lineById[g.lineId];
                   const vis = getLineVisual(lineObj || g.lineId, g.mode);
                   const firstVia = g.viaGroup || g.rows.find((r) => r.via)?.via || g.lineName;
+                  const nextStopNames = getBoardNextStopNames(station, g, {
+                    stationById,
+                    lineById,
+                    limit: 3,
+                  });
+                  const isAirportGroup = isAirportDestination(g.dest, g.lineId);
                   const vehicleWord =
                     g.mode === "tj" || g.mode === "tjb" || g.mode === "royaltrans" || g.mode === "bsd" ? "Bus terakhir" : "Kereta terakhir";
 
@@ -1689,13 +1711,21 @@ export function StationDetailPanel({
                       size="sm"
                       className="gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card py-0 shadow-xs ring-0"
                     >
-                      {/* Header grup arah — judul + info via di kiri, penanda peron kontras tinggi di kanan */}
+                      {/* Header grup arah — judul + stasiun kunci di kiri, penanda peron kontras tinggi di kanan */}
                       <CardHeader className="flex flex-col items-stretch gap-1.5 bg-muted/45 px-4 py-3">
                         <div className="flex w-full items-start justify-between gap-3">
                           <div className="min-w-0 flex-1">
-                            <CardTitle className="w-full break-words text-sm font-extrabold leading-snug text-foreground">
-                              Arah {g.dest}
-                            </CardTitle>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <CardTitle className="break-words text-sm font-extrabold leading-snug text-foreground">
+                                Arah {g.dest}
+                              </CardTitle>
+                              {isAirportGroup && <AirportCodeBadge />}
+                            </div>
+                            {nextStopNames.length > 0 && (
+                              <p className="mt-0.5 break-words text-xs font-medium leading-snug text-muted-foreground">
+                                Lewat {nextStopNames.join(" · ")}
+                              </p>
+                            )}
                             {firstVia && (
                               <div className="mt-1 flex flex-wrap items-center gap-1.5">
                                 <Badge
@@ -1763,9 +1793,12 @@ export function StationDetailPanel({
 
                                 <div className="min-w-0 flex-1">
                                   <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                                    <span className="truncate text-[13.5px] font-bold tabular-nums text-foreground">
-                                      {r.tid ? `KA ${r.tid}` : g.lineName || g.dest}
+                                    <span className="truncate text-[13.5px] font-extrabold text-foreground">
+                                      {r.dest || g.dest || g.lineName}
                                     </span>
+                                    {isAirportDestination(r.dest || g.dest, g.lineId) && (
+                                      <AirportCodeBadge />
+                                    )}
                                     {r.racket && (
                                       <Badge
                                         variant="outline"
@@ -1777,24 +1810,22 @@ export function StationDetailPanel({
                                     )}
                                   </div>
 
-                                  {(r.dest || (r.tid ? subText : subText && subText !== g.lineName)) && (
-                                    <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-                                      <span
-                                        className={`size-1.5 shrink-0 rounded-full ${vis.bgClass}`}
-                                        aria-hidden="true"
-                                      />
-                                      <span className="truncate">
-                                        {r.dest ? (
-                                          <>
-                                            <span className="font-semibold text-foreground/85">
-                                              → {r.dest}
-                                            </span>
-                                            {subText && subText !== g.dest ? ` · ${subText}` : ""}
-                                          </>
-                                        ) : (
-                                          subText
-                                        )}
-                                      </span>
+                                  {(r.tid || (subText && subText !== (r.dest || g.dest))) && (
+                                    <div className="mt-1 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                                      {r.tid && (
+                                        <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-bold leading-none tabular-nums text-foreground/85">
+                                          KA {r.tid}
+                                        </span>
+                                      )}
+                                      {subText && subText !== (r.dest || g.dest) && (
+                                        <>
+                                          <span
+                                            className={`size-1.5 shrink-0 rounded-full ${vis.bgClass}`}
+                                            aria-hidden="true"
+                                          />
+                                          <span className="truncate">{subText}</span>
+                                        </>
+                                      )}
                                     </div>
                                   )}
 
@@ -1913,6 +1944,12 @@ export function StationDetailPanel({
                   {allItems.map((g) => {
                     const lineObj = lineById[g.lineId];
                     const vis = getLineVisual(lineObj || g.lineId, g.mode);
+                    const nextStopNames = getBoardNextStopNames(station, g, {
+                      stationById,
+                      lineById,
+                      limit: 3,
+                    });
+                    const isAirportGroup = isAirportDestination(g.dest, g.lineId);
                     const filteredRows =
                       allPeriod === "all"
                         ? g.allRows
@@ -1941,9 +1978,17 @@ export function StationDetailPanel({
                                 className="mt-0.5"
                               />
                               <div className="min-w-0 flex-1">
-                                <CardTitle className="break-words text-sm font-extrabold leading-snug text-foreground">
-                                  Arah {g.dest}
-                                </CardTitle>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <CardTitle className="break-words text-sm font-extrabold leading-snug text-foreground">
+                                    Arah {g.dest}
+                                  </CardTitle>
+                                  {isAirportGroup && <AirportCodeBadge />}
+                                </div>
+                                {nextStopNames.length > 0 && (
+                                  <p className="mt-0.5 break-words text-xs font-medium leading-snug text-muted-foreground">
+                                    Lewat {nextStopNames.join(" · ")}
+                                  </p>
+                                )}
                                 <p className="truncate text-xs font-medium tabular-nums text-muted-foreground">
                                   {allPeriod === "all"
                                     ? `${g.totalCount} jadwal · ${formatDotClock(g.firstTime)}–${formatDotClock(g.lastTime)}`
