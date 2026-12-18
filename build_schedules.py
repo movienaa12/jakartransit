@@ -19,6 +19,7 @@ import os
 import re
 import statistics
 from collections import defaultdict
+from path_geometry import filter_production_schedules
 
 # trip frequencies ber-window penuh yang dinormalkan (lihat build_tj)
 CLAMPED_TRIPS = set()
@@ -98,9 +99,7 @@ def stats(times, peak=True):
 # 1) TRANSJAKARTA — GTFS
 # ---------------------------------------------------------------------------
 
-TJ_OUR_REFS = ["1", "10", "10H", "11", "12", "13", "13B", "14", "2", "2A", "3",
-               "3F", "3H", "4", "4D", "5", "5C", "6", "6A", "6B", "6V", "7",
-               "7F", "8", "9", "9A", "9C", "9N", "L13E"]
+TJ_OUR_REFS = [str(i) for i in range(1, 15)]
 
 # referensi tanggal uji per hari (dalam rentang calendar.txt 2004–2027)
 DAYS = [("Sen–Jum", [0, 1, 2, 3, 4], "2026-11-16"),
@@ -423,7 +422,7 @@ def main():
             "pada feed & template keberangkatan pertama)."
         ]
 
-    payload = {"_meta": meta, **{k: sched[k] for k in sorted(sched)}}
+    payload = filter_production_schedules({"_meta": meta, **{k: sched[k] for k in sorted(sched)}})
 
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, "w", encoding="utf-8") as f:

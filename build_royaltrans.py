@@ -16,7 +16,7 @@ import json
 import os
 from collections import defaultdict
 
-from path_geometry import clean_bus_path
+from path_geometry import clean_bus_path, write_production_data_js
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 GTFS_DIR = os.path.join(ROOT, "gtfs_tj")
@@ -188,10 +188,7 @@ def main():
     with open(TRANSIT_JSON, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
 
-    with open(DATA_JS, "w", encoding="utf-8") as f:
-        f.write("window.TRANSIT_DATA=")
-        json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
-        f.write(";\n")
+    write_production_data_js(data, DATA_JS)
 
     print(f"OK: {len(rt_lines)} rute Royaltrans, {len(station_objs)} halte.")
     for l in rt_lines:

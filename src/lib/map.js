@@ -45,7 +45,7 @@ function makeRasterStyle(tileUrl, attribution, paint = {}) {
 
 const BASEMAPS = {
   light: {
-    getStyle: () => makeRasterStyle(OSM_TILE_URL, OSM_ATTRIBUTION),
+    url: "https://tiles.openfreemap.org/styles/liberty",
   },
   dark: {
     url: "https://tiles.openfreemap.org/styles/dark",
@@ -122,16 +122,47 @@ function circlePolygonGeoJson(lng, lat, radiusMeters, steps = 40) {
   return { type: "Polygon", coordinates: [coords] };
 }
 
-export function createTransitMap(container, data, callbacks = {}) {
-  const maplibregl = window.maplibregl;
-  if (!maplibregl || !container) return null;
+export function parseMapHash(hash) {
+  const h = String(hash || "").replace(/^#/, "");
+  if (!h) return null;
+  const firstPart = h.split("&")[0];
+  const eqIdx = firstPart.indexOf("=");
+  const key = eqIdx >= 0 ? firstPart.slice(0, eqIdx) : firstPart;
+  const rawVal = eqIdx >= 0 ? firstPart.slice(eqIdx + 1) : "";
+  let val = "";
+  try {
+    val = decodeURIComponent(rawVal);
+  } catch {
+    val = "";
+  }
+  return { key, val };
+}
+
+async function loadMapLibre() {
+  const [maplibreMod, workerUrlMod] = await Promise.all([
+    import("maplibre-gl"),
+    import("maplibre-gl/dist/maplibre-gl-worker.mjs?url"),
+    import("maplibre-gl/dist/maplibre-gl.css"),
+  ]);
+  const maplibregl = maplibreMod.default || maplibreMod;
+  if (maplibregl && typeof maplibregl.setWorkerUrl === "function" && workerUrlMod?.default) {
+    maplibregl.setWorkerUrl(workerUrlMod.default);
+  }
+  return maplibregl;
+}
+
+export async function createTransitMap(container, data, callbacks = {}) {
+  if (!container) return null;
+  const maplibregl = callbacks.maplibregl || (await loadMapLibre());
+  if (!maplibregl) return null;
 
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const isMobile = () => window.matchMedia("(max-width: 767px)").matches;
   const animMs = (ms) => (reduceMotion ? 0 : ms);
 
+  const initialBasemap = BASEMAPS[callbacks.initialBasemap] ? callbacks.initialBasemap : "light";
   let currentData = data;
-  let currentBasemap = null;
+  let currentBasemap = initialBasemap;
   let currentMode = "all";
   let selectedLineId = null;
   let selectedDirectionIdx = null;
@@ -162,15 +193,17 @@ export function createTransitMap(container, data, callbacks = {}) {
   const stationEntries = Object.create(null);
   const routeMarkers = [];
   let activePopup = null;
+  let popupTimerId = null;
 
   const { stationMeta } = getMapTopologyMeta(currentData);
 
   for (const line of currentData.lines || []) lineById[line.id] = line;
   for (const st of currentData.stations || []) stationById[st.id] = st;
 
+  const initialBasemapCfg = BASEMAPS[initialBasemap];
   const map = new maplibregl.Map({
     container,
-    style: BASEMAPS.light.getStyle(),
+    style: initialBasemapCfg.url || initialBasemapCfg.getStyle(),
     center: [106.825, -6.19],
     zoom: 11,
     minZoom: 9,
@@ -199,6 +232,10 @@ export function createTransitMap(container, data, callbacks = {}) {
   }
 
   function closePopup() {
+    if (popupTimerId !== null) {
+      clearTimeout(popupTimerId);
+      popupTimerId = null;
+    }
     if (activePopup) {
       activePopup.remove();
       activePopup = null;
@@ -319,7 +356,7 @@ export function createTransitMap(container, data, callbacks = {}) {
   }
 
   function ensureRouteArrowImage() {
-    if (map.hasImage("ptj-route-arrow")) return;
+    if (map.hasImage("ptj-route-arrow") && map.hasImage("route-arrow")) return;
     const size = 24;
     const canvas = document.createElement("canvas");
     canvas.width = size;
@@ -340,7 +377,48 @@ export function createTransitMap(container, data, callbacks = {}) {
     ctx.lineWidth = 2.6;
     ctx.stroke();
     const imgData = ctx.getImageData(0, 0, size, size);
-    map.addImage("ptj-route-arrow", imgData, { pixelRatio: 2 });
+    if (!map.hasImage("ptj-route-arrow")) map.addImage("ptj-route-arrow", imgData, { pixelRatio: 2 });
+    if (!map.hasImage("route-arrow")) map.addImage("route-arrow", imgData, { pixelRatio: 2 });
+  }
+
+  function syncDirectionArrows() {
+    const src = map.getSource("route-direction-arrows-src");
+    if (!src || !map.getLayer("route-direction-arrows")) return;
+    const features = [];
+
+    if (trackingLiveActive && activeRoute) {
+      const built = buildRouteGeoJson(activeRoute, userLocState);
+      for (const f of built.lines.features) {
+        if (f.properties?.kind === "ride") features.push(f);
+      }
+    } else if (selectedLineId) {
+      const line = lineById[selectedLineId];
+      const dirs = Array.isArray(line?.directions) ? line.directions : [];
+      const activeDir =
+        dirs.length === 1
+          ? dirs[0]
+          : selectedDirectionIdx !== null && dirs.length > 1
+            ? dirs[selectedDirectionIdx] || null
+            : null;
+      if (activeDir) {
+        const idx = Number.isInteger(activeDir.pathIdx) && activeDir.pathIdx >= 0 ? activeDir.pathIdx : 0;
+        const pts = line.paths?.[idx];
+        if (pts && pts.length >= 2) {
+          features.push({
+            type: "Feature",
+            properties: { id: line.id },
+            geometry: { type: "LineString", coordinates: pts.map(toLngLat) },
+          });
+        }
+      }
+    }
+
+    src.setData(features.length ? { type: "FeatureCollection", features } : EMPTY_FC);
+    map.setLayoutProperty(
+      "route-direction-arrows",
+      "visibility",
+      features.length ? "visible" : "none"
+    );
   }
 
   function buildRouteGeoJson(route, trackingPos = null) {
@@ -389,18 +467,26 @@ export function createTransitMap(container, data, callbacks = {}) {
         : null
     );
     if (canSplit) {
-      let bestDistSq = Infinity;
-      const cosLat = Math.cos((trackingPos.lat * Math.PI) / 180);
-      for (let li = 0; li < route.legs.length; li++) {
-        const pts = legPaths[li];
-        if (!pts || pts.length < 2) continue;
-        for (let pi = 0; pi < pts.length; pi++) {
-          const dx = (trackingPos.lng - pts[pi][1]) * cosLat;
-          const dy = trackingPos.lat - pts[pi][0];
-          const dSq = dx * dx + dy * dy;
-          if (dSq < bestDistSq) {
-            bestDistSq = dSq;
-            activeRideLegIdx = li;
+      if (
+        Number.isInteger(trackingPos.activeLegIndex) &&
+        route.legs[trackingPos.activeLegIndex]?.type === "ride" &&
+        legPaths[trackingPos.activeLegIndex]?.length >= 2
+      ) {
+        activeRideLegIdx = trackingPos.activeLegIndex;
+      } else {
+        let bestDistSq = Infinity;
+        const cosLat = Math.cos((trackingPos.lat * Math.PI) / 180);
+        for (let li = 0; li < route.legs.length; li++) {
+          const pts = legPaths[li];
+          if (!pts || pts.length < 2) continue;
+          for (let pi = 0; pi < pts.length; pi++) {
+            const dx = (trackingPos.lng - pts[pi][1]) * cosLat;
+            const dy = trackingPos.lat - pts[pi][0];
+            const dSq = dx * dx + dy * dy;
+            if (dSq < bestDistSq) {
+              bestDistSq = dSq;
+              activeRideLegIdx = li;
+            }
           }
         }
       }
@@ -414,7 +500,20 @@ export function createTransitMap(container, data, callbacks = {}) {
           const stroke = lineStroke(leg.line);
           const label = `${getLineDisplayName(leg.line)} (${leg.stops.length - 1} pemberhentian)`;
           if (canSplit && li === activeRideLegIdx) {
-            const { passed, remaining, headingDeg } = splitPolylineAtPoint(pts, trackingPos);
+            const hasWindow =
+              Number.isInteger(trackingPos.previousStopIndex) ||
+              Number.isInteger(trackingPos.nextStopIndex);
+            const { passed, remaining, headingDeg } = splitPolylineAtPoint(
+              pts,
+              trackingPos,
+              hasWindow
+                ? {
+                    stops: leg.stops,
+                    previousStopIndex: trackingPos.previousStopIndex,
+                    nextStopIndex: trackingPos.nextStopIndex,
+                  }
+                : undefined
+            );
             if (Number.isFinite(headingDeg)) derivedHeading = headingDeg;
             if (passed.length >= 2) {
               lineFeatures.push({
@@ -509,9 +608,25 @@ export function createTransitMap(container, data, callbacks = {}) {
     };
   }
 
+  function sync3DBuildingsVisibility(visible = map.getPitch() >= 15) {
+    const style = map.getStyle();
+    if (!style || !Array.isArray(style.layers)) return;
+    const vis = visible ? "visible" : "none";
+    for (const layer of style.layers) {
+      if (layer.type === "fill-extrusion") {
+        try {
+          map.setLayoutProperty(layer.id, "visibility", vis);
+        } catch {
+          // Abaikan jika style tidak mengizinkan perubahan visibility layer ini.
+        }
+      }
+    }
+  }
+
   function tune3DBuildings() {
     const style = map.getStyle();
     if (!style || !Array.isArray(style.layers)) return;
+    const show3D = map.getPitch() >= 15;
     let hasExtrusion = false;
 
     for (const layer of style.layers) {
@@ -542,6 +657,9 @@ export function createTransitMap(container, data, callbacks = {}) {
             type: "fill-extrusion",
             minzoom: 14,
             filter: ["!", ["has", "hide_3d"]],
+            layout: {
+              visibility: show3D ? "visible" : "none",
+            },
             paint: {
               "fill-extrusion-color": buildingColor,
               "fill-extrusion-height": ["get", "render_height"],
@@ -555,6 +673,8 @@ export function createTransitMap(container, data, callbacks = {}) {
         // Abaikan jika source-layer building tidak tersedia.
       }
     }
+
+    sync3DBuildingsVisibility(show3D);
   }
 
   function getActivePlangRouteLineIds() {
@@ -689,6 +809,7 @@ export function createTransitMap(container, data, callbacks = {}) {
       map.setFilter("plang-lines-casing", plangFilter);
       map.setFilter("plang-lines", plangFilter);
     }
+    syncDirectionArrows();
   }
 
   function updateLinePaint() {
@@ -700,9 +821,9 @@ export function createTransitMap(container, data, callbacks = {}) {
       hoveredLineId && !dimmed ? ["==", ["get", "id"], hoveredLineId] : false;
 
     const lineOpacity = dimmed
-      ? ["case", isActiveExpr, 1, 0.14]
-      : ["case", isHoverExpr, 1, 0.9];
-    const casingOpacity = dimmed ? ["case", isActiveExpr, 0.95, 0.18] : 0.9;
+      ? ["case", isActiveExpr, 1, 0.48]
+      : ["case", isHoverExpr, 1, 0.92];
+    const casingOpacity = dimmed ? ["case", isActiveExpr, 0.96, 0.52] : 0.92;
 
     const lineWidth = [
       "case",
@@ -782,11 +903,17 @@ export function createTransitMap(container, data, callbacks = {}) {
     }
 
     map.setFilter("simple-halte-circle", filterExpr);
+    const simpleFocusId = focusedStationId || "";
     map.setPaintProperty("simple-halte-circle", "circle-radius", [
-      "case",
-      ["==", ["get", "id"], focusedStationId || ""],
-      7.5,
-      ["interpolate", ["linear"], ["zoom"], 11.5, 3.2, 14, 4.5, 16, 6],
+      "interpolate",
+      ["linear"],
+      ["zoom"],
+      11.5,
+      ["case", ["==", ["get", "id"], simpleFocusId], 7.5, 3.2],
+      14,
+      ["case", ["==", ["get", "id"], simpleFocusId], 7.5, 4.5],
+      16,
+      ["case", ["==", ["get", "id"], simpleFocusId], 7.5, 6],
     ]);
     map.setPaintProperty("simple-halte-circle", "circle-stroke-width", [
       "case",
@@ -1063,6 +1190,21 @@ export function createTransitMap(container, data, callbacks = {}) {
     });
 
     ensureRouteArrowImage();
+    map.addSource("route-direction-arrows-src", { type: "geojson", data: EMPTY_FC });
+    map.addLayer({
+      id: "route-direction-arrows",
+      type: "symbol",
+      source: "route-direction-arrows-src",
+      layout: {
+        visibility: "none",
+        "symbol-placement": "line",
+        "symbol-spacing": 90,
+        "icon-image": "route-arrow",
+        "icon-size": 0.75,
+        "icon-rotation-alignment": "map",
+        "icon-allow-overlap": true,
+      },
+    });
     const routeData = buildRouteGeoJson(activeRoute, userLocState);
     map.addSource("active-route-lines", { type: "geojson", data: routeData.lines });
     map.addSource("active-route-stops", { type: "geojson", data: routeData.stops });
@@ -1374,10 +1516,13 @@ export function createTransitMap(container, data, callbacks = {}) {
     });
   }
 
-  // Bangun marker stasiun & halte utama (DOM Marker bertahan saat setBasemap / setStyle).
-  // Halte sederhana (tjb, royaltrans, bsd) & plang Non-BRT/Mikrotrans dirender lewat WebGL circle layer.
+  // Bangun marker stasiun rel, Kalayang & halte BRT TransJakarta (DOM Marker bertahan saat setBasemap / setStyle).
+  // Halte BRT (`tj`) di-mount/unmount malas via `marker.addTo(map)` / `marker.remove()` berbasis zoomBucket agar tetap 60 FPS.
+  // Halte sederhana (`tjb`, `royaltrans`, `bsd`) & plang Non-BRT/Mikrotrans tetap di WebGL circle layer.
   for (const st of currentData.stations || []) {
-    if (st.isPlang || isPlangMode(st.mode) || isWebGLSimpleHalte(st.mode)) continue;
+    if (st.isPlang || isPlangMode(st.mode) || isWebGLSimpleHalte(st.mode)) {
+      continue;
+    }
     const meta = MODE_META[st.mode] || MODE_META.tj;
     const isHalte = meta.kind === "halte";
     const isOperational = isStationOperational(st);
@@ -1412,12 +1557,6 @@ export function createTransitMap(container, data, callbacks = {}) {
         } else {
           markerHtml = `<div class="ptj-stn ptj-stn--halte-tj" style="--ptj-marker-color:var(${topo.primaryVar})"></div>`;
         }
-      } else if (st.mode === "tjb") {
-        zOff = 6;
-        markerHtml = `<div class="ptj-stn ptj-stn--halte-tjb" style="--ptj-marker-color:var(${topo.primaryVar})"></div>`;
-      } else if (st.mode === "royaltrans") {
-        zOff = 7;
-        markerHtml = `<div class="ptj-stn ptj-stn--halte-rt" style="--ptj-marker-color:var(${topo.primaryVar})"></div>`;
       } else {
         const iconPath = getModeIconPath(st.mode);
         markerHtml = `<div class="ptj-map-icon ptj-map-icon--halte" style="--ptj-marker-color:var(${topo.primaryVar});background:var(${topo.primaryVar})"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="${iconPath}"/></svg></div>`;
@@ -1514,9 +1653,12 @@ export function createTransitMap(container, data, callbacks = {}) {
       el.addEventListener("mouseleave", hideHoverTooltip);
     }
 
-    const marker = new maplibregl.Marker({ element: el, anchor: "center" })
-      .setLngLat([st.lng, st.lat])
-      .addTo(map);
+    const shouldAttachNow = st.mode !== "tj";
+    const marker = new maplibregl.Marker({ element: el, anchor: "center" }).setLngLat([
+      st.lng,
+      st.lat,
+    ]);
+    if (shouldAttachNow) marker.addTo(map);
 
     stationEntries[st.id] = {
       marker,
@@ -1524,6 +1666,7 @@ export function createTransitMap(container, data, callbacks = {}) {
       isHalte,
       mode: st.mode,
       baseZ: zOff,
+      mounted: shouldAttachNow,
     };
   }
 
@@ -1540,16 +1683,14 @@ export function createTransitMap(container, data, callbacks = {}) {
       z >= 13 ||
       ((currentMode === "tj" || currentMode === "tj-lintas") && z >= 12) ||
       forceTjHalte;
-    const showTjbHalte =
-      (currentMode === "tjb" && z >= 12) || selectedLineMode === "tjb" || z >= 14;
-    const showRtHalte =
-      (currentMode === "royaltrans" && z >= 11.5) || selectedLineMode === "royaltrans" || z >= 14;
 
     for (const entry of Object.values(stationEntries)) {
       const isRelatedBrt =
         entry.mode === "tj" &&
         entry.el.classList.contains("is-related") &&
-        (selectedLineMode === "tj-lintas" || selectedLineMode === "nonbrt" || selectedLineMode === "mikrotrans");
+        (selectedLineMode === "tj-lintas" ||
+          selectedLineMode === "nonbrt" ||
+          selectedLineMode === "mikrotrans");
       const modeOk =
         currentMode === "all" ||
         entry.mode === currentMode ||
@@ -1559,13 +1700,21 @@ export function createTransitMap(container, data, callbacks = {}) {
         !entry.isHalte ||
         entry.el.classList.contains("is-focused") ||
         isRelatedBrt ||
-        (entry.mode === "tjb"
-          ? showTjbHalte
-          : entry.mode === "royaltrans"
-            ? showRtHalte
-            : showTjHalte);
+        showTjHalte;
       const visible = modeOk && halteOk;
-      entry.el.style.display = visible ? "" : "none";
+
+      if (entry.mode === "tj") {
+        if (visible && !entry.mounted) {
+          entry.marker.addTo(map);
+          entry.mounted = true;
+        } else if (!visible && entry.mounted) {
+          entry.marker.remove();
+          entry.mounted = false;
+        }
+        entry.el.style.display = visible ? "" : "none";
+      } else {
+        entry.el.style.display = visible ? "" : "none";
+      }
     }
   }
 
@@ -1596,6 +1745,9 @@ export function createTransitMap(container, data, callbacks = {}) {
   function emitViewChange() {
     const is3D = map.getPitch() >= 15;
     const bearing = Math.round(map.getBearing());
+    if (is3D !== lastViewIs3D) {
+      sync3DBuildingsVisibility(is3D);
+    }
     if (is3D !== lastViewIs3D || bearing !== lastViewBearing) {
       lastViewIs3D = is3D;
       lastViewBearing = bearing;
@@ -1909,6 +2061,10 @@ export function createTransitMap(container, data, callbacks = {}) {
   }
 
   function focusStation(stationId, { openPopup = true } = {}) {
+    if (popupTimerId !== null) {
+      clearTimeout(popupTimerId);
+      popupTimerId = null;
+    }
     const st = stationById[stationId];
     if (!st) return;
 
@@ -1936,13 +2092,20 @@ export function createTransitMap(container, data, callbacks = {}) {
     }
     const targetEntry = stationEntries[stationId];
     if (targetEntry) {
+      if (!targetEntry.mounted) {
+        targetEntry.marker.addTo(map);
+        targetEntry.mounted = true;
+      }
       targetEntry.el.style.display = "";
       targetEntry.el.classList.add("is-related", "is-focused");
       targetEntry.el.style.zIndex = "80";
     }
 
     if (openPopup && !isMobile()) {
-      setTimeout(() => openStationPopup(st), animMs(260));
+      popupTimerId = setTimeout(() => {
+        popupTimerId = null;
+        openStationPopup(st);
+      }, animMs(260));
     }
   }
 
@@ -2115,6 +2278,9 @@ export function createTransitMap(container, data, callbacks = {}) {
       heading = null,
       trackingActive = null,
       instant = false,
+      activeLegIndex = null,
+      previousStopIndex = null,
+      nextStopIndex = null,
     } = {}
   ) {
     if (typeof trackingActive === "boolean") {
@@ -2126,9 +2292,20 @@ export function createTransitMap(container, data, callbacks = {}) {
       : Number.isFinite(bearing)
         ? bearing
         : prevHeading;
-    userLocState = { lat, lng, accuracy, lowAccuracy, snapped, heading: initialHeading };
+    userLocState = {
+      lat,
+      lng,
+      accuracy,
+      lowAccuracy,
+      snapped,
+      heading: initialHeading,
+      activeLegIndex: Number.isInteger(activeLegIndex) ? activeLegIndex : null,
+      previousStopIndex: Number.isInteger(previousStopIndex) ? previousStopIndex : null,
+      nextStopIndex: Number.isInteger(nextStopIndex) ? nextStopIndex : null,
+    };
     if (activeRoute && trackingLiveActive) {
       const derivedHeading = syncRouteSource();
+      syncDirectionArrows();
       if (!Number.isFinite(heading) && !Number.isFinite(bearing) && Number.isFinite(derivedHeading)) {
         userLocState.heading = derivedHeading;
       }
@@ -2156,6 +2333,7 @@ export function createTransitMap(container, data, callbacks = {}) {
     if (trackingLiveActive === next) return;
     trackingLiveActive = next;
     if (activeRoute) syncRouteSource();
+    syncDirectionArrows();
   }
 
   function clearUserLocation() {
@@ -2173,6 +2351,7 @@ export function createTransitMap(container, data, callbacks = {}) {
   }
 
   function set3D(enabled) {
+    sync3DBuildingsVisibility(Boolean(enabled));
     map.easeTo({
       pitch: enabled ? 52 : 0,
       ...(enabled ? {} : { bearing: 0 }),
@@ -2216,6 +2395,12 @@ export function createTransitMap(container, data, callbacks = {}) {
       hideHoverTooltip();
       clearRouteOverlay();
       clearUserLocation();
+      for (const entry of Object.values(stationEntries)) {
+        if (entry.mounted) {
+          entry.marker.remove();
+          entry.mounted = false;
+        }
+      }
       map.remove();
     },
   };

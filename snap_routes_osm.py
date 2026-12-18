@@ -19,7 +19,7 @@ import subprocess
 import sys
 import time
 
-from path_geometry import clean_bus_path, haversine_m, perp_dist_m, turn_angle_deg
+from path_geometry import clean_bus_path, haversine_m, perp_dist_m, turn_angle_deg, write_production_data_js
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 TRANSIT_JSON = os.path.join(ROOT, "data", "transit.json")
@@ -28,7 +28,31 @@ NONBRT_JS = os.path.join(ROOT, "js", "nonbrt.js")
 MIKRO_JS = os.path.join(ROOT, "js", "mikrotrans.js")
 
 VALHALLA_URL = "https://valhalla1.openstreetmap.de/trace_route"
+VALHALLA_ROUTE_URL = "https://valhalla1.openstreetmap.de/route"
 SNAP_MODES = {"tjb", "royaltrans", "tj-lintas", "nonbrt", "mikrotrans"}
+
+# Koreksi segmen rute ketika shape GTFS asli melompat ke jalan paralel/permukiman.
+# Tiap entri memakai Valhalla /route berbasis waypoint jalan OSM lalu disambung ke polyline asal.
+ROUTE_SEGMENT_OVERRIDES = {
+    ("mikro-JAK.41", 1): [
+        {
+            "costing": "auto",
+            "fillet_angle_deg": 78.0,
+            "locations": [
+                {"lat": -6.211275, "lon": 106.878739, "type": "break"},   # Simpang Jln. Pisangan Lama III
+                {"lat": -6.213529, "lon": 106.878850, "type": "through"}, # Simpang Pisangan Lama III Selatan
+                {"lat": -6.214699, "lon": 106.874779, "type": "through"}, # Jl. Pisangan Lama Raya -> Jl. Pisangan Lama Barat
+                {"lat": -6.213000, "lon": 106.874580, "type": "through"}, # Jl. Pisangan Lama Barat
+                {"lat": -6.211283, "lon": 106.874457, "type": "break"},   # SDN Pisangan Timur 05/07 / Simpang Ps. Enjo
+                {"lat": -6.211287, "lon": 106.874327, "type": "through"}, # Putar balik Simpang Ps. Enjo -> Jl. Ahmad Yani
+                {"lat": -6.213500, "lon": 106.874350, "type": "through"}, # Jl. Jenderal Ahmad Yani arah selatan
+                {"lat": -6.216950, "lon": 106.874800, "type": "through"}, # Lengkungan Flyover Jatinegara
+                {"lat": -6.215301, "lon": 106.873560, "type": "through"}, # Flyover Jatinegara 1 (Jl. Bekasi Barat Raya)
+                {"lat": -6.215341, "lon": 106.871253, "type": "break"},   # Jl. Bekasi Barat Raya -> Jln. Bekasi Timur I Jatinegara
+            ],
+        }
+    ],
+}
 
 
 def decode_polyline6(encoded):
@@ -90,7 +114,7 @@ def prepare_trace(pts, min_straight_m=45.0, max_seg_m=180.0):
     return out
 
 
-def query_valhalla(trace, costing="bus", retries=3):
+def query_valhalla(trace, costing="bus", retries=3, errors=None):
     body = json.dumps(
         {
             "shape": [{"lat": round(lat, 6), "lon": round(lng, 6)} for lat, lng in trace],
@@ -140,10 +164,88 @@ def query_valhalla(trace, costing="bus", retries=3):
                 err_code = j.get("status_code")
                 if err_code and err_code < 500 and err_code != 429:
                     return None
-        except Exception:
-            pass
+        except Exception as exc:
+            if errors is not None:
+                errors.append(f"{type(exc).__name__}: {exc}")
         time.sleep(0.8 * (attempt + 1))
     return None
+
+
+def query_valhalla_route(locations, costing="auto", retries=3, errors=None):
+    body = json.dumps({"locations": locations, "costing": costing}, separators=(",", ":"))
+    for attempt in range(retries):
+        try:
+            proc = subprocess.run(
+                [
+                    "curl.exe",
+                    "-s",
+                    "-m",
+                    "35",
+                    "-X",
+                    "POST",
+                    "-H",
+                    "Content-Type: application/json",
+                    "--data-binary",
+                    "@-",
+                    VALHALLA_ROUTE_URL,
+                ],
+                input=body,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if proc.returncode == 0 and proc.stdout.strip().startswith("{"):
+                j = json.loads(proc.stdout)
+                if "trip" in j and j["trip"].get("legs"):
+                    matched = []
+                    for leg in j["trip"]["legs"]:
+                        seg = decode_polyline6(leg["shape"])
+                        if matched and seg and haversine_m(matched[-1], seg[0]) < 2.0:
+                            matched.extend(seg[1:])
+                        else:
+                            matched.extend(seg)
+                    return matched if len(matched) >= 2 else None
+                err_code = j.get("status_code")
+                if err_code and err_code < 500 and err_code != 429:
+                    return None
+        except Exception as exc:
+            if errors is not None:
+                errors.append(f"{type(exc).__name__}: {exc}")
+        time.sleep(0.8 * (attempt + 1))
+    return None
+
+
+def apply_route_segment_overrides(line_id, path_idx, pts, errors=None):
+    overrides = ROUTE_SEGMENT_OVERRIDES.get((line_id, path_idx))
+    if not overrides or len(pts) < 2:
+        return pts, False
+    out = [tuple(p) for p in pts]
+    applied = False
+    for ov in overrides:
+        seg = query_valhalla_route(ov["locations"], costing=ov.get("costing", "auto"), errors=errors)
+        if not seg or len(seg) < 2:
+            continue
+        start_pt, end_pt = seg[0], seg[-1]
+        s_idx = min(range(len(out)), key=lambda i: haversine_m(out[i], start_pt))
+        e_idx = min(
+            range(s_idx + 1, len(out)),
+            key=lambda i: haversine_m(out[i], end_pt),
+            default=len(out) - 1,
+        )
+        # Sisakan titik prefix sebelum start_pt dan suffix setelah end_pt agar sambungan halus tanpa sudut patah.
+        prefix = [p for p in out[:s_idx] if haversine_m(p, start_pt) > 5.0]
+        suffix = [p for p in out[e_idx + 1 :] if haversine_m(p, end_pt) > 5.0]
+        smooth_seg = clean_bus_path(
+            seg,
+            eps_m=1.5,
+            angle_deg=ov.get("fillet_angle_deg", 78.0),
+            precision=6,
+        )
+        out = prefix + [tuple(p) for p in smooth_seg] + suffix
+        applied = True
+    if not applied:
+        return pts, False
+    return [[round(p[0], 6), round(p[1], 6)] for p in out], True
 
 
 def max_deviation_m(sample_pts, ref_pts):
@@ -208,16 +310,17 @@ def is_valid_match(orig, matched, max_dev_m=55.0, max_end_m=65.0):
 
 def snap_single_path(orig, costing="bus"):
     """Tempelkan satu polyline ke jalan OSM; fallback ke potongan lokal bila ada ruas busway/gang buntu."""
+    errors = []
     if len(orig) < 3 or path_len_m(orig) < 80.0:
-        return orig, "skip"
+        return orig, "skip", errors
 
     trace = prepare_trace(orig)
     # 1. Coba langsung seluruh lintasan jika <= 600 titik trace
     if len(trace) <= 600:
-        matched = query_valhalla(trace, costing=costing)
+        matched = query_valhalla(trace, costing=costing, errors=errors)
         if is_valid_match(orig, matched):
             cleaned = clean_bus_path(matched, eps_m=1.5, angle_deg=115.0, precision=6)
-            return cleaned, "full"
+            return cleaned, "full", errors
 
     # 2. Fallback: pecah per potongan ~30 titik asal (tumpang tindih 1 titik) agar ruas bermasalah terisolasi
     chunk_size = 30
@@ -233,7 +336,7 @@ def snap_single_path(orig, costing="bus"):
         sub = orig[i:end]
         total_chunks += 1
         sub_trace = prepare_trace(sub, min_straight_m=35.0, max_seg_m=150.0)
-        sub_m = query_valhalla(sub_trace, costing=costing)
+        sub_m = query_valhalla(sub_trace, costing=costing, errors=errors)
         if is_valid_match(sub, sub_m, max_dev_m=45.0, max_end_m=45.0):
             piece = sub_m
             snapped_chunks += 1
@@ -251,9 +354,9 @@ def snap_single_path(orig, costing="bus"):
         i = end - 1
 
     if snapped_chunks == 0:
-        return orig, "orig"
+        return orig, "orig", errors
     cleaned = clean_bus_path(merged, eps_m=1.5, angle_deg=115.0, precision=6)
-    return cleaned, f"chunk({snapped_chunks}/{total_chunks})"
+    return cleaned, f"chunk({snapped_chunks}/{total_chunks})", errors
 
 
 def load_js_bundle(path):
@@ -272,7 +375,9 @@ def save_js_bundle(path, prefix, obj, suffix):
 
 
 def main():
-    only_modes = set(sys.argv[1:]) if len(sys.argv) > 1 else SNAP_MODES
+    args = sys.argv[1:]
+    only_modes = {a for a in args if a in SNAP_MODES} or set(SNAP_MODES)
+    only_line_ids = {a for a in args if a not in SNAP_MODES}
 
     with open(TRANSIT_JSON, encoding="utf-8") as f:
         transit = json.load(f)
@@ -282,35 +387,48 @@ def main():
     # Kumpulkan semua job (bundle, line_id, mode, path_idx, pts)
     jobs = []
     for l in transit.get("lines", []):
-        if l.get("mode") in only_modes:
+        if l.get("mode") in only_modes and (not only_line_ids or l.get("id") in only_line_ids):
             for pi, p in enumerate(l.get("paths", [])):
                 jobs.append(("transit", l, pi, p))
     if "nonbrt" in only_modes:
         for l in nonbrt.get("lines", []):
-            for pi, p in enumerate(l.get("paths", [])):
-                jobs.append(("nonbrt", l, pi, p))
+            if not only_line_ids or l.get("id") in only_line_ids:
+                for pi, p in enumerate(l.get("paths", [])):
+                    jobs.append(("nonbrt", l, pi, p))
     if "mikrotrans" in only_modes:
         for l in mikro.get("lines", []):
-            for pi, p in enumerate(l.get("paths", [])):
-                jobs.append(("mikrotrans", l, pi, p))
+            if not only_line_ids or l.get("id") in only_line_ids:
+                for pi, p in enumerate(l.get("paths", [])):
+                    jobs.append(("mikrotrans", l, pi, p))
 
     print(f"Menempelkan {len(jobs)} polyline ke jalan OSM via Valhalla (modes={sorted(only_modes)})...")
     t0 = time.time()
-    stats = {"full": 0, "chunk": 0, "orig": 0, "skip": 0}
+    stats = {"full": 0, "chunk": 0, "orig": 0, "skip": 0, "errors": 0}
+    route_errors = []
 
     def run_job(job):
         bname, line, pi, pts = job
         # Mikrotrans sering masuk jalan kecil/pemukiman -> costing 'auto' lebih toleran daripada 'bus'
         costing = "auto" if line.get("mode") == "mikrotrans" else "bus"
-        new_pts, status = snap_single_path(pts, costing=costing)
-        return bname, line, pi, new_pts, status
+        new_pts, status, errs = snap_single_path(pts, costing=costing)
+        overridden_pts, did_override = apply_route_segment_overrides(line.get("id"), pi, new_pts, errors=errs)
+        if did_override:
+            new_pts = overridden_pts
+        return bname, line, pi, new_pts, status, errs
 
     done = 0
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
-        for bname, line, pi, new_pts, status in ex.map(run_job, jobs):
+        for bname, line, pi, new_pts, status, errs in ex.map(run_job, jobs):
             line["paths"][pi] = new_pts
             key = "chunk" if status.startswith("chunk") else status
             stats[key] = stats.get(key, 0) + 1
+            if errs:
+                stats["errors"] += len(errs)
+                route_errors.append((line.get("id"), pi, len(errs), errs[-1]))
+                print(
+                    f"  [WARN] {line.get('id')} path[{pi}]: {len(errs)} kegagalan Valhalla ({errs[-1]})",
+                    flush=True,
+                )
             done += 1
             if done % 40 == 0 or done == len(jobs):
                 print(
@@ -323,10 +441,7 @@ def main():
     if only_modes & {"tjb", "royaltrans", "tj-lintas"}:
         with open(TRANSIT_JSON, "w", encoding="utf-8") as f:
             json.dump(transit, f, ensure_ascii=False, separators=(",", ":"))
-        with open(DATA_JS, "w", encoding="utf-8") as f:
-            f.write("window.TRANSIT_DATA=")
-            json.dump(transit, f, ensure_ascii=False, separators=(",", ":"))
-            f.write(";\n")
+        write_production_data_js(transit, DATA_JS)
     if "nonbrt" in only_modes:
         save_js_bundle(NONBRT_JS, nb_pre, nonbrt, nb_suf)
     if "mikrotrans" in only_modes:
@@ -334,7 +449,7 @@ def main():
 
     print(
         f"SELESAI dalam {time.time() - t0:.1f}s: full={stats['full']}, chunk={stats['chunk']}, "
-        f"orig={stats['orig']}, skip={stats['skip']}"
+        f"orig={stats['orig']}, skip={stats['skip']}, errors={stats['errors']} ({len(route_errors)} jalur terdampak)"
     )
 
 
