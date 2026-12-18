@@ -50,6 +50,9 @@ export const GPS_SPEED_MIN_DT_SEC = 1;
 export const GPS_SPEED_MAX_DT_SEC = 120;
 export const GPS_SPEED_ETA_MIN_KMH = 10;
 export const GPS_SPEED_ETA_BLEND_WEIGHT = 0.35;
+export const GPS_STALL_SPEED_THRESHOLD_KMH = 5;
+export const GPS_STALL_MIN_DURATION_SEC = 50;
+export const GPS_STALL_MAX_ACCURACY_METERS = 65;
 
 export function formatGpsSpeedLabel(speedKmh) {
   if (!Number.isFinite(speedKmh) || speedKmh < 0) return null;
@@ -2128,6 +2131,329 @@ export function reconcileTrackingTrainSwitch(
   };
 }
 
+function estimateSegmentDurationSec(fromStop, toStop, leg = null) {
+  if (
+    Number.isFinite(fromStop?.relSec) &&
+    Number.isFinite(toStop?.relSec) &&
+    toStop.relSec > fromStop.relSec
+  ) {
+    return Math.max(60, Math.round(toStop.relSec - fromStop.relSec));
+  }
+  const fromSt = fromStop?.station;
+  const toSt = toStop?.station;
+  const isBus = Boolean(leg?.line && isBusMode(leg.line.mode));
+  if (
+    fromSt &&
+    toSt &&
+    Number.isFinite(fromSt.lat) &&
+    Number.isFinite(fromSt.lng) &&
+    Number.isFinite(toSt.lat) &&
+    Number.isFinite(toSt.lng)
+  ) {
+    const distMeters = haversineMeters(fromSt, toSt);
+    if (Number.isFinite(distMeters) && distMeters > 0) {
+      const avgMps = isBus ? 5 : 10;
+      return Math.max(60, Math.round(distMeters / avgMps) + (isBus ? 25 : 20));
+    }
+  }
+  const legStopsCount = Math.max(1, (leg?.stops?.length || 2) - 1);
+  if (Number.isFinite(leg?.minutes) && leg.minutes > 0) {
+    return Math.max(60, Math.round((leg.minutes * 60) / legStopsCount));
+  }
+  return isBus ? 150 : 180;
+}
+
+function sumSegmentDurationsSec(session, fromIdx, toIdx, customStops = null) {
+  const stops = Array.isArray(customStops) ? customStops : session?.stops || [];
+  const start = Math.max(0, fromIdx);
+  const end = Math.min(stops.length - 1, toIdx);
+  if (end <= start) return 0;
+  let total = 0;
+  for (let i = start; i < end; i++) {
+    const a = stops[i];
+    const b = stops[i + 1];
+    const legA = Number.isInteger(a?.legIndex) ? session?.route?.legs?.[a.legIndex] : null;
+    if (
+      Number.isInteger(a?.legIndex) &&
+      Number.isInteger(b?.legIndex) &&
+      a.legIndex !== b.legIndex
+    ) {
+      if (Number.isFinite(a?.relSec) && Number.isFinite(b?.relSec) && b.relSec > a.relSec) {
+        total += Math.max(60, Math.round(b.relSec - a.relSec));
+      } else {
+        const walkLeg = (session?.route?.legs || []).find(
+          (l, idx) => l.type === "walk" && idx > a.legIndex && idx < b.legIndex
+        );
+        total += Math.max(60, Math.round((walkLeg?.minutes || 3) * 60));
+      }
+    } else {
+      total += estimateSegmentDurationSec(a, b, legA);
+    }
+  }
+  return Math.max(0, Math.round(total));
+}
+
+export function estimateTrackingStopEtaSec(session, progress, targetStopIndex, corridorStops = null) {
+  if (!session || !Array.isArray(session.stops) || session.stops.length === 0) return null;
+  if (!Number.isInteger(targetStopIndex) || targetStopIndex < 0) return null;
+
+  const stops = session.stops;
+  const passedIdx = Math.min(stops.length - 1, Math.max(0, progress?.passedStopIndex ?? 0));
+  if (targetStopIndex <= passedIdx) return null;
+
+  const baseNextEtaSec = Number.isFinite(progress?.nextStopEtaSec)
+    ? progress.nextStopEtaSec
+    : Number.isFinite(stops[passedIdx + 1]?.relSec)
+      ? stops[passedIdx + 1].relSec
+      : null;
+  if (!Number.isFinite(baseNextEtaSec)) return null;
+
+  if (targetStopIndex === passedIdx + 1) return baseNextEtaSec;
+  if (targetStopIndex < stops.length) {
+    return baseNextEtaSec + sumSegmentDurationsSec(session, passedIdx + 1, targetStopIndex);
+  }
+
+  if (Array.isArray(corridorStops) && targetStopIndex < corridorStops.length) {
+    const leg = session.route?.legs?.find((l) => l.type === "ride") || null;
+    const normalizedCorridor = corridorStops.map((s, idx) => ({
+      station: s.station,
+      relSec: Number.isFinite(s.relSec)
+        ? s.relSec
+        : Number.isFinite(s.sec)
+          ? resolveRelativeTripSec(s.sec, session.departureSec)
+          : stops[idx]?.relSec ?? null,
+      legIndex: 0,
+    }));
+    let total = baseNextEtaSec;
+    for (let i = passedIdx + 1; i < targetStopIndex; i++) {
+      total += estimateSegmentDurationSec(normalizedCorridor[i], normalizedCorridor[i + 1], leg);
+    }
+    return total;
+  }
+  return null;
+}
+
+export function getActiveLegBranchOptions(
+  session,
+  progress = null,
+  { stationById = {}, lineById = {}, now = nowWIB() } = {}
+) {
+  const anchor = resolveActiveTrainAnchor(session, progress);
+  if (!anchor || !anchor.anchorStation || !anchor.leg?.line) return [];
+
+  const { anchorStation, legIndex, leg, legStopOffset, remainingLegStops } = anchor;
+  const targetLineId = leg.line.id;
+  if (isBusMode(leg.line.mode)) return [];
+
+  const nextStopId = remainingLegStops[1]?.id || null;
+  const legEndId = remainingLegStops[remainingLegStops.length - 1]?.id || null;
+  const remainingIdSet = new Set(remainingLegStops.slice(1).map((s) => s.id));
+  const nowSec = Number.isFinite(now?.sec) ? now.sec : nowWIB().sec;
+  const nowOpSec = toOpSec(nowSec);
+  const activeDestNorm = normalize(leg.trainDest || remainingLegStops[remainingLegStops.length - 1]?.name || "");
+  const activeViaNorm = normalize(session.route?.viaLabel || "");
+
+  const board = getStationBoard(anchorStation, lineById, now);
+  const groups = (board?.allItems || board?.items || []).filter((g) => g.lineId === targetLineId);
+
+  const byBranch = new Map();
+  for (const g of groups) {
+    const rows = g.allRows?.length ? g.allRows : g.rows || [];
+    const sortedRows = rows
+      .filter((r) => r && Number.isFinite(r.depSec))
+      .sort((a, b) => Math.abs(toOpSec(a.depSec) - nowOpSec) - Math.abs(toOpSec(b.depSec) - nowOpSec));
+    const repRow = sortedRows[0];
+    if (!repRow) continue;
+
+    const trip = getDepartureTripStops(anchorStation, repRow, g, { stationById, lineById });
+    const tripStops = trip?.stops || [];
+    if (tripStops.length < 2) continue;
+
+    const sharesForwardStop = tripStops.some((s, i) => i > 0 && remainingIdSet.has(s.station?.id));
+    const reachesNext = nextStopId ? tripStops.some((s, i) => i > 0 && s.station?.id === nextStopId) : false;
+    const reachesEnd = legEndId ? tripStops.some((s, i) => i > 0 && s.station?.id === legEndId) : false;
+    if (!sharesForwardStop && !reachesNext && !reachesEnd) continue;
+
+    const destName =
+      repRow.dest ||
+      g.dest ||
+      tripStops[tripStops.length - 1]?.station?.name ||
+      "";
+    if (!destName) continue;
+    const rawVia = repRow.via || g.via || g.viaLabel || "";
+    const viaLabel = rawVia && !/^langsung$/i.test(rawVia.trim()) ? rawVia.trim() : "";
+    const branchKey = `${normalize(destName)}|${normalize(viaLabel)}`;
+    const distFromNow = Math.abs(toOpSec(repRow.depSec) - nowOpSec);
+    const existing = byBranch.get(branchKey);
+    if (existing && existing.distFromNow <= distFromNow) continue;
+
+    const terminusStop = tripStops[tripStops.length - 1]?.station || null;
+    const isShortTurn = Boolean(legEndId && !reachesEnd && reachesNext);
+    const isActive =
+      normalize(destName) === activeDestNorm &&
+      (!viaLabel || !activeViaNorm || activeViaNorm.includes(normalize(viaLabel)));
+
+    byBranch.set(branchKey, {
+      id: `${targetLineId}|${branchKey}`,
+      lineId: targetLineId,
+      line: leg.line,
+      legIndex,
+      legStopOffset,
+      dest: destName,
+      via: viaLabel || null,
+      terminusStopId: terminusStop?.id || null,
+      terminusStopName: terminusStop?.name || destName,
+      isShortTurn,
+      isActive,
+      distFromNow,
+      tripStops,
+      platform: repRow.platform || g.platform || leg.platform || null,
+      trainId: repRow.tid || null,
+      departSec: repRow.depSec,
+    });
+  }
+
+  const options = Array.from(byBranch.values());
+  if (options.length < 2) return [];
+  options.sort((a, b) => Number(b.isActive) - Number(a.isActive) || b.tripStops.length - a.tripStops.length || a.dest.localeCompare(b.dest, "id"));
+  return options;
+}
+
+export function applyTrackingBranchOption(
+  session,
+  progress = null,
+  branchOption,
+  { gpsFix = null, nowSec = null, allStations = null } = {}
+) {
+  if (!session || !branchOption || !Array.isArray(branchOption.tripStops) || branchOption.tripStops.length < 2) {
+    return { session, progress };
+  }
+  const anchor = resolveActiveTrainAnchor(session, progress);
+  if (!anchor) return { session, progress };
+
+  const { legIndex, leg, legStopOffset } = anchor;
+  const effectiveNowSec = Number.isFinite(nowSec) ? nowSec : nowWIB().sec;
+  const prefixStops = (leg.stops || []).slice(0, legStopOffset);
+  const prefixTimes = (leg.stopTimes || []).slice(0, legStopOffset);
+
+  const destId = leg.stops?.[leg.stops.length - 1]?.id || session.route?.to?.id || null;
+  const branchTripStops = branchOption.tripStops;
+  const destIdxInBranch = destId
+    ? branchTripStops.findIndex((s, i) => i > 0 && s.station?.id === destId)
+    : -1;
+
+  const anchorSec = Number.isFinite(branchTripStops[0]?.sec) ? branchTripStops[0].sec : effectiveNowSec;
+  const shiftSec = effectiveNowSec - anchorSec;
+  const branchEntries = branchTripStops.map((s, idx) => {
+    const rawSec = Number.isFinite(s.sec) ? s.sec + shiftSec : effectiveNowSec + idx * 180;
+    const normSec = ((Math.round(rawSec) % 86400) + 86400) % 86400;
+    return {
+      station: s.station,
+      sec: normSec,
+      time: safeClockOf(normSec),
+      exact: Boolean(s.exact),
+    };
+  });
+
+  const fullCorridor = [
+    ...prefixStops.map((st, idx) => ({
+      station: st,
+      sec: prefixTimes[idx]?.sec ?? session.stops?.[idx]?.relSec ?? null,
+      time: prefixTimes[idx]?.time ?? session.stops?.[idx]?.time ?? null,
+      exact: Boolean(prefixTimes[idx]?.exact),
+    })),
+    ...branchEntries,
+  ];
+
+  const slicedBranch =
+    destIdxInBranch > 0 ? branchEntries.slice(0, destIdxInBranch + 1) : branchEntries;
+  const nextLegStops = [...prefixStops, ...slicedBranch.map((e) => e.station)];
+  const nextLegStopTimes = [
+    ...prefixTimes.map((t, idx) => ({
+      sec: t?.sec ?? session.stops?.[idx]?.relSec ?? null,
+      time: t?.time ?? session.stops?.[idx]?.time ?? null,
+      exact: Boolean(t?.exact),
+    })),
+    ...slicedBranch.map((e) => ({ sec: e.sec, time: e.time, exact: e.exact })),
+  ];
+
+  const legDepSec = Number.isFinite(nextLegStopTimes[0]?.sec) ? nextLegStopTimes[0].sec : leg.departSec;
+  const legArrSec = Number.isFinite(nextLegStopTimes[nextLegStopTimes.length - 1]?.sec)
+    ? nextLegStopTimes[nextLegStopTimes.length - 1].sec
+    : leg.arriveSec;
+  const legMinutes = Math.max(
+    1,
+    Math.round((resolveRelativeTripSec(legArrSec, legDepSec) - legDepSec) / 60)
+  );
+
+  const isSingleRide = (session.route?.legs || []).filter((l) => l.type === "ride").length === 1;
+  const updatedLegs = (session.route?.legs || []).map((item, idx) => {
+    if (idx !== legIndex) return item;
+    return {
+      ...item,
+      trainDest: branchOption.dest,
+      platform: branchOption.platform || item.platform,
+      stops: nextLegStops,
+      stopTimes: nextLegStopTimes,
+      arriveSec: legArrSec,
+      arriveTime: safeClockOf(legArrSec),
+      minutes: legMinutes,
+    };
+  });
+
+  const nextRoute = {
+    ...session.route,
+    viaLabel: branchOption.via || session.route.viaLabel,
+    to: isSingleRide ? nextLegStops[nextLegStops.length - 1] : session.route.to,
+    arriveSec: isSingleRide ? legArrSec : session.route.arriveSec,
+    arriveTime: isSingleRide ? safeClockOf(legArrSec) : session.route.arriveTime,
+    totalMinutes: isSingleRide ? legMinutes : session.route.totalMinutes,
+    totalStops: isSingleRide ? Math.max(0, nextLegStops.length - 1) : session.route.totalStops,
+    legs: updatedLegs,
+  };
+
+  const shortTurnWarning = branchOption.isShortTurn
+    ? `Kereta ini berakhir di ${branchOption.terminusStopName}. Transit untuk lanjut ke ${session.route?.to?.name || "tujuan"}.`
+    : null;
+  const shortTurnStopId = branchOption.isShortTurn ? branchOption.terminusStopId : null;
+
+  const nextSession = createTrackingSession(nextRoute, {
+    startedAt: session.startedAt,
+    isFollowingMap: session.isFollowingMap,
+    isQuickOnboard: session.isQuickOnboard,
+    confirmedTransfers: session.confirmedTransfers,
+    lockedTripIdOverride: session.lockedTripId,
+    initialTrainId: session.initialTrainId,
+    originalLegBaselines: session.originalLegBaselines,
+    activeTrainIdOverride: session.trainId,
+    trainAdjustment: null,
+    boardingStop: session.boardingStop,
+    shortTurnWarning,
+    shortTurnStopId,
+    corridorStops: isSingleRide ? fullCorridor : session.corridorStops,
+  });
+
+  const nextProgress = evaluateTrackingProgress(
+    nextSession,
+    gpsFix,
+    progress
+      ? {
+          ...progress,
+          passedStopIndex: Math.min(progress.passedStopIndex ?? 0, (nextSession?.stops?.length || 1) - 1),
+          stallStartRelSec: null,
+          stalledDurationSec: 0,
+          stalledMinutes: 0,
+          isStalled: false,
+          stallStatusLabel: null,
+        }
+      : null,
+    effectiveNowSec,
+    { allStations }
+  );
+
+  return { session: nextSession, progress: nextProgress };
+}
+
 export function evaluateTrackingProgress(
   session,
   gpsFix = null,
@@ -2148,7 +2474,8 @@ export function evaluateTrackingProgress(
   const accuracy = Number.isFinite(gpsFix?.accuracy) ? gpsFix.accuracy : null;
   const isLowSignal = !hasValidCoords || (accuracy !== null && accuracy > GPS_LOW_ACCURACY_METERS);
 
-  let passedStopIndex = Math.min(lastIdx, Math.max(0, previousProgress?.passedStopIndex ?? 0));
+  const prevPassedStopIndex = Math.min(lastIdx, Math.max(0, previousProgress?.passedStopIndex ?? 0));
+  let passedStopIndex = prevPassedStopIndex;
   let pendingStopAdvanceIdx = previousProgress?.pendingStopAdvanceIdx ?? null;
   let arrivedStopIdx = Number.isInteger(previousProgress?.arrivedStopIdx)
     ? previousProgress.arrivedStopIdx
@@ -2158,6 +2485,9 @@ export function evaluateTrackingProgress(
     : null;
   let isArrived = Boolean(previousProgress?.isArrived);
   let shouldAutoStop = false;
+  let nearestStopIndex = Number.isInteger(previousProgress?.nearestStopIndex)
+    ? previousProgress.nearestStopIndex
+    : null;
   let distanceToNearestMeters = previousProgress?.distanceToNearestMeters ?? null;
   let distanceToDestinationMeters = previousProgress?.distanceToDestinationMeters ?? null;
   let coords = previousProgress?.coords ?? null;
@@ -2173,6 +2503,14 @@ export function evaluateTrackingProgress(
     ? previousProgress.delayOffsetMinutes
     : 0;
   let hasDelayCalibration = Boolean(previousProgress?.hasDelayCalibration);
+  let activeSegT = null;
+  let stallStartRelSec = Number.isFinite(previousProgress?.stallStartRelSec)
+    ? previousProgress.stallStartRelSec
+    : null;
+  let stalledDurationSec = 0;
+  let stalledMinutes = 0;
+  let isStalled = false;
+  let stallStatusLabel = null;
   const firstEvalRelSec = Number.isFinite(previousProgress?.firstEvalRelSec)
     ? previousProgress.firstEvalRelSec
     : relNowSec;
@@ -2187,11 +2525,15 @@ export function evaluateTrackingProgress(
 
   const pendingTransfer =
     (session.transfers || []).find((t) => !session.confirmedTransfers?.[t.transferIndex]) || null;
-  let activeLegIndex = Number.isInteger(previousProgress?.activeLegIndex)
+  const prevActiveLegIndex = Number.isInteger(previousProgress?.activeLegIndex)
     ? previousProgress.activeLegIndex
+    : null;
+  let activeLegIndex = prevActiveLegIndex !== null
+    ? prevActiveLegIndex
     : stops[passedStopIndex]?.legIndex ?? 0;
   let transitHandoff = null;
   let quickHubTransit = null;
+  let distToOrigin = Infinity;
 
   if (!isLowSignal) {
     const rawCoords = { lat: gpsFix.lat, lng: gpsFix.lng };
@@ -2239,7 +2581,7 @@ export function evaluateTrackingProgress(
       destStation && Number.isFinite(destStation.lat) && Number.isFinite(destStation.lng)
         ? haversineMeters(coords, destStation)
         : Infinity;
-    const distToOrigin =
+    distToOrigin =
       originStation && Number.isFinite(originStation.lat) && Number.isFinite(originStation.lng)
         ? haversineMeters(coords, originStation)
         : Infinity;
@@ -2282,9 +2624,20 @@ export function evaluateTrackingProgress(
     } else if (bestDist <= GPS_CORRIDOR_MAX_METERS) {
       // Maju indeks stasiun secara berurutan setelah snap-to-line dengan debounce di tepi segmen
       // agar noise GPS tidak memicu bolak-balik maupun melompati stasiun antara.
-      let resolvedPassedIdx = previousProgress
-        ? Math.min(lastIdx, Math.max(0, previousProgress.passedStopIndex ?? 0))
-        : 0;
+      let resolvedPassedIdx = prevPassedStopIndex;
+      const currentLegIdx = stops[resolvedPassedIdx]?.legIndex ?? activeLegIndex ?? 0;
+      let activeLegNearestIdx = resolvedPassedIdx;
+      let activeLegNearestDist = Infinity;
+      for (let k = 0; k <= lastIdx; k++) {
+        if ((stops[k]?.legIndex ?? 0) !== currentLegIdx) continue;
+        const kSt = stops[k]?.station;
+        if (!kSt || !Number.isFinite(kSt.lat) || !Number.isFinite(kSt.lng)) continue;
+        const kd = haversineMeters(coords, kSt);
+        if (kd < activeLegNearestDist) {
+          activeLegNearestDist = kd;
+          activeLegNearestIdx = k;
+        }
+      }
       pendingStopAdvanceIdx = null;
       for (let i = resolvedPassedIdx + 1; i <= lastIdx; i++) {
         const st = stops[i]?.station;
@@ -2305,7 +2658,14 @@ export function evaluateTrackingProgress(
           : GPS_STATION_PASS_RADIUS_METERS;
 
         const distToStop = haversineMeters(coords, st);
-        const reachedStop = distToStop <= adaptivePassRadius;
+        // Saat rel benar-benar berhenti di ujung peron stasiun terdekat di depan (<= 200 m),
+        // naikkan indeks secara monoton agar penumpang gerbong ujung tidak tertinggal 1 stasiun.
+        const reachedWhileStopped =
+          isStopped &&
+          i === activeLegNearestIdx &&
+          (stops[i]?.legIndex ?? 0) === currentLegIdx &&
+          distToStop <= GPS_STATION_PASS_RADIUS_METERS;
+        const reachedStop = distToStop <= adaptivePassRadius || reachedWhileStopped;
 
         let passedTowardNext = false;
         let passedRawT = -1;
@@ -2349,7 +2709,7 @@ export function evaluateTrackingProgress(
           break;
         }
       }
-      passedStopIndex = resolvedPassedIdx;
+      passedStopIndex = Math.max(prevPassedStopIndex, resolvedPassedIdx);
     }
 
     // Evaluasi Smart Transit Handoff untuk sesi multi-leg dengan transit belum terkonfirmasi
@@ -2563,7 +2923,7 @@ export function evaluateTrackingProgress(
       shouldAutoStop = false;
     }
 
-    // Kalibrasi selisih waktu aktual (delayOffsetMinutes) di stasiun perantara maupun progres segmen berjalan
+    // Kalibrasi selisih waktu aktual (delayOffsetMinutes) dan proyeksi progres segmen (clampedT)
     const isWaitingAtAdjustedAnchor =
       Number.isFinite(session.trainAdjustment?.anchorStopIndex) &&
       passedStopIndex === session.trainAdjustment.anchorStopIndex &&
@@ -2575,6 +2935,7 @@ export function evaluateTrackingProgress(
       if (passedSt && Number.isFinite(passedSt.lat) && Number.isFinite(passedSt.lng)) {
         const distToPassed = haversineMeters(coords, passedSt);
         if (distToPassed <= GPS_STATION_PASS_RADIUS_METERS) {
+          activeSegT = 0;
           const scheduledSec = stops[passedStopIndex]?.relSec;
           if (Number.isFinite(scheduledSec)) {
             const rawDelayMin = Math.round((relNowSec - scheduledSec) / 60);
@@ -2591,7 +2952,7 @@ export function evaluateTrackingProgress(
       Boolean(session.isQuickOnboard) &&
       passedStopIndex === 0 &&
       elapsedTrackingSec <= QUICK_ONBOARD_GRACE_WINDOW_SEC;
-    if (!isArrived && !calibratedAtStation && passedStopIndex < lastIdx) {
+    if (!isArrived && passedStopIndex < lastIdx) {
       const activeFrom = stops[passedStopIndex];
       const activeTo = stops[passedStopIndex + 1];
       const fromSt = activeFrom?.station;
@@ -2602,10 +2963,9 @@ export function evaluateTrackingProgress(
         Number.isFinite(fromSt.lat) &&
         Number.isFinite(fromSt.lng) &&
         Number.isFinite(toSt.lat) &&
-        Number.isFinite(toSt.lng) &&
-        Number.isFinite(activeFrom.relSec) &&
-        Number.isFinite(activeTo.relSec)
+        Number.isFinite(toSt.lng)
       ) {
+        const distFromPassed = haversineMeters(coords, fromSt);
         const segLen = haversineMeters(fromSt, toSt);
         if (segLen > 0) {
           const cosLat = Math.cos((fromSt.lat * Math.PI) / 180);
@@ -2621,18 +2981,27 @@ export function evaluateTrackingProgress(
             const projLng = fromSt.lng + clampedT * (toSt.lng - fromSt.lng);
             const crossTrack = haversineMeters(coords, { lat: projLat, lng: projLng });
             const maxCrossTrack = Math.min(600, Math.max(250, segLen * 0.35));
-            const canCalibrateSegment =
-              crossTrack <= maxCrossTrack &&
-              (passedStopIndex > 0
-                ? clampedT >= 0.2
-                : !inQuickOnboardGrace && Boolean(previousProgress) && clampedT >= 0.25);
-            if (canCalibrateSegment) {
-              const segDurSec = Math.max(60, activeTo.relSec - activeFrom.relSec);
-              const expectedRelSec = activeFrom.relSec + clampedT * segDurSec;
-              const rawDelayMin = Math.round((relNowSec - expectedRelSec) / 60);
-              delayOffsetMinutes = Math.abs(rawDelayMin) <= 1 ? 0 : rawDelayMin;
-              hasDelayCalibration = true;
+            if (crossTrack <= maxCrossTrack) {
+              if (activeSegT === null) {
+                activeSegT = distFromPassed <= GPS_STATION_PASS_RADIUS_METERS ? 0 : clampedT;
+              }
+              const canCalibrateSegment =
+                !calibratedAtStation &&
+                Number.isFinite(activeFrom.relSec) &&
+                Number.isFinite(activeTo.relSec) &&
+                (passedStopIndex > 0
+                  ? clampedT >= 0.2
+                  : !inQuickOnboardGrace && Boolean(previousProgress) && clampedT >= 0.25);
+              if (canCalibrateSegment) {
+                const segDurSec = Math.max(60, activeTo.relSec - activeFrom.relSec);
+                const expectedRelSec = activeFrom.relSec + clampedT * segDurSec;
+                const rawDelayMin = Math.round((relNowSec - expectedRelSec) / 60);
+                delayOffsetMinutes = Math.abs(rawDelayMin) <= 1 ? 0 : rawDelayMin;
+                hasDelayCalibration = true;
+              }
             }
+          } else if (activeSegT === null && distFromPassed <= GPS_STATION_PASS_RADIUS_METERS) {
+            activeSegT = 0;
           }
         }
       }
@@ -2785,21 +3154,143 @@ export function evaluateTrackingProgress(
   const nextStop = passedStopIndex < lastIdx ? stops[passedStopIndex + 1] : null;
   const remainingStops = Math.max(0, lastIdx - passedStopIndex);
 
-  const destRelSec = session.arriveSec;
+  // Kunci nearestStopIndex dan distanceToNearestMeters pada jendela leg aktif (0..lastIdx)
+  if (!isLowSignal && coords) {
+    let legBestIdx = null;
+    let legBestDist = Infinity;
+    for (let i = 0; i <= lastIdx; i++) {
+      if ((stops[i]?.legIndex ?? 0) !== activeLegIndex) continue;
+      const st = stops[i]?.station;
+      if (!st || !Number.isFinite(st.lat) || !Number.isFinite(st.lng)) continue;
+      const d = haversineMeters(coords, st);
+      if (d < legBestDist) {
+        legBestDist = d;
+        legBestIdx = i;
+      }
+    }
+    if (legBestIdx !== null && Number.isFinite(legBestDist)) {
+      nearestStopIndex = legBestIdx;
+      distanceToNearestMeters = Math.round(legBestDist);
+    }
+  } else if (
+    nearestStopIndex !== null &&
+    (nearestStopIndex < 0 ||
+      nearestStopIndex > lastIdx ||
+      (stops[nearestStopIndex]?.legIndex ?? 0) !== activeLegIndex)
+  ) {
+    nearestStopIndex = null;
+  }
+
+  // Deteksi status "Tertahan" di luar radius pemberhentian (< 5 km/j selama >= 50 dtk, GPS layak).
+  // Reset bersih saat berganti activeLegIndex, tiba, pindah pemberhentian, atau GPS lemah/noisy.
+  const activeLegObj = session.route?.legs?.[activeLegIndex] || session.route?.legs?.[stopLegIdx] || null;
+  const activeIsBus = Boolean(activeLegObj?.line && isBusMode(activeLegObj.line.mode));
+  const stopCheckRadius = activeIsBus
+    ? GPS_SEQUENTIAL_ARRIVE_RADIUS_METERS
+    : GPS_STATION_PASS_RADIUS_METERS;
+  const legChanged = prevActiveLegIndex !== null && activeLegIndex !== prevActiveLegIndex;
+  const stopAdvanced = passedStopIndex > prevPassedStopIndex;
+  const hasReliableStallGps = !isLowSignal && (accuracy === null || accuracy <= GPS_STALL_MAX_ACCURACY_METERS);
+  const isOutsideStopRadius = Number.isFinite(distanceToNearestMeters)
+    ? distanceToNearestMeters > stopCheckRadius
+    : false;
+  const isSlowForStall = Number.isFinite(speedKmh)
+    ? speedKmh < GPS_STALL_SPEED_THRESHOLD_KMH
+    : isStopped;
+  const isMidSegmentForStall =
+    passedStopIndex > 0 ||
+    (activeSegT !== null && activeSegT >= 0.05) ||
+    (Number.isFinite(distToOrigin) && distToOrigin > stopCheckRadius);
+
+  if (
+    isArrived ||
+    legChanged ||
+    stopAdvanced ||
+    !hasReliableStallGps ||
+    !isOutsideStopRadius ||
+    !isSlowForStall ||
+    !isMidSegmentForStall ||
+    (relNowSec < session.departureSec && passedStopIndex === 0)
+  ) {
+    stallStartRelSec = null;
+    stalledDurationSec = 0;
+    stalledMinutes = 0;
+    isStalled = false;
+    stallStatusLabel = null;
+  } else {
+    if (!Number.isFinite(stallStartRelSec)) {
+      stallStartRelSec = relNowSec;
+    }
+    stalledDurationSec = Math.max(0, Math.round(relNowSec - stallStartRelSec));
+    isStalled = stalledDurationSec >= GPS_STALL_MIN_DURATION_SEC;
+    stalledMinutes = isStalled ? Math.max(1, Math.round(stalledDurationSec / 60)) : 0;
+    stallStatusLabel = isStalled ? `Tertahan · +${stalledMinutes} mnt` : null;
+  }
+
+  const destRelSec = Number.isFinite(session.arriveSec)
+    ? session.arriveSec
+    : relNowSec + sumSegmentDurationsSec(session, passedStopIndex, lastIdx);
   const delayOffsetSec = delayOffsetMinutes * 60;
+  const inGraceWindow =
+    Boolean(session.isQuickOnboard) &&
+    passedStopIndex === 0 &&
+    elapsedTrackingSec <= QUICK_ONBOARD_GRACE_WINDOW_SEC;
 
   let etaSec;
   let remainingMinutes;
   let nextStopEtaSec = null;
   let nextStopRemainingMinutes = null;
 
+  const isWaitingAtAdjustedAnchor =
+    Number.isFinite(session.trainAdjustment?.anchorStopIndex) &&
+    passedStopIndex === session.trainAdjustment.anchorStopIndex &&
+    Number.isFinite(stops[passedStopIndex]?.relSec) &&
+    relNowSec < stops[passedStopIndex].relSec;
+
   if (isArrived) {
     etaSec = relNowSec;
     remainingMinutes = 0;
+  } else if (
+    !isLowSignal &&
+    !isWaitingAtAdjustedAnchor &&
+    nextStop &&
+    (relNowSec >= session.departureSec || passedStopIndex > 0) &&
+    (passedStopIndex > 0 ||
+      !inGraceWindow ||
+      isStalled ||
+      hasDelayCalibration ||
+      !Number.isFinite(nextStop.relSec) ||
+      relNowSec > nextStop.relSec)
+  ) {
+    // ETA relatif dari posisi GPS (clampedT) + durasi antar-pemberhentian (Delta-t GAPEKA atau fallback kecepatan/jarak).
+    // Saat tertahan, relNowSec terus maju sehingga ETA bergeser tiap menit tanpa terjebak di "1 mnt".
+    const activeSegDurSec = estimateSegmentDurationSec(stops[passedStopIndex], nextStop, activeLegObj);
+    let remainingActiveSegSec;
+    if (activeSegT !== null) {
+      remainingActiveSegSec = Math.max(60, Math.round(activeSegDurSec * (1 - activeSegT)));
+    } else if (
+      Number.isFinite(nextStop.relSec) &&
+      relNowSec <= nextStop.relSec &&
+      !hasDelayCalibration &&
+      !isStalled
+    ) {
+      remainingActiveSegSec = Math.max(60, Math.round(nextStop.relSec - relNowSec));
+    } else {
+      remainingActiveSegSec = activeSegDurSec;
+    }
+    nextStopEtaSec = relNowSec + remainingActiveSegSec;
+    nextStopRemainingMinutes = Math.max(1, Math.round(remainingActiveSegSec / 60));
+    const downstreamDurSec = sumSegmentDurationsSec(session, passedStopIndex + 1, lastIdx);
+    etaSec = nextStopEtaSec + downstreamDurSec;
+    remainingMinutes = Math.max(1, Math.round((etaSec - relNowSec) / 60));
   } else if (hasDelayCalibration) {
     if (nextStop && Number.isFinite(nextStop.relSec)) {
       nextStopEtaSec = Math.max(relNowSec + 60, nextStop.relSec + delayOffsetSec);
       nextStopRemainingMinutes = Math.max(1, Math.round((nextStopEtaSec - relNowSec) / 60));
+    } else if (nextStop) {
+      const segDur = estimateSegmentDurationSec(stops[passedStopIndex], nextStop, activeLegObj);
+      nextStopEtaSec = relNowSec + segDur;
+      nextStopRemainingMinutes = Math.max(1, Math.round(segDur / 60));
     }
     const adjustedDestSec = destRelSec + delayOffsetSec;
     etaSec = Math.max(nextStopEtaSec ?? relNowSec + 60, adjustedDestSec);
@@ -2810,6 +3301,10 @@ export function evaluateTrackingProgress(
     if (nextStop && Number.isFinite(nextStop.relSec)) {
       nextStopEtaSec = nextStop.relSec;
       nextStopRemainingMinutes = Math.max(1, Math.round((nextStopEtaSec - relNowSec) / 60));
+    } else if (nextStop) {
+      const segDur = estimateSegmentDurationSec(stops[passedStopIndex], nextStop, activeLegObj);
+      nextStopEtaSec = session.departureSec + segDur;
+      nextStopRemainingMinutes = Math.max(1, Math.round((nextStopEtaSec - relNowSec) / 60));
     }
   } else if (nextStop && Number.isFinite(nextStop.relSec)) {
     if (relNowSec <= nextStop.relSec) {
@@ -2819,14 +3314,16 @@ export function evaluateTrackingProgress(
       etaSec = Math.max(nextStopEtaSec, destRelSec);
       remainingMinutes = Math.max(1, Math.round((etaSec - relNowSec) / 60));
     } else {
-      const overrunSec = relNowSec - nextStop.relSec;
-      nextStopEtaSec = relNowSec + 60;
-      nextStopRemainingMinutes = 1;
-      etaSec = Math.max(nextStopEtaSec, destRelSec + overrunSec);
+      const activeSegDurSec = estimateSegmentDurationSec(stops[passedStopIndex], nextStop, activeLegObj);
+      nextStopEtaSec = relNowSec + Math.max(60, Math.round(activeSegDurSec * 0.5));
+      nextStopRemainingMinutes = Math.max(1, Math.round((nextStopEtaSec - relNowSec) / 60));
+      const downstreamDurSec = sumSegmentDurationsSec(session, passedStopIndex + 1, lastIdx);
+      etaSec = nextStopEtaSec + downstreamDurSec;
       remainingMinutes = Math.max(1, Math.round((etaSec - relNowSec) / 60));
     }
   } else {
-    etaSec = Math.max(relNowSec, destRelSec);
+    const fallbackTotal = sumSegmentDurationsSec(session, passedStopIndex, lastIdx);
+    etaSec = Number.isFinite(destRelSec) ? Math.max(relNowSec, destRelSec) : relNowSec + fallbackTotal;
     remainingMinutes = Math.max(0, Math.round((etaSec - relNowSec) / 60));
   }
 
@@ -2834,6 +3331,7 @@ export function evaluateTrackingProgress(
   if (
     !isArrived &&
     !isLowSignal &&
+    !isStalled &&
     relNowSec >= session.departureSec &&
     nextStop?.station &&
     Number.isFinite(nextStop.station.lat) &&
@@ -2861,6 +3359,14 @@ export function evaluateTrackingProgress(
     }
   }
 
+  // Jaga agar seluruh keluaran numerik ETA selalu finite (tanpa NaN)
+  if (!Number.isFinite(etaSec)) {
+    etaSec = relNowSec + sumSegmentDurationsSec(session, passedStopIndex, lastIdx);
+  }
+  if (!Number.isFinite(remainingMinutes)) {
+    remainingMinutes = Math.max(0, Math.round((etaSec - relNowSec) / 60));
+  }
+
   const delayStatusLabel =
     !isArrived && hasDelayCalibration && delayOffsetMinutes > 0
       ? `Estimasi +${delayOffsetMinutes} mnt dari jadwal ${session.departureTime}`
@@ -2868,6 +3374,18 @@ export function evaluateTrackingProgress(
         ? `Estimasi ${delayOffsetMinutes} mnt dari jadwal ${session.departureTime}`
         : null;
   const nextStopEtaTime = Number.isFinite(nextStopEtaSec) ? safeClockOf(nextStopEtaSec) : null;
+
+  // Hitung ETA dinamis ke indeks pemberhentian manapun agar koneksi transit Lanjutan selalu sinkron
+  const estimateEtaAtStopIndex = (targetIdx) => {
+    if (!Number.isInteger(targetIdx) || targetIdx < 0 || targetIdx > lastIdx) return null;
+    if (targetIdx <= passedStopIndex) return relNowSec;
+    if (Number.isFinite(nextStopEtaSec)) {
+      if (targetIdx === passedStopIndex + 1) return nextStopEtaSec;
+      return nextStopEtaSec + sumSegmentDurationsSec(session, passedStopIndex + 1, targetIdx);
+    }
+    const rawSec = stops[targetIdx]?.relSec;
+    return Number.isFinite(rawSec) ? rawSec + (hasDelayCalibration ? delayOffsetSec : 0) : null;
+  };
 
   // Pratinjau ringkas kereta/leg lanjutan sebelum tiba di titik transit (tanpa membuka panel penuh)
   let upcomingTransitPreview = null;
@@ -2882,28 +3400,36 @@ export function evaluateTrackingProgress(
         : parseClockToSec(nextLeg?.departTime) !== null
           ? resolveRelativeTripSec(parseClockToSec(nextLeg.departTime), session.departureSec)
           : null;
-      const estDepSec = Number.isFinite(rawNextDep)
-        ? rawNextDep + (hasDelayCalibration ? delayOffsetSec : 0)
-        : null;
-      const departTime = Number.isFinite(estDepSec)
-        ? safeClockOf(estDepSec)
-        : nextLeg?.departTime || null;
-      const fromLegTiming = session.legTimings?.find(
-        (l) => l.legIndex === pendingTransfer.fromLegIndex
-      );
       const walkLegTiming = session.legTimings?.find(
         (l) =>
           l.type === "walk" &&
           l.legIndex > pendingTransfer.fromLegIndex &&
           l.legIndex < pendingTransfer.toLegIndex
       );
-      const transitStopEntry =
-        stops[pendingTransfer.alightStopIndex ?? pendingTransfer.stopIndex] || null;
-      const rawTransitArrivalSec =
-        walkLegTiming?.arriveRelSec ?? fromLegTiming?.arriveRelSec ?? transitStopEntry?.relSec;
-      const estArrivalSec = Number.isFinite(rawTransitArrivalSec)
-        ? rawTransitArrivalSec + (hasDelayCalibration ? delayOffsetSec : 0)
+      const walkSec =
+        walkLegTiming &&
+        Number.isFinite(walkLegTiming.arriveRelSec) &&
+        Number.isFinite(walkLegTiming.departRelSec)
+          ? Math.max(0, walkLegTiming.arriveRelSec - walkLegTiming.departRelSec)
+          : walkLegTiming?.minutes
+            ? Math.max(0, walkLegTiming.minutes * 60)
+            : 0;
+      const transitStopIdx = pendingTransfer.alightStopIndex ?? pendingTransfer.stopIndex;
+      const transitStopEntry = stops[transitStopIdx] || null;
+      const dynamicTransitSec = estimateEtaAtStopIndex(transitStopIdx);
+      const estArrivalSec = Number.isFinite(dynamicTransitSec)
+        ? dynamicTransitSec + walkSec
+        : Number.isFinite(transitStopEntry?.relSec)
+          ? transitStopEntry.relSec + walkSec + (hasDelayCalibration ? delayOffsetSec : 0)
+          : null;
+      const estDepSec = Number.isFinite(rawNextDep)
+        ? Number.isFinite(estArrivalSec)
+          ? Math.max(rawNextDep + (hasDelayCalibration ? delayOffsetSec : 0), estArrivalSec)
+          : rawNextDep + (hasDelayCalibration ? delayOffsetSec : 0)
         : null;
+      const departTime = Number.isFinite(estDepSec)
+        ? safeClockOf(estDepSec)
+        : nextLeg?.departTime || null;
       upcomingTransitPreview = {
         kind: "transfer",
         transferIndex: pendingTransfer.transferIndex,
@@ -2950,9 +3476,7 @@ export function evaluateTrackingProgress(
           }
           if (!bestRail) continue;
           const walkMinutes = Math.max(2, Math.ceil(bestRail.meters / 75) + 2);
-          const estBusSec = Number.isFinite(candidateStop.relSec)
-            ? candidateStop.relSec + (hasDelayCalibration ? delayOffsetSec : 0)
-            : null;
+          const estBusSec = estimateEtaAtStopIndex(i);
           const readyAtRailSec = Number.isFinite(estBusSec) ? estBusSec + walkMinutes * 60 : null;
           const readyAtRailTime = Number.isFinite(readyAtRailSec)
             ? safeClockOf(readyAtRailSec)
@@ -2984,9 +3508,7 @@ export function evaluateTrackingProgress(
         const otherLines = (st.lines || []).filter((id) => id !== currentLineId);
         const partnerStations = getOfficialCrossModePartners(st, allStationsPool);
         if (otherLines.length === 0 && partnerStations.length === 0) continue;
-        const estHubSec = Number.isFinite(candidateStop.relSec)
-          ? candidateStop.relSec + (hasDelayCalibration ? delayOffsetSec : 0)
-          : null;
+        const estHubSec = estimateEtaAtStopIndex(i);
         const estHubTime = Number.isFinite(estHubSec)
           ? safeClockOf(estHubSec)
           : candidateStop.time || null;
@@ -3041,6 +3563,7 @@ export function evaluateTrackingProgress(
     destinationStationName: destStation?.name || null,
     remainingStops,
     totalStops: stops.length,
+    nearestStopIndex,
     distanceToNearestMeters,
     distanceToDestinationMeters,
     isArrived,
@@ -3053,6 +3576,11 @@ export function evaluateTrackingProgress(
     delayOffsetMinutes,
     hasDelayCalibration,
     delayStatusLabel,
+    stallStartRelSec,
+    stalledDurationSec,
+    stalledMinutes,
+    isStalled,
+    stallStatusLabel,
     speedKmh,
     speedLabel,
     isStopped,
@@ -3247,6 +3775,11 @@ export function resyncTrackingAfterResume(
           isStopped: false,
           speedSamples: [],
           lastSpeedFix: null,
+          stallStartRelSec: null,
+          stalledDurationSec: 0,
+          stalledMinutes: 0,
+          isStalled: false,
+          stallStatusLabel: null,
         }
       : progress
     : null;
@@ -4975,38 +5508,97 @@ export function buildNearbyDepartureRoute(
 // Deteksi status "Berhenti di" saat armada berada dalam radius stasiun/halte atau fase dwell simulasi.
 export function getTrackingStopStatus(session, progress, simState = null) {
   if (!session || !progress || progress.isArrived) {
-    return { isStoppedAtStation: false, stationName: null };
+    return { isStoppedAtStation: false, stationName: null, stopIndex: null };
   }
   const stops = session.stops || [];
+  const destinationStopIndex = stops.length - 1;
+  if (destinationStopIndex < 0) {
+    return { isStoppedAtStation: false, stationName: null, stopIndex: null };
+  }
+  const activeLegIdx = Number.isInteger(progress.activeLegIndex)
+    ? progress.activeLegIndex
+    : (progress.currentStop?.legIndex ?? stops[progress.passedStopIndex ?? 0]?.legIndex ?? 0);
+
   if (simState?.active) {
     const isDwellingStop =
       Boolean(simState.dwelling) &&
       simState.guidance?.kind !== "walk" &&
       simState.guidance?.kind !== "arrive";
-    if (!isDwellingStop) return { isStoppedAtStation: false, stationName: null };
-    const name =
-      progress.currentStop?.stationName ||
-      stops[progress.passedStopIndex ?? 0]?.stationName ||
-      null;
-    return { isStoppedAtStation: Boolean(name), stationName: name };
+    if (!isDwellingStop) return { isStoppedAtStation: false, stationName: null, stopIndex: null };
+    const simIdx = Math.min(destinationStopIndex, Math.max(0, progress.passedStopIndex ?? 0));
+    const name = progress.currentStop?.stationName || stops[simIdx]?.stationName || null;
+    return { isStoppedAtStation: Boolean(name), stationName: name, stopIndex: name ? simIdx : null };
   }
-  if (Number.isInteger(progress.arrivedStopIdx) && stops[progress.arrivedStopIdx]) {
+  if (
+    Number.isInteger(progress.arrivedStopIdx) &&
+    progress.arrivedStopIdx >= 0 &&
+    progress.arrivedStopIdx <= destinationStopIndex &&
+    stops[progress.arrivedStopIdx] &&
+    (stops[progress.arrivedStopIdx].legIndex ?? 0) === activeLegIdx
+  ) {
     return {
       isStoppedAtStation: true,
       stationName: stops[progress.arrivedStopIdx].stationName || null,
+      stopIndex: progress.arrivedStopIdx,
     };
+  }
+  if (Number.isInteger(progress.nearestStopIndex)) {
+    const nIdx = progress.nearestStopIndex;
+    const nearestEntry = nIdx >= 0 && nIdx <= destinationStopIndex ? stops[nIdx] : null;
+    const inActiveLeg = Boolean(nearestEntry && (nearestEntry.legIndex ?? 0) === activeLegIdx);
+    if (
+      inActiveLeg &&
+      nearestEntry.stationName &&
+      Number.isFinite(progress.distanceToNearestMeters) &&
+      progress.distanceToNearestMeters <= GPS_STATION_PASS_RADIUS_METERS
+    ) {
+      return {
+        isStoppedAtStation: true,
+        stationName: nearestEntry.stationName,
+        stopIndex: nIdx,
+      };
+    }
+    return { isStoppedAtStation: false, stationName: null, stopIndex: null };
+  }
+  if (
+    progress.coords &&
+    Number.isFinite(progress.coords.lat) &&
+    Number.isFinite(progress.coords.lng) &&
+    progress.currentStop?.station &&
+    Number.isFinite(progress.currentStop.station.lat) &&
+    Number.isFinite(progress.currentStop.station.lng)
+  ) {
+    const curIdx = progress.passedStopIndex ?? 0;
+    const inActiveLeg =
+      curIdx >= 0 &&
+      curIdx <= destinationStopIndex &&
+      (progress.currentStop.legIndex ?? 0) === activeLegIdx;
+    if (
+      inActiveLeg &&
+      haversineMeters(progress.coords, progress.currentStop.station) <= GPS_STATION_PASS_RADIUS_METERS
+    ) {
+      return {
+        isStoppedAtStation: true,
+        stationName: progress.currentStop.stationName || null,
+        stopIndex: curIdx,
+      };
+    }
+    return { isStoppedAtStation: false, stationName: null, stopIndex: null };
   }
   if (
     progress.currentStop?.stationName &&
+    (progress.currentStop.legIndex ?? 0) === activeLegIdx &&
+    (progress.passedStopIndex ?? 0) <= destinationStopIndex &&
     Number.isFinite(progress.distanceToNearestMeters) &&
     progress.distanceToNearestMeters <= GPS_STATION_PASS_RADIUS_METERS
   ) {
     return {
       isStoppedAtStation: true,
       stationName: progress.currentStop.stationName,
+      stopIndex: progress.passedStopIndex ?? null,
     };
   }
-  return { isStoppedAtStation: false, stationName: null };
+  return { isStoppedAtStation: false, stationName: null, stopIndex: null };
 }
 
 // Susun jendela kompak 4–5 pemberhentian aktif untuk Mini Linear PIDS Route Strip.

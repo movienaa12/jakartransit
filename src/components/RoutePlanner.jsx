@@ -1145,6 +1145,7 @@ export default function RoutePlanner({
         const nearestTransitDep = transitHandoffDepartures[0] || null;
         const previewDepartTime = nearestTransitDep?.departTime || preview?.departTime || null;
         const isLowGps = trackingProgress.signalStatus === "low";
+        const isStalled = Boolean(trackingProgress.isStalled);
         const isStaleGps =
           !isLowGps &&
           Number.isFinite(trackingProgress.updatedAt) &&
@@ -1159,6 +1160,13 @@ export default function RoutePlanner({
         const activeMode = activeLine?.mode;
         const stopUnitLabel =
           activeMode === "mikrotrans" ? "titik" : isBusMode(activeMode) ? "halte" : "stasiun";
+        const activeTerminus = (
+          activeRideLeg?.trainDest ||
+          activeRideLeg?.stops?.[activeRideLeg.stops.length - 1]?.name ||
+          destName
+        )
+          .replace(/^(?:Stasiun|Halte|Terminal|Term\.)\s+/i, "")
+          .trim();
         const routeCode = activeTrackingSession.trainId
           ? `KA ${activeTrackingSession.trainId}`
           : activeLine
@@ -1174,6 +1182,9 @@ export default function RoutePlanner({
                       ? `KRL ${getLineVisual(activeLine, activeMode)?.code || ""}`.trim()
                       : activeLine.ref || getLineVisual(activeLine, activeMode)?.code || ""
             : "";
+        const scheduleIdentity = routeCode
+          ? `${routeCode} · ${activeTrackingSession.departureTime}`
+          : activeTrackingSession.departureTime;
 
         return (
           <Card
@@ -1188,12 +1199,14 @@ export default function RoutePlanner({
                     type="button"
                     aria-expanded={showTrackingDetails}
                     aria-label={
-                      isLowGps
-                        ? "Status Live, sinyal GPS lemah. Ketuk untuk detail."
-                        : "Status Live, GPS akurat. Ketuk untuk detail."
+                      isStalled
+                        ? `Status Tertahan, arah ${activeTerminus}. Ketuk untuk detail.`
+                        : isLowGps
+                          ? `Status Live, sinyal GPS lemah, arah ${activeTerminus}. Ketuk untuk detail.`
+                          : `Status Live, GPS akurat, arah ${activeTerminus}. Ketuk untuk detail.`
                     }
                     onClick={() => setShowTrackingDetails((v) => !v)}
-                    className="-ml-1.5 flex min-h-10 max-w-full cursor-pointer flex-wrap items-center gap-x-1 gap-y-0.5 rounded-xl px-1.5 py-1 text-left text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-muted/70 md:min-h-7"
+                    className="-ml-1.5 flex min-h-10 max-w-full cursor-pointer items-center gap-1.5 rounded-xl px-1.5 py-1 text-left text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-muted/70 md:min-h-7"
                   >
                     <span
                       className={`size-2 shrink-0 rounded-full ${
@@ -1201,30 +1214,39 @@ export default function RoutePlanner({
                           ? simState?.playing
                             ? "bg-primary animate-pulse motion-reduce:animate-none"
                             : "bg-muted-foreground"
-                          : isLowGps
+                          : isLowGps || isStalled
                             ? "bg-status-warn"
                             : "bg-status-live animate-pulse motion-reduce:animate-none"
                       }`}
                       aria-hidden="true"
                     />
-                    <span className="shrink-0 font-bold text-foreground">
-                      {activeTrackingSession.isSimulation ? "Simulasi" : "Live"}
+                    <span
+                      className={`shrink-0 font-bold ${
+                        !activeTrackingSession.isSimulation && isStalled
+                          ? "text-status-warn"
+                          : "text-foreground"
+                      }`}
+                    >
+                      {activeTrackingSession.isSimulation
+                        ? "Simulasi"
+                        : isStalled
+                          ? "Tertahan"
+                          : "Live"}
                     </span>
-                    {routeCode && (
-                      <span className="shrink-0 whitespace-nowrap tabular-nums">
-                        · {routeCode}
-                      </span>
+                    <span className="min-w-0 truncate">· Arah {activeTerminus}</span>
+                    {showTrackingDetails ? (
+                      <ChevronUp className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    ) : (
+                      <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                     )}
-                    <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap tabular-nums">
-                      · {activeTrackingSession.departureTime}
-                      {showTrackingDetails ? (
-                        <ChevronUp className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                      ) : (
-                        <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                      )}
-                    </span>
                   </button>
-                  {trackingProgress.delayStatusLabel ? (
+                  {!activeTrackingSession.isSimulation &&
+                  isStalled &&
+                  trackingProgress.stallStatusLabel ? (
+                    <p className="mt-0.5 text-[11px] font-semibold tabular-nums text-status-warn">
+                      {trackingProgress.stallStatusLabel} · ETA diperbarui otomatis
+                    </p>
+                  ) : trackingProgress.delayStatusLabel ? (
                     <p
                       className={`mt-0.5 text-[11px] font-semibold tabular-nums ${
                         trackingProgress.delayOffsetMinutes > 0
@@ -1389,7 +1411,7 @@ export default function RoutePlanner({
                   <p className="flex min-w-0 items-center gap-1.5 font-medium tabular-nums text-foreground">
                     <span
                       className={`size-1.5 shrink-0 rounded-full ${
-                        isLowGps || isStaleGps ? "bg-status-warn" : "bg-status-live"
+                        isLowGps || isStaleGps || isStalled ? "bg-status-warn" : "bg-status-live"
                       }`}
                       aria-hidden="true"
                     />
@@ -1398,13 +1420,20 @@ export default function RoutePlanner({
                         ? "Sinyal GPS lemah · progres dipertahankan"
                         : isStaleGps
                           ? "Sinyal GPS tertunda · menunggu pembaruan"
-                          : `GPS akurat${
-                              trackingProgress.speedLabel
-                                ? ` · ${trackingProgress.speedLabel}`
-                                : ""
-                            }`}
+                          : isStalled
+                            ? `${trackingProgress.stallStatusLabel || "Tertahan"} · di luar ${stopUnitLabel}`
+                            : `GPS akurat${
+                                trackingProgress.speedLabel
+                                  ? ` · ${trackingProgress.speedLabel}`
+                                  : ""
+                              }`}
                     </span>
                   </p>
+                  {scheduleIdentity && (
+                    <p className="truncate font-semibold tabular-nums text-foreground">
+                      {scheduleIdentity}
+                    </p>
+                  )}
                   <p className="truncate tabular-nums">
                     {activeTrackingSession.route.from?.name}{" "}
                     {activeTrackingSession.departureTime} → {destName}{" "}

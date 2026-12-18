@@ -16,6 +16,7 @@ import {
   detectQuickOnboardCorridor,
   estimateGpsSpeed,
   estimateRouteFare,
+  estimateTrackingStopEtaSec,
   evaluateTrackingProgress,
   extractLegPath,
   extractRoutePolylines,
@@ -65,6 +66,8 @@ import {
   GPS_SOFT_SNAP_MAX_METERS,
   GPS_SPEED_MAX_KMH,
   GPS_SPEED_STOP_THRESHOLD_KMH,
+  GPS_STALL_MAX_ACCURACY_METERS,
+  GPS_STALL_MIN_DURATION_SEC,
   GPS_STATION_PASS_RADIUS_METERS,
   GPS_TRANSIT_AUTO_ADVANCE_METERS,
   GPS_TRANSIT_RADIUS_METERS,
@@ -6101,4 +6104,286 @@ test("getTrackingStopStatus and buildPidsRouteStripWindow drive CLI-125 PIDS dwe
   );
   assert.equal(win.items[1].stationId, session.stops[3].stationId);
   assert.equal(win.remainingAfterWindow, session.stops.length - 1 - 6);
+});
+
+test("getTrackingStopStatus uses nearestStopIndex bounded to active leg/destination and rail stopped at platform edge advances monotonically", () => {
+  const mri = data.stations.find((s) => s.name === "Manggarai" && s.mode === "krl");
+  const sud = data.stations.find((s) => s.name === "Sudirman" && s.mode === "krl");
+  const bni = data.stations.find((s) => s.name === "BNI City" && s.mode === "krl");
+  const ta = data.stations.find((s) => s.name === "Tanah Abang" && s.mode === "krl");
+  assert.ok(mri && sud && bni && ta);
+
+  const route = {
+    from: mri,
+    to: ta,
+    sameStation: false,
+    viaLabel: "Langsung",
+    departSec: 7 * 3600,
+    departTime: "07:00",
+    arriveSec: 7 * 3600 + 14 * 60,
+    arriveTime: "07:14",
+    legs: [
+      {
+        type: "ride",
+        line: lineById["krl-C"],
+        trainId: "5517",
+        trainDest: "Kampung Bandan",
+        departSec: 7 * 3600,
+        departTime: "07:00",
+        arriveSec: 7 * 3600 + 14 * 60,
+        arriveTime: "07:14",
+        minutes: 14,
+        stops: [mri, sud, bni, ta],
+        stopTimes: [
+          { sec: 7 * 3600, time: "07:00" },
+          { sec: 7 * 3600 + 6 * 60, time: "07:06" },
+          { sec: 7 * 3600 + 9 * 60, time: "07:09" },
+          { sec: 7 * 3600 + 14 * 60, time: "07:14" },
+        ],
+      },
+    ],
+  };
+  const session = createTrackingSession(route, { startedAt: 1700000000000 });
+
+  // 1. Kasus nearestStop !== currentStop: tidak boleh menampilkan "Manggarai" saat dekat Sudirman
+  const mismatchStatus = getTrackingStopStatus(session, {
+    passedStopIndex: 0,
+    activeLegIndex: 0,
+    currentStop: session.stops[0],
+    nextStop: session.stops[1],
+    nearestStopIndex: 1,
+    distanceToNearestMeters: 165,
+    isArrived: false,
+  });
+  assert.equal(mismatchStatus.isStoppedAtStation, true);
+  assert.equal(mismatchStatus.stationName, "Sudirman");
+  assert.notEqual(mismatchStatus.stationName, "Manggarai");
+
+  // 2. Guard batas destinationStopIndex & jendela activeLegIndex
+  const outOfDest = getTrackingStopStatus(session, {
+    passedStopIndex: 2,
+    activeLegIndex: 0,
+    currentStop: session.stops[2],
+    nearestStopIndex: session.stops.length, // melewati destinationStopIndex
+    distanceToNearestMeters: 50,
+    isArrived: false,
+  });
+  assert.equal(outOfDest.isStoppedAtStation, false);
+  assert.equal(outOfDest.stationName, null);
+
+  const wrongLeg = getTrackingStopStatus(session, {
+    passedStopIndex: 1,
+    activeLegIndex: 2, // di luar leg aktif stop[1] (legIndex 0)
+    currentStop: session.stops[1],
+    nearestStopIndex: 1,
+    distanceToNearestMeters: 50,
+    isArrived: false,
+  });
+  assert.equal(wrongLeg.isStoppedAtStation, false);
+
+  // 3. Rel berhenti di ujung timur peron Sudirman (~170m dari pin, di luar adaptivePassRadius ~125m namun <= 200m)
+  //    wajib menaikkan passedStopIndex ke Sudirman secara monoton dan tidak mundur karena jitter GPS.
+  const segLenMriSud = haversineMeters(mri, sud);
+  const backFrac = 170 / segLenMriSud;
+  const sudEastEdge = {
+    lat: sud.lat + (mri.lat - sud.lat) * backFrac,
+    lng: sud.lng + (mri.lng - sud.lng) * backFrac,
+    accuracy: 15,
+    speed: 0,
+    timestamp: 1700000360000,
+  };
+  const dEdge = haversineMeters(sudEastEdge, sud);
+  assert.ok(dEdge > 140 && dEdge <= GPS_STATION_PASS_RADIUS_METERS);
+
+  const pAtMri = evaluateTrackingProgress(
+    session,
+    { lat: mri.lat, lng: mri.lng, accuracy: 15, speed: 0, timestamp: 1700000000000 },
+    null,
+    7 * 3600
+  );
+  const pStoppedSud = evaluateTrackingProgress(session, sudEastEdge, pAtMri, 7 * 3600 + 6 * 60);
+  assert.equal(pStoppedSud.passedStopIndex, 1);
+  assert.equal(pStoppedSud.currentStop?.stationName, "Sudirman");
+  assert.equal(pStoppedSud.nearestStopIndex, 1);
+  assert.equal(getTrackingStopStatus(session, pStoppedSud).stationName, "Sudirman");
+
+  // Jitter GPS mundur ~30m ke arah Manggarai tidak boleh mengembalikan passedStopIndex ke 0
+  const jitterBackFrac = 200 / segLenMriSud;
+  const pJitter = evaluateTrackingProgress(
+    session,
+    {
+      lat: sud.lat + (mri.lat - sud.lat) * jitterBackFrac,
+      lng: sud.lng + (mri.lng - sud.lng) * jitterBackFrac,
+      accuracy: 15,
+      speed: 0,
+      timestamp: 1700000375000,
+    },
+    pStoppedSud,
+    7 * 3600 + 6 * 60 + 15
+  );
+  assert.equal(pJitter.passedStopIndex, 1);
+  assert.equal(pJitter.currentStop?.stationName, "Sudirman");
+});
+
+test("Relative ETA handles non-GAPEKA fallback without NaN, detects mid-segment Tertahan with synced Lanjutan ETA, ignores noisy GPS, and resets on leg change", () => {
+  const ta = byName("Tanah Abang");
+  const plm = byName("Palmerah");
+  const kby = byName("Kebayoran");
+  const dukuh = byName("Dukuh Atas");
+  const hi = byName("Bundaran HI");
+  assert.ok(ta && plm && kby && dukuh && hi);
+
+  // 1. Moda non-GAPEKA (TransJakarta/Mikrotrans) tanpa stopTimes tidak menghasilkan NaN
+  const tjLine = data.lines.find((l) => l.mode === "tj") || { id: "tj-1", mode: "tj", name: "Koridor 1" };
+  const nonGapekaRoute = {
+    from: ta,
+    to: kby,
+    sameStation: false,
+    viaLabel: "Langsung",
+    departSec: 9 * 3600,
+    departTime: "09:00",
+    legs: [
+      {
+        type: "ride",
+        line: tjLine,
+        departSec: 9 * 3600,
+        departTime: "09:00",
+        stops: [ta, plm, kby],
+      },
+    ],
+  };
+  const busSession = createTrackingSession(nonGapekaRoute, { startedAt: 1700000000000 });
+  // Paksa relSec hilang pada stop berikutnya untuk menguji fallback kecepatan/jarak
+  busSession.stops.forEach((s) => {
+    s.relSec = NaN;
+  });
+  busSession.arriveSec = NaN;
+  const midBus = {
+    lat: ta.lat + (plm.lat - ta.lat) * 0.5,
+    lng: ta.lng + (plm.lng - ta.lng) * 0.5,
+    accuracy: 20,
+    speed: 6,
+    timestamp: 1700000120000,
+  };
+  const pBus = evaluateTrackingProgress(busSession, midBus, null, 9 * 3600 + 2 * 60);
+  assert.ok(Number.isFinite(pBus.etaSec));
+  assert.ok(Number.isFinite(pBus.remainingMinutes) && pBus.remainingMinutes >= 1);
+  assert.ok(Number.isFinite(pBus.nextStopEtaSec));
+  assert.ok(Number.isFinite(pBus.nextStopRemainingMinutes) && pBus.nextStopRemainingMinutes >= 1);
+  assert.ok(pBus.etaTime && !pBus.etaTime.includes("NaN"));
+
+  // 2. Multi-leg KRL -> MRT: berhenti di tengah petak > 50 dtk menandai Tertahan & menggeser ETA + Lanjutan tiap menit
+  const multiRoute = {
+    from: ta,
+    to: hi,
+    sameStation: false,
+    viaLabel: "Transit Kebayoran",
+    departSec: 10 * 3600,
+    departTime: "10:00",
+    arriveSec: 10 * 3600 + 26 * 60,
+    arriveTime: "10:26",
+    legs: [
+      {
+        type: "ride",
+        line: lineById["krl-R"],
+        trainId: "1701",
+        trainDest: "Rangkasbitung",
+        departSec: 10 * 3600,
+        departTime: "10:00",
+        arriveSec: 10 * 3600 + 12 * 60,
+        arriveTime: "10:12",
+        minutes: 12,
+        stops: [ta, plm, kby],
+        stopTimes: [
+          { sec: 10 * 3600, time: "10:00" },
+          { sec: 10 * 3600 + 6 * 60, time: "10:06" },
+          { sec: 10 * 3600 + 12 * 60, time: "10:12" },
+        ],
+      },
+      {
+        type: "ride",
+        line: lineById["mrt-M"],
+        trainDest: "Bundaran HI",
+        departSec: 10 * 3600 + 16 * 60,
+        departTime: "10:16",
+        arriveSec: 10 * 3600 + 26 * 60,
+        arriveTime: "10:26",
+        minutes: 10,
+        stops: [kby, dukuh, hi],
+        stopTimes: [
+          { sec: 10 * 3600 + 16 * 60, time: "10:16" },
+          { sec: 10 * 3600 + 21 * 60, time: "10:21" },
+          { sec: 10 * 3600 + 26 * 60, time: "10:26" },
+        ],
+      },
+    ],
+  };
+  const multiSession = createTrackingSession(multiRoute, { startedAt: 1700000000000 });
+  const midSeg = {
+    lat: ta.lat + (plm.lat - ta.lat) * 0.5,
+    lng: ta.lng + (plm.lng - ta.lng) * 0.5,
+  };
+  assert.ok(haversineMeters(midSeg, ta) > GPS_STATION_PASS_RADIUS_METERS);
+  assert.ok(haversineMeters(midSeg, plm) > GPS_STATION_PASS_RADIUS_METERS);
+
+  const t0 = 10 * 3600 + 3 * 60;
+  const pStop0 = evaluateTrackingProgress(
+    multiSession,
+    { ...midSeg, accuracy: 15, speed: 0, timestamp: 1700000180000 },
+    null,
+    t0
+  );
+  assert.equal(pStop0.isStalled, false);
+  const baseEtaSec = pStop0.etaSec;
+  const baseTransferEtaSec = pStop0.upcomingTransitPreview?.arrivalSec;
+  assert.ok(Number.isFinite(baseTransferEtaSec));
+
+  // Setelah >= GPS_STALL_MIN_DURATION_SEC (60 dtk diam di tengah petak): Tertahan aktif & ETA + Lanjutan bergeser +60 dtk
+  const pStop1 = evaluateTrackingProgress(
+    multiSession,
+    { ...midSeg, accuracy: 15, speed: 0, timestamp: 1700000240000 },
+    pStop0,
+    t0 + Math.max(60, GPS_STALL_MIN_DURATION_SEC)
+  );
+  assert.equal(pStop1.isStalled, true);
+  assert.equal(pStop1.stalledMinutes, 1);
+  assert.match(pStop1.stallStatusLabel, /Tertahan/);
+  assert.equal(pStop1.etaSec, baseEtaSec + 60);
+  assert.equal(pStop1.upcomingTransitPreview?.arrivalSec, baseTransferEtaSec + 60);
+
+  // 2 menit kemudian (total 3 mnt diam): ETA & Lanjutan bergeser +180 dtk, tidak mentok 1 mnt
+  const pStop3 = evaluateTrackingProgress(
+    multiSession,
+    { ...midSeg, accuracy: 15, speed: 0, timestamp: 1700000360000 },
+    pStop1,
+    t0 + 180
+  );
+  assert.equal(pStop3.isStalled, true);
+  assert.equal(pStop3.stalledMinutes, 3);
+  assert.equal(pStop3.etaSec, baseEtaSec + 180);
+  assert.equal(pStop3.upcomingTransitPreview?.arrivalSec, baseTransferEtaSec + 180);
+  assert.equal(pStop3.nextStopRemainingMinutes, 3);
+  assert.equal(estimateTrackingStopEtaSec(multiSession, pStop3, 2), pStop3.upcomingTransitPreview?.arrivalSec);
+
+  // 3. GPS noisy parah di terowongan/flyover (> GPS_STALL_MAX_ACCURACY_METERS) tidak boleh memicu Tertahan
+  const pNoisy = evaluateTrackingProgress(
+    multiSession,
+    { ...midSeg, accuracy: GPS_STALL_MAX_ACCURACY_METERS + 35, speed: 0, timestamp: 1700000420000 },
+    pStop3,
+    t0 + 240
+  );
+  assert.equal(pNoisy.isStalled, false);
+  assert.equal(pNoisy.stallStartRelSec, null);
+
+  // 4. Reset bersih saat berganti activeLegIndex (pindah ke leg MRT di Kebayoran -> Dukuh Atas)
+  const pLeg2 = evaluateTrackingProgress(
+    multiSession,
+    { lat: kby.lat, lng: kby.lng, accuracy: 15, speed: 0, timestamp: 1700000480000 },
+    pStop3,
+    t0 + 300
+  );
+  assert.equal(pLeg2.activeLegIndex, 1);
+  assert.equal(pLeg2.isStalled, false);
+  assert.equal(pLeg2.stallStartRelSec, null);
+  assert.equal(pLeg2.stalledDurationSec, 0);
 });

@@ -6,7 +6,6 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
-  Clock,
   Compass,
   CornerDownRight,
   Crosshair,
@@ -27,7 +26,6 @@ import {
   Play,
   Plus,
   Repeat,
-  RotateCcw,
   Search,
   SkipForward,
   Sun,
@@ -75,6 +73,7 @@ import QuickOnboardCard from "@/components/QuickOnboardCard.jsx";
 import { createTransitMap, parseMapHash } from "@/lib/map.js";
 import {
   applyScheduleDepartureClick,
+  applyTrackingBranchOption,
   areSchedulesLoaded,
   BSD_LINE_META,
   buildHubTransitPreview,
@@ -86,12 +85,13 @@ import {
   confirmTransitHandoff,
   createTrackingSession,
   ensureSchedulesLoaded,
+  estimateTrackingStopEtaSec,
   evaluateTrackingProgress,
   filterTransitData,
   findNearestStation,
   findQuickOnboardStation,
   findRouteOptions,
-  getActiveLegTrainCandidates,
+  getActiveLegBranchOptions,
   getHubTransitGroups,
   getLineDisplayName,
   getLineFareInfo,
@@ -119,7 +119,6 @@ import {
   normalize,
   nowWIB,
   pickNearestTransitDeparture,
-  reconcileTrackingTrainSwitch,
   resolveRouteBoardingAnchor,
   resolveScheduleFilterSec,
   resolveTrackableRoute,
@@ -207,6 +206,24 @@ function getTrackingStopUnit(session, progress) {
   if (mode === "mikrotrans") return "titik";
   if (isBusMode(mode)) return "halte";
   return "stasiun";
+}
+
+function getTrackingActiveTerminus(session, progress) {
+  const legs = session?.route?.legs || [];
+  const currLegIdx = Number.isInteger(progress?.activeLegIndex)
+    ? progress.activeLegIndex
+    : progress?.currentStop?.legIndex;
+  const activeLeg =
+    (Number.isInteger(currLegIdx) && legs[currLegIdx]?.type === "ride"
+      ? legs[currLegIdx]
+      : legs.find((l) => l.type === "ride")) || null;
+  const rawTerminus =
+    activeLeg?.trainDest ||
+    activeLeg?.stops?.[activeLeg.stops.length - 1]?.name ||
+    progress?.destinationStationName ||
+    session?.route?.to?.name ||
+    "";
+  return shortTransitHubName(rawTerminus) || rawTerminus || "Tujuan";
 }
 
 function shortTransitHubName(name) {
@@ -2118,62 +2135,129 @@ export default function App() {
     [stationById, lineById, loadSchedules]
   );
 
-  const trainSwitchContext = useMemo(() => {
-    if (!trainSwitchOpen || !activeTrackingSession || trackingProgress?.isArrived) return null;
-    return getActiveLegTrainCandidates(activeTrackingSession, trackingProgress, {
+  const activeLegBranchOptions = useMemo(() => {
+    if (!trainSwitchOpen || !activeTrackingSession || trackingProgress?.isArrived) return [];
+    return getActiveLegBranchOptions(activeTrackingSession, trackingProgress, {
       stationById,
       lineById,
       now: nowWIB(),
-      includeRecentMinutes: 15,
-      maxFutureMinutes: 30,
-      limit: 5,
     });
   }, [trainSwitchOpen, activeTrackingSession, trackingProgress, stationById, lineById, clockTick]);
 
-  const handleSwitchTrackingTrain = useCallback(
-    (selection) => {
+  const handleSelectTrackingBranch = useCallback(
+    (branchOption) => {
       const currentSession = trackingSessionRef.current;
-      if (!currentSession) return;
-      const { session: nextSession, progress: nextProgress, reconciliation } =
-        reconcileTrackingTrainSwitch(currentSession, trackingProgressRef.current, selection, {
+      if (!currentSession || !branchOption) return;
+      const { session: nextSession, progress: nextProgress } = applyTrackingBranchOption(
+        currentSession,
+        trackingProgressRef.current,
+        branchOption,
+        {
           gpsFix: lastGpsFixRef.current,
           allStations: data?.stations,
-        });
+        }
+      );
+      if (!nextSession) return;
       trackingSessionRef.current = nextSession;
       trackingProgressRef.current = nextProgress;
       setActiveTrackingSession(nextSession);
       setTrackingProgress(nextProgress);
       setTrainSwitchOpen(false);
       persistTrackingSnapshot(nextSession, nextProgress, { force: true });
-      if (reconciliation?.summaryText) {
-        showToast(reconciliation.summaryText, 3800);
-      }
+      showToast(
+        `Arah diubah ke ${branchOption.dest}${branchOption.via ? ` (${branchOption.via})` : ""}.`,
+        3200
+      );
     },
     [data, showToast, persistTrackingSnapshot]
   );
 
-  const upcomingDestinationChoices = useMemo(() => {
-    if (!trainSwitchOpen || !activeTrackingSession || trackingProgress?.isArrived) return [];
-    const rideLegs = (activeTrackingSession.route?.legs || []).filter((l) => l.type === "ride");
-    if (rideLegs.length !== 1) return [];
+  const editModalTimeline = useMemo(() => {
+    if (!trainSwitchOpen || !activeTrackingSession || trackingProgress?.isArrived) return null;
+    const legs = activeTrackingSession.route?.legs || [];
+    const rideLegs = legs.filter((l) => l.type === "ride");
+    const canChangeDest = rideLegs.length === 1;
+    const currLegIdx = Number.isInteger(trackingProgress?.activeLegIndex)
+      ? trackingProgress.activeLegIndex
+      : trackingProgress?.currentStop?.legIndex;
+    const activeLeg =
+      (Number.isInteger(currLegIdx) && legs[currLegIdx]?.type === "ride"
+        ? legs[currLegIdx]
+        : rideLegs[0]) || null;
+    const activeLine = activeLeg?.line || null;
+    const stopUnitLabel = getTrackingStopUnit(activeTrackingSession, trackingProgress);
     const passedIdx = trackingProgress?.passedStopIndex ?? 0;
-    const baseStops =
-      Array.isArray(activeTrackingSession.corridorStops) &&
+
+    let baseStops = [];
+    let legStopOffsetBase = 0;
+    if (canChangeDest) {
+      baseStops =
+        Array.isArray(activeTrackingSession.corridorStops) &&
         activeTrackingSession.corridorStops.length >= (activeTrackingSession.stops?.length || 0)
-        ? activeTrackingSession.corridorStops
-        : (activeTrackingSession.stops || []).map((s) => ({
-          station: s.station,
-          time: s.time,
-        }));
-    const currentDestId = activeTrackingSession.route?.to?.id || null;
-    return baseStops
-      .slice(passedIdx + 1)
-      .filter((s) => s?.station?.id)
-      .map((s) => ({
+          ? activeTrackingSession.corridorStops
+          : (activeTrackingSession.stops || []).map((s) => ({
+              station: s.station,
+              time: s.time,
+              relSec: s.relSec,
+            }));
+    } else {
+      const matchingEntries = (activeTrackingSession.stops || [])
+        .map((s, globalIdx) => ({ ...s, globalIdx }))
+        .filter((s) => (s.legIndex ?? 0) === (Number.isInteger(currLegIdx) ? currLegIdx : 0));
+      legStopOffsetBase = matchingEntries[0]?.globalIdx ?? 0;
+      baseStops = matchingEntries.map((s) => ({
         station: s.station,
-        time: s.time || null,
-        isCurrentDest: s.station.id === currentDestId,
+        time: s.time,
+        relSec: s.relSec,
       }));
+    }
+
+    const currentDestId = canChangeDest
+      ? activeTrackingSession.route?.to?.id || null
+      : activeLeg?.stops?.[activeLeg.stops.length - 1]?.id || null;
+    const anchorName =
+      trackingProgress?.currentStop?.stationName ||
+      activeTrackingSession.stops?.[passedIdx]?.stationName ||
+      null;
+
+    const items = baseStops
+      .map((s, idx) => {
+        if (!s?.station?.id) return null;
+        const globalIdx = legStopOffsetBase + idx;
+        const isPassed = globalIdx <= passedIdx;
+        const isCurrentPosition = globalIdx === passedIdx;
+        const isCurrentDest = s.station.id === currentDestId;
+        const estSec = !isPassed
+          ? estimateTrackingStopEtaSec(
+              activeTrackingSession,
+              trackingProgress,
+              globalIdx,
+              canChangeDest ? baseStops : null
+            )
+          : null;
+        const etaLabel = Number.isFinite(estSec)
+          ? `~${clockOf(((Math.round(estSec) % 86400) + 86400) % 86400)}`
+          : s.time
+            ? `~${s.time}`
+            : null;
+        return {
+          station: s.station,
+          globalIdx,
+          isPassed,
+          isCurrentPosition,
+          isCurrentDest,
+          etaLabel,
+        };
+      })
+      .filter(Boolean);
+
+    return {
+      canChangeDest,
+      activeLine,
+      stopUnitLabel,
+      anchorName,
+      items,
+    };
   }, [trainSwitchOpen, activeTrackingSession, trackingProgress]);
 
   const handleChangeTrackingDestination = useCallback(
@@ -3850,12 +3934,14 @@ export default function App() {
               null;
 
             const isLowGps = trackingProgress.signalStatus === "low";
+            const isStalled = Boolean(trackingProgress.isStalled);
             const isStaleGps =
               !isLowGps &&
               Number.isFinite(trackingProgress.updatedAt) &&
               Date.now() - trackingProgress.updatedAt > 90_000;
             const routeCode = formatTrackingRouteCode(activeTrackingSession, trackingProgress);
             const stopUnitLabel = getTrackingStopUnit(activeTrackingSession, trackingProgress);
+            const hudTerminus = getTrackingActiveTerminus(activeTrackingSession, trackingProgress);
             const scheduleIdentity = routeCode
               ? `${routeCode} · ${activeTrackingSession.departureTime}`
               : activeTrackingSession.departureTime;
@@ -3963,28 +4049,34 @@ export default function App() {
                 aria-label="Status live GPS tracking"
                 className="absolute right-16 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-3 z-20 max-h-[min(56dvh,420px)] max-w-sm overflow-y-auto overscroll-contain rounded-3xl border border-border/80 bg-card/95 p-3 shadow-lg backdrop-blur-md md:top-3 md:right-auto md:bottom-auto md:left-3"
               >
-                {/* Baris 1: Status Live + titik GPS terpadu + jadwal aktif (ketuk untuk detail teknis) */}
+                {/* Baris 1: Status Live / Tertahan + Arah terminus (ketuk untuk detail teknis & nomor KA) */}
                 <div className="flex items-center justify-between gap-2">
                   <button
                     type="button"
                     aria-expanded={showHudDetails}
                     aria-label={
-                      isLowGps
-                        ? "Status Live, sinyal GPS lemah. Ketuk untuk detail."
-                        : "Status Live, GPS akurat. Ketuk untuk detail."
+                      isStalled
+                        ? `Status Tertahan, arah ${hudTerminus}. Ketuk untuk detail.`
+                        : isLowGps
+                          ? `Status Live, sinyal GPS lemah, arah ${hudTerminus}. Ketuk untuk detail.`
+                          : `Status Live, GPS akurat, arah ${hudTerminus}. Ketuk untuk detail.`
                     }
                     onClick={() => setShowHudDetails((v) => !v)}
                     className="-ml-1.5 flex min-h-10 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-xl px-1.5 py-1 text-left text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-muted/60 md:min-h-8"
                   >
                     <span
-                      className={`size-2 shrink-0 rounded-full ${isLowGps
+                      className={`size-2 shrink-0 rounded-full ${isLowGps || isStalled
                           ? "bg-status-warn"
                           : "bg-status-live animate-pulse motion-reduce:animate-none"
                         }`}
                       aria-hidden="true"
                     />
-                    <span className="shrink-0 font-bold text-foreground">Live</span>
-                    <span className="truncate tabular-nums">· {scheduleIdentity}</span>
+                    <span
+                      className={`shrink-0 font-bold ${isStalled ? "text-status-warn" : "text-foreground"}`}
+                    >
+                      {isStalled ? "Tertahan" : "Live"}
+                    </span>
+                    <span className="min-w-0 truncate">· Arah {hudTerminus}</span>
                     {showHudDetails ? (
                       <ChevronUp className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                     ) : (
@@ -3997,8 +4089,8 @@ export default function App() {
                         type="button"
                         variant="outline"
                         size="xs"
-                        aria-label="Ubah tujuan atau armada"
-                        title="Ubah tujuan atau armada"
+                        aria-label="Ubah tujuan atau arah"
+                        title="Ubah tujuan atau arah"
                         onClick={() => setTrainSwitchOpen(true)}
                         className="hidden shrink-0 cursor-pointer touch-manipulation rounded-full px-2.5 text-[11px] font-semibold md:inline-flex md:h-7"
                       >
@@ -4018,7 +4110,11 @@ export default function App() {
                   </div>
                 </div>
 
-                {trackingProgress.delayStatusLabel ? (
+                {isStalled && trackingProgress.stallStatusLabel ? (
+                  <p className="mt-1 text-[11px] font-semibold tabular-nums text-status-warn">
+                    {trackingProgress.stallStatusLabel} · ETA diperbarui otomatis
+                  </p>
+                ) : trackingProgress.delayStatusLabel ? (
                   <p
                     className={`mt-1 text-[11px] font-semibold tabular-nums ${trackingProgress.delayOffsetMinutes > 0
                         ? "text-status-warn"
@@ -4044,7 +4140,7 @@ export default function App() {
                     <div className="space-y-1">
                       <p className="flex min-w-0 items-center gap-1.5 font-medium tabular-nums text-foreground">
                         <span
-                          className={`size-1.5 shrink-0 rounded-full ${isLowGps || isStaleGps ? "bg-status-warn" : "bg-status-live"
+                          className={`size-1.5 shrink-0 rounded-full ${isLowGps || isStaleGps || isStalled ? "bg-status-warn" : "bg-status-live"
                             }`}
                           aria-hidden="true"
                         />
@@ -4053,12 +4149,19 @@ export default function App() {
                             ? "Sinyal GPS lemah · progres dipertahankan"
                             : isStaleGps
                               ? "Sinyal GPS tertunda · menunggu pembaruan"
-                              : `GPS akurat${trackingProgress.speedLabel
-                                ? ` · ${trackingProgress.speedLabel}`
-                                : ""
-                              }`}
+                              : isStalled
+                                ? `${trackingProgress.stallStatusLabel || "Tertahan"} · di luar ${stopUnitLabel}`
+                                : `GPS akurat${trackingProgress.speedLabel
+                                  ? ` · ${trackingProgress.speedLabel}`
+                                  : ""
+                                }`}
                         </span>
                       </p>
+                      {scheduleIdentity && (
+                        <p className="truncate font-semibold tabular-nums text-foreground">
+                          {scheduleIdentity}
+                        </p>
+                      )}
                       <p className="truncate tabular-nums">
                         {activeTrackingSession.route.from?.name}{" "}
                         {activeTrackingSession.departureTime} → {hudDestName}{" "}
@@ -4731,176 +4834,209 @@ export default function App() {
         </div>
       </nav>
 
-      {/* Dialog Ganti / Sesuaikan Kereta saat Live Tracking */}
+      {/* Dialog Sesuaikan Perjalanan saat Live Tracking */}
       <Dialog open={trainSwitchOpen} onOpenChange={setTrainSwitchOpen}>
         <DialogContent className="flex max-h-[82dvh] flex-col gap-0 overflow-hidden rounded-3xl p-0 sm:max-w-md">
           <DialogHeader className="shrink-0 border-b border-border px-5 pt-5 pr-12 pb-3.5">
             <DialogTitle className="text-base font-extrabold tracking-tight">
               Sesuaikan perjalanan
-              {trainSwitchContext?.anchorStation?.name
-                ? ` · ${trainSwitchContext.anchorStation.name}`
-                : ""}
+              {editModalTimeline?.anchorName ? ` · ${editModalTimeline.anchorName}` : ""}
             </DialogTitle>
             <DialogDescription className="text-xs leading-snug">
-              Ubah stasiun turun atau cocokkan jadwal kereta agar ETA selaras.
+              Pilih {editModalTimeline?.stopUnitLabel || "stasiun"} turun
+              {activeLegBranchOptions.length > 0 ? " atau arah cabang perjalanan" : ""}.
             </DialogDescription>
           </DialogHeader>
 
-          <div className="ptj-scroll min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4">
-            {upcomingDestinationChoices.length > 0 && (
+          <div className="ptj-scroll min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+            {activeLegBranchOptions.length > 0 && (
               <div className="space-y-1.5">
                 <p className="text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
-                  Stasiun turun
+                  Arah / cabang kereta
                 </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {upcomingDestinationChoices.map((item) => (
+                <div className="divide-y divide-border/60 overflow-hidden rounded-2xl border border-border/80 bg-card">
+                  {activeLegBranchOptions.map((opt) => (
                     <button
-                      key={item.station.id}
+                      key={opt.id}
                       type="button"
-                      aria-pressed={item.isCurrentDest}
-                      onClick={() => handleChangeTrackingDestination(item.station.id)}
-                      className={`inline-flex min-h-10 cursor-pointer touch-manipulation items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors md:min-h-8 ${item.isCurrentDest
-                          ? "border-primary bg-primary text-primary-foreground shadow-2xs"
-                          : "border-border/80 bg-card text-foreground hover:bg-muted"
-                        }`}
+                      aria-pressed={opt.isActive}
+                      onClick={() => handleSelectTrackingBranch(opt)}
+                      className={`flex min-h-11 w-full cursor-pointer touch-manipulation items-center justify-between gap-2.5 px-3 py-2 text-left transition-colors ${
+                        opt.isActive ? "bg-primary/10" : "hover:bg-muted/60"
+                      }`}
                     >
-                      <span>{item.station.name}</span>
-                      {item.time && (
-                        <span className="opacity-80 tabular-nums">{item.time}</span>
-                      )}
+                      <span className="flex min-w-0 items-center gap-2.5">
+                        {opt.line && (
+                          <ModeRingBadge
+                            mode={opt.line.mode || "krl"}
+                            line={opt.line}
+                            size="xs"
+                          />
+                        )}
+                        <span className="min-w-0">
+                          <span className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-foreground">
+                            <span className="truncate">Arah {opt.dest}</span>
+                            {opt.isActive && (
+                              <Badge
+                                variant="secondary"
+                                className="h-4.5 px-1.5 text-[10px] font-bold"
+                              >
+                                Aktif
+                              </Badge>
+                            )}
+                          </span>
+                          {(opt.via || opt.isShortTurn) && (
+                            <span className="mt-0.5 block truncate text-[11px] leading-snug text-muted-foreground">
+                              {opt.via ? opt.via : ""}
+                              {opt.via && opt.isShortTurn ? " · " : ""}
+                              {opt.isShortTurn ? `Berakhir di ${opt.terminusStopName}` : ""}
+                            </span>
+                          )}
+                        </span>
+                      </span>
                     </button>
                   ))}
                 </div>
               </div>
             )}
 
-            {trainSwitchContext ? (
-              <>
-                <div className="space-y-2">
-                  {trainSwitchContext.originalTrainId &&
-                    (trackingProgress?.delayOffsetMinutes !== 0 ||
-                      String(trainSwitchContext.currentTrainId || "") !==
-                      String(trainSwitchContext.originalTrainId)) && (
-                      <button
-                        type="button"
-                        onClick={() => handleSwitchTrackingTrain({ mode: "realign_original" })}
-                        className="flex min-h-12 w-full cursor-pointer touch-manipulation items-center gap-3 rounded-2xl border border-primary/35 bg-accent/55 px-3.5 py-2.5 text-left transition-colors hover:bg-accent"
-                      >
-                        <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
-                          <RotateCcw className="size-4" aria-hidden="true" />
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-xs font-bold leading-snug text-foreground">
-                            Kembali ke KA {trainSwitchContext.originalTrainId}
-                          </span>
-                          <span className="mt-0.5 block text-[11px] leading-snug text-muted-foreground tabular-nums">
-                            Reset selisih · jadwal{" "}
-                            {trainSwitchContext.originalAnchorTime || activeTrackingSession?.departureTime}
-                          </span>
-                        </span>
-                      </button>
-                    )}
-
-                  <button
-                    type="button"
-                    onClick={() => handleSwitchTrackingTrain({ mode: "sync_now" })}
-                    className="flex min-h-12 w-full cursor-pointer touch-manipulation items-center gap-3 rounded-2xl border border-border/80 bg-muted/40 px-3.5 py-2.5 text-left transition-colors hover:bg-muted"
-                  >
-                    <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-card text-foreground shadow-2xs">
-                      <Clock className="size-4" aria-hidden="true" />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-xs font-bold leading-snug text-foreground">
-                        Berangkat sekarang dari {trainSwitchContext.anchorStation.name}
-                      </span>
-                      <span className="mt-0.5 block text-[11px] leading-snug text-muted-foreground">
-                        Hitung ulang ETA mulai sekarang
-                      </span>
-                    </span>
-                  </button>
-                </div>
-
-                {trainSwitchContext.candidates.length > 0 && (
-                  <div className="space-y-1.5">
-                    <p className="text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
-                      Kereta searah di {trainSwitchContext.anchorStation.name}
-                    </p>
-                    <div className="divide-y divide-border/60 overflow-hidden rounded-2xl border border-border/80 bg-card">
-                      {trainSwitchContext.candidates.map((cand) => (
-                        <button
-                          key={cand.id}
-                          type="button"
-                          onClick={() =>
-                            handleSwitchTrackingTrain({ mode: "candidate", candidate: cand })
-                          }
-                          className="flex min-h-12 w-full cursor-pointer touch-manipulation items-center justify-between gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-muted/60"
-                        >
-                          <span className="flex min-w-0 items-center gap-2.5">
-                            {cand.line && (
-                              <ModeRingBadge
-                                mode={cand.line.mode || "krl"}
-                                line={cand.line}
-                                size="xs"
-                              />
-                            )}
-                            <span className="min-w-0">
-                              <span className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-foreground">
-                                <span className="truncate">
-                                  {cand.trainId ? `KA ${cand.trainId}` : cand.dest || "Kereta"}
-                                </span>
-                                {cand.isCurrentTrain && (
-                                  <Badge
-                                    variant="secondary"
-                                    className="h-4.5 px-1.5 text-[10px] font-bold"
-                                  >
-                                    Aktif
-                                  </Badge>
-                                )}
-                                {!cand.isCurrentTrain && cand.isOriginalTrain && (
-                                  <Badge
-                                    variant="outline"
-                                    className="h-4.5 border-primary/40 px-1.5 text-[10px] font-bold text-primary"
-                                  >
-                                    KA awal
-                                  </Badge>
-                                )}
-                                {!cand.isOriginalTrain &&
-                                  cand.alignsWithOriginal &&
-                                  trainSwitchContext.originalTrainId && (
-                                    <Badge
-                                      variant="outline"
-                                      className="h-4.5 border-primary/40 px-1.5 text-[10px] font-bold text-primary"
-                                    >
-                                      Selaras KA {trainSwitchContext.originalTrainId}
-                                    </Badge>
-                                  )}
-                              </span>
-                              {cand.dest && (
-                                <span className="mt-0.5 block text-[11px] leading-snug text-muted-foreground">
-                                  Arah {cand.dest}
-                                </span>
+            {editModalTimeline && editModalTimeline.items.length > 0 ? (() => {
+              const vis = getLineVisual(
+                editModalTimeline.activeLine,
+                editModalTimeline.activeLine?.mode
+              );
+              const lineId = editModalTimeline.activeLine?.id || null;
+              return (
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
+                    {editModalTimeline.canChangeDest
+                      ? `Pilih ${editModalTimeline.stopUnitLabel} turun`
+                      : `Daftar ${editModalTimeline.stopUnitLabel}`}
+                  </p>
+                  <ol className="space-y-0.5 rounded-2xl border border-border/80 bg-card p-1.5">
+                    {editModalTimeline.items.map((item, idx) => {
+                      const isFirst = idx === 0;
+                      const isLast = idx === editModalTimeline.items.length - 1;
+                      const allCodes = getStationCodes(item.station);
+                      const primaryCode =
+                        (lineId && allCodes.find((c) => c.lineId === lineId)) ||
+                        allCodes[0] ||
+                        null;
+                      const disabled = item.isPassed || !editModalTimeline.canChangeDest;
+                      return (
+                        <li key={`${item.station.id}-${idx}`} className="relative">
+                          <button
+                            type="button"
+                            disabled={disabled}
+                            aria-pressed={item.isCurrentDest}
+                            onClick={() =>
+                              !disabled && handleChangeTrackingDestination(item.station.id)
+                            }
+                            className={`flex min-h-11 w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left text-xs transition-colors md:min-h-10 ${
+                              item.isPassed
+                                ? "cursor-default opacity-50"
+                                : item.isCurrentDest
+                                  ? "cursor-pointer bg-primary/10 font-bold text-foreground"
+                                  : editModalTimeline.canChangeDest
+                                    ? "cursor-pointer touch-manipulation hover:bg-muted/70"
+                                    : "cursor-default"
+                            }`}
+                          >
+                            <span className="relative flex w-8 shrink-0 items-center justify-center self-stretch">
+                              {!isFirst && (
+                                <span
+                                  aria-hidden="true"
+                                  className={`absolute top-0 bottom-1/2 w-[2.5px] rounded-full ${
+                                    item.isPassed ? "bg-border" : `opacity-70 ${vis.bgClass}`
+                                  }`}
+                                />
+                              )}
+                              {!isLast && (
+                                <span
+                                  aria-hidden="true"
+                                  className={`absolute top-1/2 bottom-0 w-[2.5px] rounded-full ${
+                                    item.isPassed && !item.isCurrentPosition
+                                      ? "bg-border"
+                                      : `opacity-70 ${vis.bgClass}`
+                                  }`}
+                                />
+                              )}
+                              {primaryCode ? (
+                                <ModeRingBadge
+                                  mode={primaryCode.mode}
+                                  line={lineById[primaryCode.lineId]}
+                                  lineId={primaryCode.lineId}
+                                  stationPrefix={primaryCode.prefix}
+                                  stationNumber={primaryCode.number}
+                                  size="xs"
+                                  className="relative z-10"
+                                />
+                              ) : (
+                                <span
+                                  aria-hidden="true"
+                                  className={`relative z-10 size-2.5 rounded-full border-2 bg-card ${
+                                    item.isPassed ? "border-muted-foreground/50" : vis.borderClass
+                                  }`}
+                                />
                               )}
                             </span>
-                          </span>
-                          <span className="shrink-0 text-right tabular-nums">
-                            <span className="block text-xs font-extrabold text-primary">
-                              {cand.departTime}
-                            </span>
-                            {cand.willReanchor && (
-                              <span className="block text-[10px] font-semibold text-muted-foreground">
-                                → {cand.effectiveDepartTime}
+
+                            <span className="min-w-0 flex-1">
+                              <span
+                                className={`block truncate ${
+                                  item.isCurrentDest || item.isCurrentPosition
+                                    ? "font-bold text-foreground"
+                                    : item.isPassed
+                                      ? "font-medium text-muted-foreground"
+                                      : "font-medium text-foreground"
+                                }`}
+                              >
+                                {item.station.name}
                               </span>
+                            </span>
+
+                            {item.isCurrentPosition && (
+                              <Badge
+                                variant="secondary"
+                                className="h-5 shrink-0 px-1.5 text-[10px] font-bold"
+                              >
+                                Saat ini
+                              </Badge>
                             )}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </>
-            ) : (
+                            {item.isCurrentDest && (
+                              <Badge
+                                variant="default"
+                                className="h-5 shrink-0 px-1.5 text-[10px] font-bold"
+                              >
+                                Tujuan
+                              </Badge>
+                            )}
+
+                            <span
+                              className={`shrink-0 text-[11.5px] tabular-nums ${
+                                item.isPassed
+                                  ? "text-muted-foreground"
+                                  : item.isCurrentDest
+                                    ? "font-bold text-primary"
+                                    : "font-semibold text-muted-foreground"
+                              }`}
+                            >
+                              {item.isPassed
+                                ? item.isCurrentPosition
+                                  ? ""
+                                  : "Lewat"
+                                : item.etaLabel || ""}
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                </div>
+              );
+            })() : (
               <p className="py-3 text-center text-xs text-muted-foreground">
-                Penyesuaian kereta tidak tersedia pada titik perjalanan ini.
+                Penyesuaian perjalanan tidak tersedia pada titik ini.
               </p>
             )}
           </div>
