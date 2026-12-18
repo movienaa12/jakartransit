@@ -577,33 +577,33 @@ export default function QuickOnboardCard({
                             size="xs"
                           />
                           <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="truncate text-xs font-bold text-foreground">
-                                {formatQuickOnboardDirection(grp.corridorLabel)}
+                            <p className="line-clamp-2 text-xs font-bold leading-snug text-foreground">
+                              {formatQuickOnboardDirection(grp.corridorLabel)}
+                            </p>
+                            <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
+                              <span className="flex min-w-0 items-center gap-1">
+                                {grp.nextStopName && (
+                                  <>
+                                    <CornerDownRight
+                                      className="size-3 shrink-0"
+                                      aria-hidden="true"
+                                    />
+                                    <span className="sr-only">Berikutnya </span>
+                                  </>
+                                )}
+                                <span className="min-w-0 truncate">
+                                  {grp.nextStopName || grp.lineName}
+                                </span>
                               </span>
                               {grp.movedTowardNextStop && (
                                 <Badge
                                   variant="secondary"
-                                  className="h-4 shrink-0 px-1.5 text-[10px] font-bold text-primary"
+                                  className="h-4 shrink-0 whitespace-nowrap px-1.5 text-[10px] font-bold text-primary"
                                 >
                                   Searah GPS
                                 </Badge>
                               )}
                             </div>
-                            <p className="flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground">
-                              {grp.nextStopName && (
-                                <CornerDownRight
-                                  className="size-3 shrink-0"
-                                  aria-label="Berikutnya"
-                                />
-                              )}
-                              <span className="truncate">
-                                {grp.nextStopName || grp.lineName}
-                                {grp.nextStopName && grp.lineName
-                                  ? ` · ${grp.lineName.replace("Commuter Line ", "")}`
-                                  : ""}
-                              </span>
-                            </p>
                           </div>
                         </div>
                         <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-primary">

@@ -6387,3 +6387,66 @@ test("Relative ETA handles non-GAPEKA fallback without NaN, detects mid-segment 
   assert.equal(pLeg2.stallStartRelSec, null);
   assert.equal(pLeg2.stalledDurationSec, 0);
 });
+
+test("groupQuickOnboardByCorridor uses pre-continuation Kampung Bandan terminus on krl-C Full Racket and disambiguates Kampung Bandan branches", () => {
+  const loadWin = (rel, marker) => {
+    const txt = fs.readFileSync(new URL(rel, import.meta.url), "utf8");
+    const i = txt.lastIndexOf(marker);
+    const b = txt.indexOf("{", i);
+    return JSON.parse(txt.slice(b, txt.lastIndexOf("}") + 1));
+  };
+  const stById = Object.fromEntries(data.stations.map((s) => [s.id, s]));
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    TRANSIT_DATA: data,
+    TRANSIT_GAPEKA: loadWin("../../js/gapeka.js", "window.TRANSIT_GAPEKA"),
+    TRANSIT_RELASI: loadWin("../../js/relasi.js", "window.TRANSIT_RELASI"),
+    TRANSIT_TIMETABLES: loadWin("../../js/timetables.js", "window.TRANSIT_TIMETABLES"),
+    TRANSIT_PLATFORMS: loadWin("../../js/platforms.js", "window.TRANSIT_PLATFORMS"),
+  };
+  try {
+    const now1540 = { sec: 15 * 3600 + 40 * 60, dow: 5, d: 18, m: 12, y: 2026 };
+    const krlStation = (name) => data.stations.find((s) => s.mode === "krl" && s.name === name);
+    const getC = (name) =>
+      groupQuickOnboardByCorridor(
+        getQuickOnboardOptions(krlStation(name), { stationById: stById, lineById, now: now1540 })
+      ).filter((g) => g.lineId === "krl-C");
+
+    // Tanah Abang arah Duri harus "Angke / Kampung Bandan" (bukan "Angke / Bekasi"),
+    // namun longestOption.stops tetap tersambung Full Racket melewati Kampung Bandan.
+    const thbGroups = getC("Tanah Abang");
+    const thbNorth = thbGroups.find((g) => g.nextStopName === "Duri");
+    const thbSouth = thbGroups.find((g) => g.nextStopName === "BNI City");
+    assert.equal(thbNorth?.corridorLabel, "Angke / Kampung Bandan");
+    assert.equal(thbSouth?.corridorLabel, "Bekasi / Cikarang");
+    assert.ok(
+      thbNorth?.longestOption?.stops?.some((s) => s.station?.name === "Kampung Bandan") &&
+        thbNorth?.longestOption?.stops?.some((s) => s.station?.name === "Klender"),
+      "expected Full Racket continuation stops to remain stitched for tracking"
+    );
+
+    // Angke arah Kampung Bandan & Pasar Senen arah Kemayoran -> "Kampung Bandan" (bukan Bekasi/Cikarang)
+    assert.equal(getC("Angke").find((g) => g.nextStopName === "Kampung Bandan")?.corridorLabel, "Kampung Bandan");
+    assert.equal(getC("Pasar Senen").find((g) => g.nextStopName === "Kemayoran")?.corridorLabel, "Kampung Bandan");
+
+    // Bekasi arah Kranji & Cikarang arah Metland Telagamurni -> "Angke / Kampung Bandan"
+    assert.equal(getC("Bekasi").find((g) => g.nextStopName === "Kranji")?.corridorLabel, "Angke / Kampung Bandan");
+    assert.equal(
+      getC("Cikarang").find((g) => g.nextStopName === "Metland Telagamurni")?.corridorLabel,
+      "Angke / Kampung Bandan"
+    );
+
+    // Kampung Bandan: dua arah Bekasi / Cikarang dibedakan dengan via Manggarai vs via Pasar Senen
+    const kpbGroups = getC("Kampung Bandan");
+    assert.equal(
+      kpbGroups.find((g) => g.nextStopName === "Angke")?.corridorLabel,
+      "Bekasi / Cikarang (via Manggarai)"
+    );
+    assert.equal(
+      kpbGroups.find((g) => g.nextStopName === "Rajawali")?.corridorLabel,
+      "Bekasi / Cikarang (via Pasar Senen)"
+    );
+  } finally {
+    globalThis.window = prevWindow;
+  }
+});

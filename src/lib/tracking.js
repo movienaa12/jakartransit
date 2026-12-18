@@ -4858,6 +4858,20 @@ export function getQuickOnboardOptions(
       const defaultDestStation = stops[stops.length - 1].station;
       if (!defaultDestStation || defaultDestStation.id === station.id) continue;
 
+      const hasStitchedContinuation =
+        Boolean(trip?.continuation?.stops?.length) ||
+        stops.some((s) => Boolean(s?.continuationStop));
+      const preContinuationStops = hasStitchedContinuation
+        ? stops.filter((s) => !s?.continuationStop)
+        : stops;
+      const primaryDestStation =
+        (preContinuationStops.length >= 2
+          ? preContinuationStops[preContinuationStops.length - 1]?.station
+          : null) || defaultDestStation;
+      const primaryTerminusName = hasStitchedContinuation
+        ? bucket.dest || primaryDestStation.name
+        : defaultDestStation.name;
+
       const nextStopObj = stops[1] || null;
       const nextStopStation = nextStopObj?.station || null;
       const segmentMinutes =
@@ -4915,8 +4929,8 @@ export function getQuickOnboardOptions(
         lineId: bucket.lineId,
         line,
         lineName: getLineDisplayName(line) || bucket.lineId,
-        dest: bucket.dest || defaultDestStation.name,
-        terminusName: defaultDestStation.name,
+        dest: bucket.dest || primaryDestStation.name,
+        terminusName: primaryTerminusName,
         viaLabel: bucket.viaLabel,
         departureTime: bestRow.time || safeClockOf(bestRow.depSec),
         departSec: bestRow.depSec,
@@ -4982,6 +4996,8 @@ export function groupQuickOnboardByCorridor(options = [], { targetDestId = null 
         options: [],
         terminiSet: new Set(),
         termini: [],
+        termMaxLen: new Map(),
+        viaSet: new Set(),
         movedTowardNextStop: false,
         onRailCorridor: false,
         corridorBadge: null,
@@ -4996,10 +5012,33 @@ export function groupQuickOnboardByCorridor(options = [], { targetDestId = null 
     } else if (!bucket.corridorBadge && opt.corridorBadge) {
       bucket.corridorBadge = opt.corridorBadge;
     }
-    const term = opt.terminusName || opt.dest || "";
-    if (term && !bucket.terminiSet.has(term)) {
-      bucket.terminiSet.add(term);
-      bucket.termini.push(term);
+    const viaRaw = String(opt.viaLabel || "").trim();
+    if (viaRaw && viaRaw.toLowerCase() !== "langsung") {
+      bucket.viaSet.add(viaRaw);
+    }
+    // Untuk kereta Full Racket yang disambung melewati hub (mis. Kampung Bandan -> Bekasi/Cikarang),
+    // gunakan tujuan sebelum sambungan agar label koridor tidak menyesatkan arah perjalanan.
+    const hasStitchedContinuation =
+      Boolean(opt.continuation?.stops?.length) ||
+      opt.stops.some((s) => Boolean(s?.continuationStop));
+    const preContStops = hasStitchedContinuation
+      ? opt.stops.filter((s) => !s?.continuationStop)
+      : opt.stops;
+    const term = hasStitchedContinuation
+      ? opt.dest ||
+        preContStops[preContStops.length - 1]?.station?.name ||
+        opt.terminusName ||
+        ""
+      : opt.terminusName || opt.dest || "";
+    const termStopLen = preContStops.length >= 2 ? preContStops.length : opt.stops.length;
+    if (term) {
+      if (!bucket.terminiSet.has(term)) {
+        bucket.terminiSet.add(term);
+        bucket.termini.push(term);
+      }
+      if (termStopLen > (bucket.termMaxLen.get(term) || 0)) {
+        bucket.termMaxLen.set(term, termStopLen);
+      }
     }
   }
 
@@ -5037,18 +5076,15 @@ export function groupQuickOnboardByCorridor(options = [], { targetDestId = null 
 
     // Urutkan label terminus: ambil 2 terminus paling representatif (terpanjang dulu agar Bekasi / Cikarang rapi)
     const terminiRanked = Array.from(b.termini).sort((a, c) => {
-      const lenA = Math.max(
-        ...b.options.filter((o) => (o.terminusName || o.dest) === a).map((o) => o.stops.length)
-      );
-      const lenC = Math.max(
-        ...b.options.filter((o) => (o.terminusName || o.dest) === c).map((o) => o.stops.length)
-      );
+      const lenA = b.termMaxLen.get(a) || 0;
+      const lenC = b.termMaxLen.get(c) || 0;
       return lenA - lenC || a.localeCompare(c, "id");
     });
     const corridorLabel =
       terminiRanked.length > 1
         ? terminiRanked.slice(-2).join(" / ")
         : terminiRanked[0] || primaryOption.dest || b.lineName;
+    const singleVia = b.viaSet.size === 1 ? Array.from(b.viaSet)[0] : "";
 
     groups.push({
       key: b.key,
@@ -5058,6 +5094,7 @@ export function groupQuickOnboardByCorridor(options = [], { targetDestId = null 
       nextStop: b.nextStop,
       nextStopName: b.nextStopName,
       corridorLabel,
+      viaLabel: singleVia,
       termini: terminiRanked,
       movedTowardNextStop: b.movedTowardNextStop,
       onRailCorridor: b.onRailCorridor,
@@ -5069,6 +5106,27 @@ export function groupQuickOnboardByCorridor(options = [], { targetDestId = null 
       shortTurnWarning,
       shortTurnStopId,
     });
+  }
+
+  // Jika ada 2+ arah pada lin yang sama dengan corridorLabel identik (mis. Kampung Bandan ke Bekasi/Cikarang
+  // via Manggarai vs via Pasar Senen), tambahkan penanda via agar pengguna tidak bingung memilih arah.
+  const labelBuckets = new Map();
+  for (const g of groups) {
+    const lk = `${g.lineId}|${g.corridorLabel.toLowerCase()}`;
+    const arr = labelBuckets.get(lk) || [];
+    arr.push(g);
+    labelBuckets.set(lk, arr);
+  }
+  for (const sameGroups of labelBuckets.values()) {
+    if (sameGroups.length < 2) continue;
+    const distinctVias = new Set(sameGroups.map((g) => g.viaLabel).filter(Boolean));
+    if (distinctVias.size >= 2) {
+      for (const g of sameGroups) {
+        if (g.viaLabel && !g.corridorLabel.toLowerCase().includes(g.viaLabel.toLowerCase())) {
+          g.corridorLabel = `${g.corridorLabel} (${g.viaLabel})`;
+        }
+      }
+    }
   }
 
   groups.sort((a, b) => {
