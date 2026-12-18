@@ -37,9 +37,11 @@ jakartransit/
 │   ├── index.css               # token warna shadcn, gaya peta & marker
 │   ├── components/             # RoutePlanner, DetailPanels, QuickOnboardCard, NearbyRadarCard, ui/
 │   └── lib/
-│       ├── transit.js          # data, pencarian, papan jadwal, routing & tarif
+│       ├── geo.js              # helper geometri murni tanpa dependensi (haversine, snap polyline)
+│       ├── transitCore.js      # domain transit inti: data, pencarian, papan jadwal, routing & tarif
 │       ├── tracking.js         # live GPS tracking, Quick Onboard, PIDS, snapshot
 │       ├── simulation.js       # simulasi perjalanan & panduan langkah demi langkah
+│       ├── transit.js          # barrel publik asiklik (geo + transitCore + tracking + simulation)
 │       ├── map.js              # kontroler MapLibre GL (2D/3D, layer, marker)
 │       ├── transit.test.js     # unit test domain transit & tracking
 │       └── map.test.js         # unit test kontroler peta

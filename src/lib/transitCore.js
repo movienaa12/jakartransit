@@ -1,4 +1,4 @@
-import { snapPointToPolylines } from "./tracking.js";
+import { haversineMeters, snapPointToPolylines } from "./geo.js";
 // Utilitas data transit, pencarian, papan jadwal (Gapeka 2026 / GTFS TJ / KCI / MRT-LRT),
 // dan perencana rute Dari -> Tujuan (Dijkstra lintas moda + jalan kaki transfer).
 
@@ -34,7 +34,7 @@ export function isPlangMode(mode) {
 }
 
 // Ikon transportasi umum mengacu pada Material Icons Google Maps (viewBox 0 0 24 24)
-export const MODE_ICON_PATH = {
+const MODE_ICON_PATH = {
   // directions_transit (ikon umum transportasi publik Google Maps)
   all: "M12 2c-4 0-8 .5-8 4v9.5C4 17.43 5.57 19 7.5 19L6 20.5v.5h12v-.5L16.5 19c1.93 0 3.5-1.57 3.5-3.5V6c0-3.5-3.58-4-8-4zM7.5 17c-.83 0-1.5-.67-1.5-1.5S6.67 14 7.5 14s1.5.67 1.5 1.5S8.33 17 7.5 17zm3.5-6H6V6h5v5zm5.5 6c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm1.5-6h-5V6h5v5z",
   // directions_subway (MRT / Metro)
@@ -1020,14 +1020,14 @@ const KRL_ALIAS_TO_ID = {
   merak: "krl-LM",
 };
 
-export function resolveKrlMeta(id) {
+function resolveKrlMeta(id) {
   if (!id) return null;
   if (KRL_LINE_META[id]) return KRL_LINE_META[id];
   const alias = KRL_ALIAS_TO_ID[String(id).toLowerCase()];
   return alias ? KRL_LINE_META[alias] : null;
 }
 
-export const KRL_PRIMARY_LEGEND = [
+const KRL_PRIMARY_LEGEND = [
   "krl-B",
   "krl-C",
   "krl-R",
@@ -1040,7 +1040,7 @@ export const KRL_PRIMARY_LEGEND = [
 
 // Penomoran stasiun resmi per lin (standar KAI Commuter, MRT Jakarta, LRT Jabodebek & LRT Jakarta).
 // Kunci berupa nama stasiun ternormalisasi (huruf kecil tanpa tanda baca) -> [prefiks, nomor 2 digit].
-export const STATION_NUMBERING = {
+const STATION_NUMBERING = {
   "krl-B": {
     "jakarta kota": ["B", "01"],
     jayakarta: ["B", "02"],
@@ -2091,7 +2091,7 @@ export function sortLines(a, b) {
   return getLineDisplayName(a).localeCompare(getLineDisplayName(b));
 }
 
-export function shortRef(line) {
+function shortRef(line) {
   const r = line.ref || "";
   if (
     line.mode === "tj" ||
@@ -2105,17 +2105,6 @@ export function shortRef(line) {
     return r;
   }
   return r.length > 4 ? r.slice(0, 4) : r;
-}
-
-export function haversineMeters(a, b) {
-  const R = 6371000;
-  const rad = Math.PI / 180;
-  const dLat = (b.lat - a.lat) * rad;
-  const dLng = (b.lng - a.lng) * rad;
-  const x =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(x));
 }
 
 export function buildSearchIndex(data) {
@@ -4228,7 +4217,7 @@ function normPlatformDest(name) {
   return PLATFORM_DEST_ALIASES[n] || n;
 }
 
-export function resolveStationPlatform(stationId, lineId, dest, viaKey = "", lineById = null) {
+function resolveStationPlatform(stationId, lineId, dest, viaKey = "", lineById = null) {
   const P = typeof window !== "undefined" ? window.TRANSIT_PLATFORMS : null;
   const rules = P?.stations?.[stationId];
   if (!rules || !rules.length) return "";
@@ -5560,7 +5549,7 @@ function isKrlJabodetabekFare(info) {
   return info?.id === "krl";
 }
 
-export function estimateLegFare(leg, departInfo = null) {
+function estimateLegFare(leg, departInfo = null) {
   if (!leg || leg.type !== "ride") return null;
   const info = getLineFareInfo(leg.line, leg.line?.mode);
   const first = leg.stops?.[0];
@@ -5869,5 +5858,4 @@ export function estimateRouteFare(route, departInfo = null) {
 }
 
 
-export * from "./tracking.js";
-export * from "./simulation.js";
+

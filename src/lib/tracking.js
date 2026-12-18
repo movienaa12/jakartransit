@@ -1,5 +1,9 @@
 // Modul live GPS tracking, quick onboard, transit handoff, dan radar stasiun terdekat.
 import {
+  haversineMeters,
+  snapPointToPolylines,
+} from "./geo.js";
+import {
   clockOf,
   extractLegPath,
   getDepartureTripStops,
@@ -11,7 +15,6 @@ import {
   getLineVisual,
   getRouteDayDepartures,
   getStationBoard,
-  haversineMeters,
   hopMinutes,
   isBusMode,
   isStationOperational,
@@ -20,7 +23,7 @@ import {
   normalize,
   nowWIB,
   sortLines,
-} from "./transit.js";
+} from "./transitCore.js";
 
 /* ───────── Pemisahan Mode Jadwal (Schedule Filter) & Live GPS Tracking ───────── */
 
@@ -32,31 +35,30 @@ export const SCHEDULE_PERIOD_RANGES = {
 };
 
 export const GPS_LOW_ACCURACY_METERS = 150;
-export const GPS_ARRIVAL_RADIUS_METERS = 250;
-export const GPS_CORRIDOR_MAX_METERS = 3000;
+const GPS_ARRIVAL_RADIUS_METERS = 250;
+const GPS_CORRIDOR_MAX_METERS = 3000;
 export const GPS_TRANSIT_RADIUS_METERS = 350;
 export const GPS_TRANSIT_AUTO_ADVANCE_METERS = 180;
-export const GPS_TRANSIT_APPROACH_METERS = 1500;
+const GPS_TRANSIT_APPROACH_METERS = 1500;
 export const GPS_HUB_TRANSIT_RADIUS_METERS = 300;
 export const GPS_HUB_DEPART_HYSTERESIS_METERS = 200;
-export const GPS_SNAP_TOLERANCE_METERS = 250;
 export const GPS_SOFT_SNAP_MAX_METERS = 45;
 export const GPS_STATION_PASS_RADIUS_METERS = 200;
-export const QUICK_ONBOARD_GRACE_WINDOW_SEC = 120;
+const QUICK_ONBOARD_GRACE_WINDOW_SEC = 120;
 export const GPS_SPEED_STOP_THRESHOLD_KMH = 4;
 export const GPS_SPEED_MAX_KMH = 110;
-export const GPS_SPEED_WINDOW_SIZE = 4;
-export const GPS_SPEED_MIN_DT_SEC = 1;
-export const GPS_SPEED_MAX_DT_SEC = 120;
-export const GPS_SPEED_ETA_MIN_KMH = 10;
-export const GPS_SPEED_ETA_BLEND_WEIGHT = 0.35;
-export const GPS_STALL_SPEED_THRESHOLD_KMH = 5;
+const GPS_SPEED_WINDOW_SIZE = 4;
+const GPS_SPEED_MIN_DT_SEC = 1;
+const GPS_SPEED_MAX_DT_SEC = 120;
+const GPS_SPEED_ETA_MIN_KMH = 10;
+const GPS_SPEED_ETA_BLEND_WEIGHT = 0.35;
+const GPS_STALL_SPEED_THRESHOLD_KMH = 5;
 export const GPS_STALL_MIN_DURATION_SEC = 50;
 export const GPS_STALL_MAX_ACCURACY_METERS = 65;
-export const GPS_WALK_MAX_SPEED_KMH = 6.5;
-export const GPS_WALK_OFF_ROUTE_METERS = 55;
-export const GPS_WALK_HYSTERESIS_SEC = 15;
-export const QUICK_ONBOARD_HIGH_SPEED_RAIL_KMH = 40;
+const GPS_WALK_MAX_SPEED_KMH = 6.5;
+const GPS_WALK_OFF_ROUTE_METERS = 55;
+const GPS_WALK_HYSTERESIS_SEC = 15;
+const QUICK_ONBOARD_HIGH_SPEED_RAIL_KMH = 40;
 
 export function formatGpsSpeedLabel(speedKmh) {
   if (!Number.isFinite(speedKmh) || speedKmh < 0) return null;
@@ -511,99 +513,11 @@ export function softSnapGpsToRouteSegment(
   };
 }
 
-export function snapPointToPolylines(
-  point,
-  polylines,
-  { maxDistanceMeters = GPS_SNAP_TOLERANCE_METERS } = {}
-) {
-  const rawLat = point?.lat;
-  const rawLng = point?.lng;
-  if (!Number.isFinite(rawLat) || !Number.isFinite(rawLng)) {
-    return {
-      lat: rawLat,
-      lng: rawLng,
-      snapped: false,
-      distanceMeters: null,
-      rawLat,
-      rawLng,
-    };
-  }
-
-  // Terima baik satu polyline ([[lat, lng], ...]) maupun kumpulan polylines ([[[lat, lng], ...], ...])
-  const list =
-    Array.isArray(polylines) && polylines.length > 0
-      ? typeof polylines[0]?.[0] === "number"
-        ? [polylines]
-        : polylines
-      : [];
-
-  let bestDist = Infinity;
-  let bestLat = rawLat;
-  let bestLng = rawLng;
-
-  for (const poly of list) {
-    if (!Array.isArray(poly) || poly.length < 2) continue;
-    for (let i = 0; i < poly.length - 1; i++) {
-      const a = poly[i];
-      const b = poly[i + 1];
-      if (
-        !Array.isArray(a) ||
-        !Array.isArray(b) ||
-        !Number.isFinite(a[0]) ||
-        !Number.isFinite(a[1]) ||
-        !Number.isFinite(b[0]) ||
-        !Number.isFinite(b[1])
-      ) {
-        continue;
-      }
-      const aLat = a[0];
-      const aLng = a[1];
-      const bLat = b[0];
-      const bLng = b[1];
-      const cosLat = Math.cos((aLat * Math.PI) / 180);
-      const bx = (bLng - aLng) * cosLat;
-      const by = bLat - aLat;
-      const px = (rawLng - aLng) * cosLat;
-      const py = rawLat - aLat;
-      const lenSq = bx * bx + by * by;
-      const t = lenSq > 0 ? Math.max(0, Math.min(1, (px * bx + py * by) / lenSq)) : 0;
-      const projLat = aLat + t * (bLat - aLat);
-      const projLng = aLng + t * (bLng - aLng);
-      const d = haversineMeters({ lat: rawLat, lng: rawLng }, { lat: projLat, lng: projLng });
-      if (d < bestDist) {
-        bestDist = d;
-        bestLat = projLat;
-        bestLng = projLng;
-      }
-    }
-  }
-
-  if (Number.isFinite(bestDist) && bestDist <= maxDistanceMeters) {
-    return {
-      lat: bestLat,
-      lng: bestLng,
-      snapped: true,
-      distanceMeters: Math.round(bestDist),
-      rawLat,
-      rawLng,
-    };
-  }
-
-  return {
-    lat: rawLat,
-    lng: rawLng,
-    snapped: false,
-    distanceMeters: Number.isFinite(bestDist) ? Math.round(bestDist) : null,
-    rawLat,
-    rawLng,
-  };
-}
-
 export function isSchedulePeriod(filter) {
   return Boolean(filter && Object.prototype.hasOwnProperty.call(SCHEDULE_PERIOD_RANGES, filter));
 }
 
-export function parseClockToSec(clockStr) {
+function parseClockToSec(clockStr) {
   if (typeof clockStr !== "string") return null;
   const m = clockStr.trim().match(/^(\d{1,2})[:.](\d{2})(?:\+(\d+))?$/);
   if (!m) return null;
@@ -1305,8 +1219,8 @@ export function getTransitHandoffDepartures(
 
 export const HUB_TRANSIT_MAX_FUTURE_MINUTES = 30;
 export const HUB_TRANSIT_PREVIEW_MAX_STOPS = 2;
-export const OFFICIAL_HUB_CROSS_MODE_MAX_METERS = 550;
-export const GPS_HUB_CRUISE_SPEED_KMH = 15;
+const OFFICIAL_HUB_CROSS_MODE_MAX_METERS = 550;
+const GPS_HUB_CRUISE_SPEED_KMH = 15;
 
 export function getOfficialCrossModePartners(
   station,
@@ -1711,7 +1625,7 @@ function toOpSec(sec) {
   return norm < 4 * 3600 ? norm + 86400 : norm;
 }
 
-export function resolveActiveTrainAnchor(session, progress = null) {
+function resolveActiveTrainAnchor(session, progress = null) {
   if (!session || !Array.isArray(session.stops) || session.stops.length < 2) return null;
   if (progress?.isArrived) return null;
 
@@ -3671,10 +3585,10 @@ export function evaluateTrackingProgress(
   };
 }
 
-export const TRACKING_MAX_FUTURE_MINUTES = 120;
-export const TRACKING_MAX_PAST_MINUTES = 45;
+const TRACKING_MAX_FUTURE_MINUTES = 120;
+const TRACKING_MAX_PAST_MINUTES = 45;
 export const TRACKING_SNAPSHOT_STORAGE_KEY = "ptj-tracking-session-v1";
-export const TRACKING_SNAPSHOT_VERSION = 1;
+const TRACKING_SNAPSHOT_VERSION = 1;
 export const TRACKING_SNAPSHOT_MAX_AGE_MS = 4 * 60 * 60 * 1000;
 
 export function serializeTrackingSnapshot(
@@ -4249,19 +4163,19 @@ export function resolveTrackableRoute(
 
 /* ───────────────── Quick Onboard ("Sudah di transportasi") ───────────────── */
 
-export const QUICK_ONBOARD_MAX_STATION_METERS = 1500;
-export const QUICK_ONBOARD_CORRIDOR_MAX_METERS = 150;
-export const QUICK_ONBOARD_RAIL_MAX_METERS = 2500;
-export const QUICK_ONBOARD_BRT_MAX_METERS = 900;
-export const QUICK_ONBOARD_FEEDER_MAX_METERS = 350;
-export const QUICK_ONBOARD_CLUSTER_RADIUS_METERS = 600;
-export const QUICK_ONBOARD_CLUSTER_DELTA_METERS = 350;
-export const QUICK_ONBOARD_CLUSTER_MAX_STATIONS = 6;
-export const QUICK_ONBOARD_WINDOW_MINUTES = 15;
-export const QUICK_ONBOARD_RECENT_PAST_MINUTES = 12;
-export const QUICK_ONBOARD_FALLBACK_MINUTES = 60;
-export const QUICK_ONBOARD_DEPARTED_MIN_METERS = 180;
-export const QUICK_ONBOARD_DEPARTED_TOLERANCE_MINUTES = 6;
+const QUICK_ONBOARD_MAX_STATION_METERS = 1500;
+const QUICK_ONBOARD_CORRIDOR_MAX_METERS = 150;
+const QUICK_ONBOARD_RAIL_MAX_METERS = 2500;
+const QUICK_ONBOARD_BRT_MAX_METERS = 900;
+const QUICK_ONBOARD_FEEDER_MAX_METERS = 350;
+const QUICK_ONBOARD_CLUSTER_RADIUS_METERS = 600;
+const QUICK_ONBOARD_CLUSTER_DELTA_METERS = 350;
+const QUICK_ONBOARD_CLUSTER_MAX_STATIONS = 6;
+const QUICK_ONBOARD_WINDOW_MINUTES = 15;
+const QUICK_ONBOARD_RECENT_PAST_MINUTES = 12;
+const QUICK_ONBOARD_FALLBACK_MINUTES = 60;
+const QUICK_ONBOARD_DEPARTED_MIN_METERS = 180;
+const QUICK_ONBOARD_DEPARTED_TOLERANCE_MINUTES = 6;
 
 const QUICK_ONBOARD_RAIL_CORRIDOR_MODES = new Set([
   "krl",
@@ -5593,9 +5507,9 @@ export function buildQuickOnboardRoute(option, destStationId = null) {
 
 /* ───────────────── Radar Stasiun Terdekat (Papan Keberangkatan Instan) ───────────────── */
 
-export const NEARBY_RADAR_SECONDARY_MAX_METERS = 600;
-export const NEARBY_RADAR_MULTIMODE_MAX_METERS = 2000;
-export const NEARBY_RADAR_DEFAULT_LIMIT = 4;
+const NEARBY_RADAR_SECONDARY_MAX_METERS = 600;
+const NEARBY_RADAR_MULTIMODE_MAX_METERS = 2000;
+const NEARBY_RADAR_DEFAULT_LIMIT = 4;
 
 export function findNearbyRadarStations(
   stations,

@@ -1,13 +1,13 @@
 // Modul simulasi perjalanan & panduan naik transportasi umum.
+import { haversineMeters } from "./geo.js";
 import {
   estimateRouteFare,
   extractLegPath,
   formatRupiah,
   getLineDisplayName,
   getLineFareInfo,
-  haversineMeters,
   MODE_META,
-} from "./transit.js";
+} from "./transitCore.js";
 
 /* ───────────────── Simulasi Panduan Naik Transportasi Umum ───────────────── */
 
