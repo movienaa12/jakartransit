@@ -4106,6 +4106,11 @@ export default function App() {
               : activeTrackingSession.departureTime;
 
             if (activeTrackingSession.isSimulation && simState.active) {
+              const simStopStatus = getTrackingStopStatus(
+                activeTrackingSession,
+                trackingProgress,
+                simState
+              );
               const nextName =
                 trackingProgress.nextStop?.stationName ||
                 trackingProgress.currentStop?.stationName ||
@@ -4122,12 +4127,28 @@ export default function App() {
                 <div
                   role="region"
                   aria-label="Kontrol simulasi perjalanan"
-                  className="absolute right-16 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-3 z-20 max-w-sm space-y-2 rounded-2xl border border-border/80 bg-card/95 px-3 py-2.5 shadow-lg backdrop-blur-md md:top-3 md:right-auto md:bottom-auto md:left-3"
+                  className="absolute right-16 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-3 z-20 max-h-[min(56dvh,420px)] max-w-sm space-y-2 overflow-y-auto overscroll-contain rounded-2xl border border-border/80 bg-card/95 px-3 py-2.5 shadow-lg backdrop-blur-md md:top-3 md:right-auto md:bottom-auto md:left-3"
                 >
-                  <div className="flex items-baseline justify-between gap-2">
-                    <p className="flex min-w-0 items-center gap-1 text-xs font-extrabold text-foreground">
+                  <button
+                    type="button"
+                    aria-expanded={showHudDetails}
+                    aria-label="Tampilkan detail progres simulasi"
+                    onClick={() => setShowHudDetails((v) => !v)}
+                    className="-mx-1 flex w-[calc(100%+0.5rem)] cursor-pointer items-baseline justify-between gap-2 rounded-xl px-1 py-0.5 text-left transition-colors hover:bg-muted/60"
+                  >
+                    <span className="flex min-w-0 items-center gap-1.5 text-xs font-extrabold text-foreground">
                       {simState.progress >= 0.999 ? (
                         <span className="truncate">Tiba · {hudDestName}</span>
+                      ) : simStopStatus.isStoppedAtStation ? (
+                        <>
+                          <span
+                            aria-hidden="true"
+                            className="size-2 shrink-0 rounded-full bg-primary animate-pulse motion-reduce:animate-none"
+                          />
+                          <span className="truncate text-primary">
+                            Berhenti di {simStopStatus.stationName}
+                          </span>
+                        </>
                       ) : (
                         <>
                           <CornerDownRight
@@ -4137,12 +4158,36 @@ export default function App() {
                           <span className="truncate">{nextName}</span>
                         </>
                       )}
-                    </p>
-                    <span className="shrink-0 text-[11px] font-semibold tabular-nums text-muted-foreground">
-                      {remCount !== null && remCount > 0 ? `${remCount} ${stopUnitLabel} · ` : ""}
-                      {trackingProgress.etaTime ? `~${trackingProgress.etaTime}` : activeTrackingSession.arriveTime}
                     </span>
-                  </div>
+                    <span className="flex shrink-0 items-center gap-1 text-[11px] font-semibold tabular-nums text-muted-foreground">
+                      <span>
+                        {remCount !== null && remCount > 0 ? `${remCount} ${stopUnitLabel} · ` : ""}
+                        {trackingProgress.etaTime ? `~${trackingProgress.etaTime}` : activeTrackingSession.arriveTime}
+                      </span>
+                      {showHudDetails ? (
+                        <ChevronUp className="size-3.5 shrink-0" aria-hidden="true" />
+                      ) : (
+                        <ChevronDown className="size-3.5 shrink-0" aria-hidden="true" />
+                      )}
+                    </span>
+                  </button>
+
+                  {showHudDetails && (
+                    <div className="space-y-1.5 rounded-xl bg-muted/50 px-2.5 py-2 text-[11px] text-muted-foreground">
+                      {scheduleIdentity && (
+                        <p className="truncate font-semibold tabular-nums text-foreground">
+                          {scheduleIdentity}
+                        </p>
+                      )}
+                      <MiniPidsRouteStrip
+                        session={activeTrackingSession}
+                        progress={trackingProgress}
+                        stationById={stationById}
+                        isStoppedAtStation={simStopStatus.isStoppedAtStation}
+                        compact
+                      />
+                    </div>
+                  )}
 
                   <div className="flex items-center justify-between gap-1.5">
                     <div className="flex items-center gap-1.5">

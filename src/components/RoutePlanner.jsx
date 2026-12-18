@@ -426,9 +426,10 @@ export function MiniPidsRouteStrip({
   compact = false,
   className = "",
 }) {
-  const win = buildPidsRouteStripWindow(session, progress, { maxStops: 5 });
+  const win = buildPidsRouteStripWindow(session, progress, { maxStops: compact ? 4 : 5 });
   if (!win || !win.items.length) return null;
 
+  const isStalled = Boolean(progress?.isStalled);
   const vis = win.line ? getLineVisual(win.line, win.line.mode) : null;
   const lineBgStyle = vis?.varName ? { backgroundColor: `var(${vis.varName})` } : undefined;
   const lineBorderStyle = vis?.varName ? { borderColor: `var(${vis.varName})` } : undefined;
@@ -438,7 +439,7 @@ export function MiniPidsRouteStrip({
     <div
       role="region"
       aria-label="Strip progres pemberhentian"
-      className={`rounded-xl border border-border/70 bg-card/90 ${
+      className={`overflow-hidden rounded-xl border border-border/70 bg-card/90 ${
         compact ? "px-2 py-2" : "px-2.5 py-2.5"
       } ${className}`}
     >
@@ -497,15 +498,19 @@ export function MiniPidsRouteStrip({
                     aria-current="step"
                     className="relative z-10 flex size-3.5 items-center justify-center"
                   >
-                    {!progress?.isArrived && (
+                    {!progress?.isArrived && !isStalled && (
                       <span
                         aria-hidden="true"
                         className="absolute inline-flex size-full animate-ping rounded-full bg-primary/45 motion-reduce:animate-none"
                       />
                     )}
                     <span
-                      className={`relative inline-flex size-3 rounded-full border-2 border-card bg-primary shadow-2xs ${
-                        isStoppedAtStation ? "ring-2 ring-primary/35" : ""
+                      className={`relative inline-flex size-3 rounded-full border-2 border-card shadow-2xs ${
+                        isStalled
+                          ? "bg-status-warn"
+                          : isStoppedAtStation
+                            ? "bg-primary ring-2 ring-primary/35"
+                            : "bg-primary"
                       }`}
                     />
                   </span>
@@ -567,7 +572,8 @@ export function MiniPidsRouteStrip({
 
       {win.remainingAfterWindow > 0 && (
         <p className="mt-1.5 border-t border-border/50 pt-1 text-right text-[10px] font-medium tabular-nums text-muted-foreground">
-          +{win.remainingAfterWindow} lagi menuju {shortPidsStopName(win.destinationName)}
+          +{win.remainingAfterWindow} lagi menuju {win.isTransferEnd ? "transit " : ""}
+          {shortPidsStopName(win.destinationName)}
         </p>
       )}
     </div>

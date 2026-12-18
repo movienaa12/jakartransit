@@ -6586,3 +6586,142 @@ test("serializeTrackingSnapshot and restoreTrackingSnapshot preserve directionId
   assert.equal(restoredLegacy.session.shortTurnWarning, null);
   assert.equal(restoredLegacy.session.corridorStops, null);
 });
+
+test("getTrackingStopStatus never overrides Tertahan and buildPidsRouteStripWindow handles start, end, short, and multi-leg routes cleanly", () => {
+  const from = byName("Lebak Bulus");
+  const to = byName("Bundaran HI");
+  const route = findRoute(data, from.id, to.id);
+  const session = createTrackingSession(route, { nowSec: 8 * 3600 });
+  assert.ok(session && session.stops.length >= 10);
+
+  // Tertahan (isStalled) tidak boleh ditimpa menjadi "Berhenti di"
+  const stalledStatus = getTrackingStopStatus(session, {
+    passedStopIndex: 3,
+    activeLegIndex: 0,
+    currentStop: session.stops[3],
+    nextStop: session.stops[4],
+    isArrived: false,
+    isStalled: true,
+    distanceToNearestMeters: 80,
+    arrivedStopIdx: 3,
+  });
+  assert.equal(stalledStatus.isStoppedAtStation, false);
+  assert.equal(stalledStatus.stationName, null);
+
+  // Awal rute (belum ada stop terlewati) + mode compact (maxStops: 4)
+  const startWin = buildPidsRouteStripWindow(
+    session,
+    { passedStopIndex: 0, activeLegIndex: 0, isArrived: false },
+    { maxStops: 4 }
+  );
+  assert.equal(startWin.items.length, 4);
+  assert.deepEqual(
+    startWin.items.map((x) => x.status),
+    ["current", "next", "upcoming", "upcoming"]
+  );
+
+  // Akhir rute: sisa 1 stop -> hanya 1 terlewati + saat ini + tujuan (tanpa tumpukan stop lama)
+  const lastIdx = session.stops.length - 1;
+  const nearEndWin = buildPidsRouteStripWindow(
+    session,
+    { passedStopIndex: lastIdx - 1, activeLegIndex: 0, isArrived: false },
+    { maxStops: 5 }
+  );
+  assert.deepEqual(
+    nearEndWin.items.map((x) => x.status),
+    ["passed", "current", "next"]
+  );
+  assert.equal(nearEndWin.items[2].isDestination, true);
+  assert.equal(nearEndWin.remainingAfterWindow, 0);
+
+  // Akhir rute tiba (sisa 0 stop)
+  const arrivedWin = buildPidsRouteStripWindow(
+    session,
+    { passedStopIndex: lastIdx, activeLegIndex: 0, isArrived: true },
+    { maxStops: 5 }
+  );
+  assert.deepEqual(
+    arrivedWin.items.map((x) => x.status),
+    ["passed", "current"]
+  );
+  assert.equal(arrivedWin.items[1].isDestination, true);
+
+  // Rute pendek (<= 2 stop) tanpa titik dobel
+  const twoStops = route.legs[0].stops.slice(0, 2);
+  const shortRoute = {
+    sameStation: false,
+    from: twoStops[0],
+    to: twoStops[1],
+    departSec: 8 * 3600,
+    departTime: "08:00",
+    arriveSec: 8 * 3600 + 180,
+    arriveTime: "08:03",
+    legs: [{ type: "ride", line: route.legs[0].line, stops: twoStops, minutes: 3 }],
+  };
+  const shortSession = createTrackingSession(shortRoute, { nowSec: 8 * 3600 });
+  const shortWin = buildPidsRouteStripWindow(
+    shortSession,
+    { passedStopIndex: 0, activeLegIndex: 0, isArrived: false },
+    { maxStops: 5 }
+  );
+  assert.equal(shortWin.items.length, 2);
+  assert.deepEqual(
+    shortWin.items.map((x) => x.status),
+    ["current", "next"]
+  );
+  assert.notEqual(shortWin.items[0].stationId, shortWin.items[1].stationId);
+
+  // Multi-leg: jendela PIDS hanya menampilkan leg berjalan tanpa mencampur/menduplikasi simpul lintas leg
+  const krlC = data.lines.find((l) => l.id === "krl-C");
+  const krlB = data.lines.find((l) => l.id === "krl-B");
+  const krlByName = (n) => data.stations.find((s) => s.mode === "krl" && s.name === n);
+  const thb = krlByName("Tanah Abang");
+  const sud = krlByName("Sudirman");
+  const mri = krlByName("Manggarai");
+  const tbt = krlByName("Tebet");
+  const cwg = krlByName("Cawang");
+  assert.ok(krlC && krlB && thb && sud && mri && tbt && cwg);
+
+  const multiRoute = {
+    sameStation: false,
+    from: thb,
+    to: cwg,
+    departSec: 8 * 3600,
+    departTime: "08:00",
+    arriveSec: 8 * 3600 + 20 * 60,
+    arriveTime: "08:20",
+    transfers: 1,
+    legs: [
+      { type: "ride", line: krlC, stops: [thb, sud, mri], minutes: 10 },
+      { type: "ride", line: krlB, stops: [mri, tbt, cwg], minutes: 10 },
+    ],
+  };
+  const multiSession = createTrackingSession(multiRoute, { nowSec: 8 * 3600 });
+  const leg0Win = buildPidsRouteStripWindow(
+    multiSession,
+    { passedStopIndex: 1, activeLegIndex: 0, isArrived: false },
+    { maxStops: 5 }
+  );
+  assert.equal(leg0Win.line?.id, "krl-C");
+  assert.deepEqual(
+    leg0Win.items.map((x) => x.stationName),
+    ["Tanah Abang", "Sudirman", "Manggarai"]
+  );
+  assert.equal(leg0Win.isTransferEnd, true);
+  assert.equal(leg0Win.items[2].isTransfer, true);
+  assert.equal(leg0Win.items[2].isLegEnd, true);
+
+  const leg1Win = buildPidsRouteStripWindow(
+    multiSession,
+    { passedStopIndex: 2, activeLegIndex: 1, isArrived: false },
+    { maxStops: 5 }
+  );
+  assert.equal(leg1Win.line?.id, "krl-B");
+  assert.deepEqual(
+    leg1Win.items.map((x) => x.stationName),
+    ["Manggarai", "Tebet", "Cawang"]
+  );
+  assert.equal(leg1Win.isTransferEnd, false);
+  assert.equal(leg1Win.items[0].status, "current");
+  assert.equal(leg1Win.items[2].isDestination, true);
+});

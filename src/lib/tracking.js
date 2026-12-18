@@ -5625,7 +5625,7 @@ export function buildNearbyDepartureRoute(
 
 // Deteksi status "Berhenti di" saat armada berada dalam radius stasiun/halte atau fase dwell simulasi.
 export function getTrackingStopStatus(session, progress, simState = null) {
-  if (!session || !progress || progress.isArrived) {
+  if (!session || !progress || progress.isArrived || progress.isStalled) {
     return { isStoppedAtStation: false, stationName: null, stopIndex: null };
   }
   const stops = session.stops || [];
@@ -5719,23 +5719,19 @@ export function getTrackingStopStatus(session, progress, simState = null) {
   return { isStoppedAtStation: false, stationName: null, stopIndex: null };
 }
 
-// Susun jendela kompak 4–5 pemberhentian aktif untuk Mini Linear PIDS Route Strip.
+// Susun jendela kompak 4–5 pemberhentian aktif dari leg berjalan untuk Mini Linear PIDS Route Strip.
 export function buildPidsRouteStripWindow(session, progress, { maxStops = 5 } = {}) {
   const stops = session?.stops;
   if (!Array.isArray(stops) || stops.length < 2) return null;
 
   const limit = Math.max(2, Math.min(5, maxStops));
-  const lastIdx = stops.length - 1;
-  const rawIdx = progress?.isArrived
-    ? lastIdx
+  const lastGlobalIdx = stops.length - 1;
+  const rawGlobalIdx = progress?.isArrived
+    ? lastGlobalIdx
     : Number.isInteger(progress?.arrivedStopIdx)
       ? progress.arrivedStopIdx
       : (progress?.passedStopIndex ?? 0);
-  const curIdx = Math.max(0, Math.min(lastIdx, rawIdx));
-
-  let startIdx = Math.max(0, curIdx - 1);
-  const endIdx = Math.min(lastIdx, startIdx + limit - 1);
-  startIdx = Math.max(0, endIdx - limit + 1);
+  const clampedGlobalIdx = Math.max(0, Math.min(lastGlobalIdx, rawGlobalIdx));
 
   const transferIds = new Set();
   for (const t of session.transfers || []) {
@@ -5746,39 +5742,90 @@ export function buildPidsRouteStripWindow(session, progress, { maxStops = 5 } = 
   const legs = session.route?.legs || [];
   const activeLegIdx = Number.isInteger(progress?.activeLegIndex)
     ? progress.activeLegIndex
-    : stops[curIdx]?.legIndex;
+    : (stops[clampedGlobalIdx]?.legIndex ?? 0);
   const activeLeg =
     (Number.isInteger(activeLegIdx) && legs[activeLegIdx]?.type === "ride"
       ? legs[activeLegIdx]
       : legs.find((l) => l.type === "ride")) || null;
 
+  const legEntries = [];
+  const pushLegEntry = (entry, globalIdx) => {
+    if (!entry || !entry.stationId) return;
+    if (legEntries.length && legEntries[legEntries.length - 1].entry.stationId === entry.stationId) {
+      return;
+    }
+    legEntries.push({ entry, globalIdx });
+  };
+
+  if (Number.isInteger(activeLegIdx)) {
+    // Sertakan stasiun transit awal jika terdeduplikasi ke leg sebelumnya di session.stops.
+    const incomingTransfer = (session.transfers || []).find(
+      (t) => t.toLegIndex === activeLegIdx && Number.isInteger(t.stopIndex)
+    );
+    if (incomingTransfer && stops[incomingTransfer.stopIndex]) {
+      const tStop = stops[incomingTransfer.stopIndex];
+      if ((tStop.legIndex ?? 0) !== activeLegIdx) {
+        pushLegEntry(tStop, incomingTransfer.stopIndex);
+      }
+    }
+    for (let i = 0; i < stops.length; i++) {
+      if ((stops[i].legIndex ?? 0) === activeLegIdx) {
+        pushLegEntry(stops[i], i);
+      }
+    }
+  }
+
+  if (legEntries.length < 2) {
+    legEntries.length = 0;
+    for (let i = 0; i < stops.length; i++) {
+      pushLegEntry(stops[i], i);
+    }
+  }
+  if (legEntries.length < 2) return null;
+
+  const lastLegPos = legEntries.length - 1;
+  let curLegPos = legEntries.findIndex((x) => x.globalIdx === clampedGlobalIdx);
+  if (curLegPos < 0) {
+    curLegPos = 0;
+    for (let i = 0; i < legEntries.length; i++) {
+      if (legEntries[i].globalIdx <= clampedGlobalIdx) curLegPos = i;
+    }
+  }
+
+  const startPos = Math.max(0, curLegPos - 1);
+  const endPos = Math.min(lastLegPos, startPos + limit - 1);
+  const legEndEntry = legEntries[lastLegPos].entry;
+  const isTransferEnd = legEntries[lastLegPos].globalIdx < lastGlobalIdx;
+
   const items = [];
-  for (let i = startIdx; i <= endIdx; i++) {
-    const s = stops[i];
+  for (let i = startPos; i <= endPos; i++) {
+    const { entry: s, globalIdx } = legEntries[i];
     items.push({
-      index: i,
+      index: globalIdx,
       stationId: s.stationId,
       stationName: s.stationName,
       station: s.station || null,
-      lineId: s.lineId || activeLeg?.line?.id || null,
+      lineId: activeLeg?.line?.id || s.lineId || null,
       status:
-        i < curIdx
+        i < curLegPos
           ? "passed"
-          : i === curIdx
+          : i === curLegPos
             ? "current"
-            : i === curIdx + 1
+            : i === curLegPos + 1
               ? "next"
               : "upcoming",
-      isDestination: i === lastIdx,
+      isDestination: globalIdx === lastGlobalIdx,
+      isLegEnd: i === lastLegPos,
       isTransfer: Boolean(s.isTransfer || transferIds.has(s.stationId)),
     });
   }
 
   return {
     line: activeLeg?.line || null,
-    curIdx,
-    remainingAfterWindow: lastIdx - endIdx,
-    destinationName: stops[lastIdx]?.stationName || "",
+    curIdx: clampedGlobalIdx,
+    remainingAfterWindow: lastLegPos - endPos,
+    destinationName: legEndEntry.stationName || "",
+    isTransferEnd,
     items,
   };
 }
