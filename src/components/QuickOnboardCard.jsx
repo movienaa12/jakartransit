@@ -67,7 +67,7 @@ function matchesOnboardModeFilter(mode, filterId) {
   if (filterId === "brt") {
     return (
       mode === "tj" ||
-      mode === "brt-lintas" ||
+      mode === "tj-lintas" ||
       mode === "nonbrt" ||
       mode === "tjb" ||
       mode === "royaltrans" ||
@@ -188,11 +188,23 @@ export default function QuickOnboardCard({
       ? allCorridorGroups.filter((grp) => matchesCorridorFilter(grp, nq))
       : allCorridorGroups;
     return filtered.slice().sort((a, b) => {
+      if (Boolean(a.highSpeedRailBoost) !== Boolean(b.highSpeedRailBoost)) {
+        return a.highSpeedRailBoost ? -1 : 1;
+      }
       if (Boolean(a.onRailCorridor) !== Boolean(b.onRailCorridor)) {
         return a.onRailCorridor ? -1 : 1;
       }
+      if (Boolean(a.isOppositeMotion) !== Boolean(b.isOppositeMotion)) {
+        return a.isOppositeMotion ? 1 : -1;
+      }
+      if (Boolean(a.alignedWithMotion) !== Boolean(b.alignedWithMotion)) {
+        return a.alignedWithMotion ? -1 : 1;
+      }
       if (Boolean(a.movedTowardNextStop) !== Boolean(b.movedTowardNextStop)) {
         return a.movedTowardNextStop ? -1 : 1;
+      }
+      if ((a.scheduleMatchScore || 0) !== (b.scheduleMatchScore || 0)) {
+        return (b.scheduleMatchScore || 0) - (a.scheduleMatchScore || 0);
       }
       return 0;
     });
@@ -601,6 +613,14 @@ export default function QuickOnboardCard({
                                   className="h-4 shrink-0 whitespace-nowrap px-1.5 text-[10px] font-bold text-primary"
                                 >
                                   Searah GPS
+                                </Badge>
+                              )}
+                              {grp.scheduleMatchBadge && (
+                                <Badge
+                                  variant="secondary"
+                                  className="h-4 shrink-0 whitespace-nowrap bg-primary/10 px-1.5 text-[10px] font-bold text-primary"
+                                >
+                                  {grp.scheduleMatchBadge}
                                 </Badge>
                               )}
                             </div>

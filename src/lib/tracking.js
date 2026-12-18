@@ -53,6 +53,10 @@ export const GPS_SPEED_ETA_BLEND_WEIGHT = 0.35;
 export const GPS_STALL_SPEED_THRESHOLD_KMH = 5;
 export const GPS_STALL_MIN_DURATION_SEC = 50;
 export const GPS_STALL_MAX_ACCURACY_METERS = 65;
+export const GPS_WALK_MAX_SPEED_KMH = 6.5;
+export const GPS_WALK_OFF_ROUTE_METERS = 55;
+export const GPS_WALK_HYSTERESIS_SEC = 15;
+export const QUICK_ONBOARD_HIGH_SPEED_RAIL_KMH = 40;
 
 export function formatGpsSpeedLabel(speedKmh) {
   if (!Number.isFinite(speedKmh) || speedKmh < 0) return null;
@@ -2445,6 +2449,9 @@ export function applyTrackingBranchOption(
           stalledMinutes: 0,
           isStalled: false,
           stallStatusLabel: null,
+          walkTransferStartRelSec: null,
+          walkTransferDurationSec: 0,
+          isTransferWalkReady: false,
         }
       : null,
     effectiveNowSec,
@@ -2493,6 +2500,7 @@ export function evaluateTrackingProgress(
   let coords = previousProgress?.coords ?? null;
   let signalStatus = isLowSignal ? "low" : "good";
   let speedKmh = Number.isFinite(previousProgress?.speedKmh) ? previousProgress.speedKmh : null;
+  let instantSpeedKmh = null;
   let speedLabel = previousProgress?.speedLabel ?? null;
   let isStopped = Boolean(previousProgress?.isStopped);
   let speedSamples = Array.isArray(previousProgress?.speedSamples)
@@ -2511,6 +2519,13 @@ export function evaluateTrackingProgress(
   let stalledMinutes = 0;
   let isStalled = false;
   let stallStatusLabel = null;
+  let walkTransferStartRelSec = Number.isFinite(previousProgress?.walkTransferStartRelSec)
+    ? previousProgress.walkTransferStartRelSec
+    : null;
+  let walkTransferDurationSec = Number.isFinite(previousProgress?.walkTransferDurationSec)
+    ? previousProgress.walkTransferDurationSec
+    : 0;
+  let isTransferWalkReady = Boolean(previousProgress?.isTransferWalkReady);
   const firstEvalRelSec = Number.isFinite(previousProgress?.firstEvalRelSec)
     ? previousProgress.firstEvalRelSec
     : relNowSec;
@@ -2558,6 +2573,10 @@ export function evaluateTrackingProgress(
     };
     const speedResult = estimateGpsSpeed(speedInputFix, lastSpeedFix, speedSamples);
     speedKmh = speedResult.speedKmh;
+    instantSpeedKmh =
+      !speedResult.isOutlier && Number.isFinite(speedResult.rawSpeedKmh)
+        ? speedResult.rawSpeedKmh
+        : null;
     speedLabel = speedResult.speedLabel;
     isStopped = speedResult.isStopped;
     speedSamples = speedResult.samples;
@@ -3227,6 +3246,62 @@ export function evaluateTrackingProgress(
     stallStatusLabel = isStalled ? `Tertahan · +${stalledMinutes} mnt` : null;
   }
 
+  // Hysteresis transisi "Jalan kaki" transit: baru aktif bila di area transit DAN kecepatan < 6,5 km/j
+  // atau menjauh keluar jalur aktif (> 55 m) selama >= 15 detik; abaikan saat sinyal GPS buruk.
+  const inCrossBuildingTransfer = Boolean(
+    pendingTransfer &&
+      transitHandoff?.phase === "at_station" &&
+      pendingTransfer.alightStation &&
+      pendingTransfer.boardStation &&
+      pendingTransfer.alightStation.id !== pendingTransfer.boardStation.id &&
+      passedStopIndex >= pendingTransfer.alightStopIndex &&
+      passedStopIndex <= pendingTransfer.stopIndex
+  );
+  const inBusToRailTransfer = Boolean(
+    quickHubTransit?.isBusToRail && quickHubTransit?.hasArrivedAtAlightStop
+  );
+  const inWalkCandidateZone = !isArrived && (inCrossBuildingTransfer || inBusToRailTransfer);
+
+  if (!inWalkCandidateZone) {
+    walkTransferStartRelSec = null;
+    walkTransferDurationSec = 0;
+    isTransferWalkReady = false;
+  } else if (!isLowSignal && coords) {
+    const walkCheckSpeedKmh = Number.isFinite(instantSpeedKmh) ? instantSpeedKmh : speedKmh;
+    const isWalkingSpeed = Number.isFinite(walkCheckSpeedKmh)
+      ? walkCheckSpeedKmh < GPS_WALK_MAX_SPEED_KMH
+      : isStopped;
+    let isOffActiveRoute = false;
+    if (
+      activeLegObj?.type === "ride" &&
+      activeLegObj.line &&
+      Array.isArray(activeLegObj.stops) &&
+      activeLegObj.stops.length >= 2
+    ) {
+      const legPts = extractLegPath(activeLegObj.line, activeLegObj.stops, {
+        directionId: activeLegObj.directionId ?? null,
+        pathIdx: activeLegObj.pathIdx ?? null,
+      });
+      if (legPts.length >= 2) {
+        const splitLeg = splitPolylineAtPoint(legPts, coords);
+        if (Number.isFinite(splitLeg.distanceMeters)) {
+          isOffActiveRoute = splitLeg.distanceMeters > GPS_WALK_OFF_ROUTE_METERS;
+        }
+      }
+    }
+    if (isWalkingSpeed || isOffActiveRoute) {
+      if (!Number.isFinite(walkTransferStartRelSec)) {
+        walkTransferStartRelSec = relNowSec;
+      }
+      walkTransferDurationSec = Math.max(0, Math.round(relNowSec - walkTransferStartRelSec));
+      isTransferWalkReady = walkTransferDurationSec >= GPS_WALK_HYSTERESIS_SEC;
+    } else {
+      walkTransferStartRelSec = null;
+      walkTransferDurationSec = 0;
+      isTransferWalkReady = false;
+    }
+  }
+
   const destRelSec = Number.isFinite(session.arriveSec)
     ? session.arriveSec
     : relNowSec + sumSegmentDurationsSec(session, passedStopIndex, lastIdx);
@@ -3581,6 +3656,9 @@ export function evaluateTrackingProgress(
     stalledMinutes,
     isStalled,
     stallStatusLabel,
+    walkTransferStartRelSec,
+    walkTransferDurationSec,
+    isTransferWalkReady,
     speedKmh,
     speedLabel,
     isStopped,
@@ -3806,6 +3884,9 @@ export function resyncTrackingAfterResume(
           stalledMinutes: 0,
           isStalled: false,
           stallStatusLabel: null,
+          walkTransferStartRelSec: null,
+          walkTransferDurationSec: 0,
+          isTransferWalkReady: false,
         }
       : progress
     : null;
@@ -4189,6 +4270,96 @@ const QUICK_ONBOARD_RAIL_CORRIDOR_MODES = new Set([
   "lrt-jakarta",
 ]);
 
+function computeGeoBearingDeg(fromPt, toPt) {
+  if (
+    !fromPt ||
+    !toPt ||
+    !Number.isFinite(fromPt.lat) ||
+    !Number.isFinite(fromPt.lng) ||
+    !Number.isFinite(toPt.lat) ||
+    !Number.isFinite(toPt.lng)
+  ) {
+    return null;
+  }
+  const cosLat = Math.cos((((fromPt.lat + toPt.lat) / 2) * Math.PI) / 180);
+  const dx = (toPt.lng - fromPt.lng) * cosLat;
+  const dy = toPt.lat - fromPt.lat;
+  if (Math.hypot(dx, dy) < 1e-7) return null;
+  return ((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360;
+}
+
+function bearingAlignmentCos(fromPt, toPt, bearingDeg) {
+  if (!Number.isFinite(bearingDeg)) return null;
+  const segBearing = computeGeoBearingDeg(fromPt, toPt);
+  if (!Number.isFinite(segBearing)) return null;
+  const deltaRad = (((segBearing - bearingDeg + 540) % 360) - 180) * (Math.PI / 180);
+  return Math.cos(deltaRad);
+}
+
+export function analyzeQuickOnboardMotion(recentFixes = [], { nowMs = null } = {}) {
+  const list = Array.isArray(recentFixes) ? recentFixes : [];
+  const clean = list
+    .filter(
+      (f) =>
+        f &&
+        Number.isFinite(f.lat) &&
+        Number.isFinite(f.lng) &&
+        (!Number.isFinite(f.accuracy) || f.accuracy <= GPS_LOW_ACCURACY_METERS)
+    )
+    .slice(-5);
+  if (clean.length === 0) {
+    return { avgSpeedKmh: null, bearingDeg: null, isHighSpeedRail: false, fixCount: 0 };
+  }
+  const latestTs = Number.isFinite(clean[clean.length - 1].timestamp)
+    ? clean[clean.length - 1].timestamp
+    : nowMs;
+  const fresh = Number.isFinite(latestTs)
+    ? clean.filter((f) => !Number.isFinite(f.timestamp) || latestTs - f.timestamp <= 90_000)
+    : clean;
+  if (fresh.length === 0) {
+    return { avgSpeedKmh: null, bearingDeg: null, isHighSpeedRail: false, fixCount: 0 };
+  }
+
+  const speeds = [];
+  for (let i = 0; i < fresh.length; i++) {
+    const f = fresh[i];
+    if (typeof f.speed === "number" && Number.isFinite(f.speed) && f.speed >= 0) {
+      const kmh = f.speed * 3.6;
+      if (kmh <= GPS_SPEED_MAX_KMH) speeds.push(kmh);
+    } else if (i > 0) {
+      const prev = fresh[i - 1];
+      if (Number.isFinite(prev.timestamp) && Number.isFinite(f.timestamp)) {
+        const dt = (f.timestamp - prev.timestamp) / 1000;
+        if (dt >= GPS_SPEED_MIN_DT_SEC && dt <= 60) {
+          const kmh = (haversineMeters(prev, f) / dt) * 3.6;
+          if (kmh <= GPS_SPEED_MAX_KMH) speeds.push(kmh);
+        }
+      }
+    }
+  }
+  const avgSpeedKmh = speeds.length
+    ? Math.round(speeds.reduce((sum, v) => sum + v, 0) / speeds.length)
+    : null;
+
+  let bearingDeg = null;
+  if (fresh.length >= 2 && haversineMeters(fresh[0], fresh[fresh.length - 1]) >= 30) {
+    bearingDeg = computeGeoBearingDeg(fresh[0], fresh[fresh.length - 1]);
+  }
+  if (!Number.isFinite(bearingDeg)) {
+    const lastHeading = fresh[fresh.length - 1]?.heading;
+    if (Number.isFinite(lastHeading) && lastHeading >= 0 && lastHeading <= 360) {
+      bearingDeg = lastHeading;
+    }
+  }
+
+  return {
+    avgSpeedKmh,
+    bearingDeg,
+    isHighSpeedRail: Number.isFinite(avgSpeedKmh) && avgSpeedKmh > QUICK_ONBOARD_HIGH_SPEED_RAIL_KMH,
+    fixCount: fresh.length,
+  };
+}
+
 function getQuickOnboardModeRadius(mode, fallbackMaxMeters = QUICK_ONBOARD_MAX_STATION_METERS) {
   if (QUICK_ONBOARD_RAIL_CORRIDOR_MODES.has(mode) || mode === "kalayang") {
     return Math.max(fallbackMaxMeters, QUICK_ONBOARD_RAIL_MAX_METERS);
@@ -4400,6 +4571,7 @@ export function findQuickOnboardStation(
     maxClusterStations = QUICK_ONBOARD_CLUSTER_MAX_STATIONS,
     lines = null,
     stationById = null,
+    recentFixes = null,
   } = {}
 ) {
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
@@ -4442,6 +4614,7 @@ export function findQuickOnboardStation(
     Array.isArray(lines) && lines.length > 0
       ? detectQuickOnboardCorridor({ lat, lng }, lines, stMap)
       : null;
+  const motion = analyzeQuickOnboardMotion(recentFixes);
 
   const absoluteNearest = allRanked[0] || null;
   if (!absoluteNearest) {
@@ -4507,6 +4680,7 @@ export function findQuickOnboardStation(
         meters: cSt.meters,
         modeLabel: shortOnboardModeLabel(cSt.station.mode),
         onRailCorridor: true,
+        highSpeedRailBoost: Boolean(motion.isHighSpeedRail),
         corridorBadge: corridorMatch.corridorBadge,
         corridorLineId: corridorMatch.lineId,
         corridorDistanceMeters: corridorMatch.distanceMeters,
@@ -4624,6 +4798,7 @@ export function findQuickOnboardStation(
     meters: nearbyStations[0].meters,
     nearbyStations,
     corridorMatch,
+    motion,
   };
 }
 
@@ -4638,6 +4813,7 @@ export function getQuickOnboardOptions(
     userCoords = null,
     distanceMeters = null,
     corridorMatch = null,
+    recentFixes = null,
   } = {}
 ) {
   // Mode koordinat langsung (tanpa station eksplisit): deteksi koridor rel/BRT & stasiun sekitar secara otomatis.
@@ -4654,6 +4830,7 @@ export function getQuickOnboardOptions(
     const detected = findQuickOnboardStation(stationsPool, coords.lat, coords.lng, {
       lines: linesPool,
       stationById,
+      recentFixes,
     });
     if (!detected.ok || !detected.nearbyStations?.length) return [];
     const combined = [];
@@ -4667,6 +4844,7 @@ export function getQuickOnboardOptions(
         userCoords: coords,
         distanceMeters: item.meters,
         corridorMatch: detected.corridorMatch,
+        recentFixes,
       });
       for (const opt of opts) {
         combined.push({
@@ -4674,6 +4852,7 @@ export function getQuickOnboardOptions(
           sourceStation: item.station,
           stationMeters: item.meters,
           onRailCorridor: Boolean(item.onRailCorridor || opt.onRailCorridor),
+          highSpeedRailBoost: Boolean(item.highSpeedRailBoost || opt.highSpeedRailBoost),
           onBrtCorridor: Boolean(item.onBrtCorridor || opt.onBrtCorridor),
           corridorBadge: item.corridorBadge || opt.corridorBadge || null,
         });
@@ -4710,6 +4889,7 @@ export function getQuickOnboardOptions(
     resolvedCorridor?.isBrt &&
       resolvedCorridor.stations.some((x) => x.station.id === station.id)
   );
+  const motion = analyzeQuickOnboardMotion(recentFixes);
 
   const nowSec = Number.isFinite(now?.sec) ? now.sec : nowWIB().sec;
 
@@ -4763,6 +4943,11 @@ export function getQuickOnboardOptions(
         const cosAngle = dMag > 0 && nMag > 0 ? (dx * nx + dy * ny) / (dMag * nMag) : -1;
         movedTowardNextStop = segLen > 0 && distToNext < segLen && cosAngle >= 0.45;
       }
+      const motionCos = bearingAlignmentCos(station, nextStopStation, motion.bearingDeg);
+      const alignedWithMotion = motionCos !== null && motionCos >= 0.57;
+      const isOppositeMotion = motionCos !== null && motionCos <= -0.57;
+      if (alignedWithMotion) movedTowardNextStop = true;
+      else if (isOppositeMotion) movedTowardNextStop = false;
       const destText = dirLabel || defaultDestStation.name;
       const optOnBrtCorridor = Boolean(
         stationIsOnBrtCorridor && resolvedCorridor?.matchedLineIds?.has(line.id)
@@ -4782,6 +4967,11 @@ export function getQuickOnboardOptions(
         timeStatusKind: "now",
         hasPassedStation: movedTowardNextStop,
         movedTowardNextStop,
+        alignedWithMotion,
+        isOppositeMotion,
+        highSpeedRailBoost: false,
+        scheduleMatchScore: 0,
+        scheduleMatchBadge: null,
         onRailCorridor: false,
         onBrtCorridor: optOnBrtCorridor,
         corridorBadge: optOnBrtCorridor ? resolvedCorridor.corridorBadge : null,
@@ -4827,6 +5017,12 @@ export function getQuickOnboardOptions(
     }
 
     busOptions.sort((a, b) => {
+      if (Boolean(a.isOppositeMotion) !== Boolean(b.isOppositeMotion)) {
+        return a.isOppositeMotion ? 1 : -1;
+      }
+      if (Boolean(a.alignedWithMotion) !== Boolean(b.alignedWithMotion)) {
+        return a.alignedWithMotion ? -1 : 1;
+      }
       if (a.movedTowardNextStop !== b.movedTowardNextStop) return a.movedTowardNextStop ? -1 : 1;
       return sortLines(a.line, b.line) || a.dest.localeCompare(b.dest, "id");
     });
@@ -4943,6 +5139,7 @@ export function getQuickOnboardOptions(
           : 4;
 
       let movedTowardNextStop = false;
+      let segProgressRatio = 0;
       if (
         hasUserCoords &&
         nextStopStation &&
@@ -4962,7 +5159,15 @@ export function getQuickOnboardOptions(
         const nMag = Math.hypot(nx, ny);
         const cosAngle = dMag > 0 && nMag > 0 ? (dx * nx + dy * ny) / (dMag * nMag) : -1;
         movedTowardNextStop = segLen > 0 && distToNext < segLen && cosAngle >= 0.45;
+        if (movedTowardNextStop && segLen > 0) {
+          segProgressRatio = Math.max(0, Math.min(1, (segLen - distToNext) / segLen));
+        }
       }
+      const motionCos = bearingAlignmentCos(station, nextStopStation, motion.bearingDeg);
+      const alignedWithMotion = motionCos !== null && motionCos >= 0.57;
+      const isOppositeMotion = motionCos !== null && motionCos <= -0.57;
+      if (alignedWithMotion) movedTowardNextStop = true;
+      else if (isOppositeMotion) movedTowardNextStop = false;
 
       const hasPassedStation =
         movedTowardNextStop ||
@@ -4983,6 +5188,17 @@ export function getQuickOnboardOptions(
           (resolvedCorridor?.matchedLineIds?.has(bucket.lineId) ||
             resolvedCorridor?.lineId === bucket.lineId)
       );
+      const highSpeedRailBoost = Boolean(motion.isHighSpeedRail && optOnRailCorridor);
+      const expectedElapsedMin = movedTowardNextStop ? segProgressRatio * segmentMinutes : 0;
+      const scheduleGapMin = Math.abs(-bestDeltaMin - expectedElapsedMin);
+      const isScheduleMatch =
+        bestAbs <= windowMinutes &&
+        !isOppositeMotion &&
+        bestDeltaMin >= -maxOnTimeMinutes &&
+        bestDeltaMin <= 3 &&
+        scheduleGapMin <= 3;
+      const scheduleMatchScore = isScheduleMatch ? Math.max(1, 4 - Math.round(scheduleGapMin)) : 0;
+      const scheduleMatchBadge = isScheduleMatch ? "Cocok jam ini" : null;
 
       options.push({
         id: `${bucket.lineId}|${bucket.dest}|${bucket.viaLabel}|${bestRow.depSec}|${bestRow.tid || ""}`,
@@ -4999,6 +5215,11 @@ export function getQuickOnboardOptions(
         timeStatusKind: timeMeta.kind,
         hasPassedStation,
         movedTowardNextStop,
+        alignedWithMotion,
+        isOppositeMotion,
+        highSpeedRailBoost,
+        scheduleMatchScore,
+        scheduleMatchBadge,
         onRailCorridor: optOnRailCorridor,
         onBrtCorridor: false,
         corridorBadge: optOnRailCorridor ? resolvedCorridor.corridorBadge : null,
@@ -5014,13 +5235,25 @@ export function getQuickOnboardOptions(
   }
 
   options.sort((a, b) => {
+    if (Boolean(a.highSpeedRailBoost) !== Boolean(b.highSpeedRailBoost)) {
+      return a.highSpeedRailBoost ? -1 : 1;
+    }
     if (Boolean(a.onRailCorridor) !== Boolean(b.onRailCorridor)) {
       return a.onRailCorridor ? -1 : 1;
     }
+    if (Boolean(a.isOppositeMotion) !== Boolean(b.isOppositeMotion)) {
+      return a.isOppositeMotion ? 1 : -1;
+    }
     if (a.isWithinWindow !== b.isWithinWindow) return a.isWithinWindow ? -1 : 1;
+    if (Boolean(a.alignedWithMotion) !== Boolean(b.alignedWithMotion)) {
+      return a.alignedWithMotion ? -1 : 1;
+    }
     const aAlignedDeparted = a.movedTowardNextStop && a.timeStatusKind === "departed";
     const bAlignedDeparted = b.movedTowardNextStop && b.timeStatusKind === "departed";
     if (aAlignedDeparted !== bAlignedDeparted) return aAlignedDeparted ? -1 : 1;
+    if ((a.scheduleMatchScore || 0) !== (b.scheduleMatchScore || 0)) {
+      return (b.scheduleMatchScore || 0) - (a.scheduleMatchScore || 0);
+    }
     const da = Math.abs(a.deltaMinutes);
     const db = Math.abs(b.deltaMinutes);
     if (da !== db) return da - db;
@@ -5059,6 +5292,11 @@ export function groupQuickOnboardByCorridor(options = [], { targetDestId = null 
         termMaxLen: new Map(),
         viaSet: new Set(),
         movedTowardNextStop: false,
+        alignedWithMotion: false,
+        isOppositeMotion: true,
+        highSpeedRailBoost: false,
+        scheduleMatchScore: 0,
+        scheduleMatchBadge: null,
         onRailCorridor: false,
         corridorBadge: null,
       };
@@ -5066,6 +5304,13 @@ export function groupQuickOnboardByCorridor(options = [], { targetDestId = null 
     }
     bucket.options.push(opt);
     if (opt.movedTowardNextStop) bucket.movedTowardNextStop = true;
+    if (opt.alignedWithMotion) bucket.alignedWithMotion = true;
+    if (!opt.isOppositeMotion) bucket.isOppositeMotion = false;
+    if (opt.highSpeedRailBoost) bucket.highSpeedRailBoost = true;
+    if ((opt.scheduleMatchScore || 0) > bucket.scheduleMatchScore) {
+      bucket.scheduleMatchScore = opt.scheduleMatchScore || 0;
+      bucket.scheduleMatchBadge = opt.scheduleMatchBadge || null;
+    }
     if (opt.onRailCorridor) {
       bucket.onRailCorridor = true;
       bucket.corridorBadge = opt.corridorBadge || "Di jalur kereta";
@@ -5157,6 +5402,11 @@ export function groupQuickOnboardByCorridor(options = [], { targetDestId = null 
       viaLabel: singleVia,
       termini: terminiRanked,
       movedTowardNextStop: b.movedTowardNextStop,
+      alignedWithMotion: b.alignedWithMotion,
+      isOppositeMotion: b.isOppositeMotion,
+      highSpeedRailBoost: b.highSpeedRailBoost,
+      scheduleMatchScore: b.scheduleMatchScore,
+      scheduleMatchBadge: b.scheduleMatchBadge,
       onRailCorridor: b.onRailCorridor,
       corridorBadge: b.corridorBadge,
       primaryOption,
@@ -5190,11 +5440,23 @@ export function groupQuickOnboardByCorridor(options = [], { targetDestId = null 
   }
 
   groups.sort((a, b) => {
+    if (Boolean(a.highSpeedRailBoost) !== Boolean(b.highSpeedRailBoost)) {
+      return a.highSpeedRailBoost ? -1 : 1;
+    }
     if (Boolean(a.onRailCorridor) !== Boolean(b.onRailCorridor)) {
       return a.onRailCorridor ? -1 : 1;
     }
+    if (Boolean(a.isOppositeMotion) !== Boolean(b.isOppositeMotion)) {
+      return a.isOppositeMotion ? 1 : -1;
+    }
+    if (Boolean(a.alignedWithMotion) !== Boolean(b.alignedWithMotion)) {
+      return a.alignedWithMotion ? -1 : 1;
+    }
     if (a.movedTowardNextStop !== b.movedTowardNextStop) {
       return a.movedTowardNextStop ? -1 : 1;
+    }
+    if ((a.scheduleMatchScore || 0) !== (b.scheduleMatchScore || 0)) {
+      return (b.scheduleMatchScore || 0) - (a.scheduleMatchScore || 0);
     }
     const da = Math.abs(a.primaryOption?.deltaMinutes ?? 999);
     const db = Math.abs(b.primaryOption?.deltaMinutes ?? 999);

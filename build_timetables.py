@@ -25,14 +25,17 @@ import os
 import re
 import statistics
 from collections import defaultdict
+from pathlib import Path
 from path_geometry import filter_production_timetables
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
-TEMP = r"C:\Users\Fathan\AppData\Local\Temp\opencode\jakarta-transit"
-GTFS = os.path.join(TEMP, "gtfs_tj")
-KRLCAP = os.path.join(TEMP, "open-krl-pipeline", "data", "raw", "2", "captures")
-TRANSIT = os.path.join(ROOT, "data", "transit.json")
-OUT = os.path.join(ROOT, "js", "timetables.js")
+ROOT = Path(__file__).resolve().parent
+GTFS = Path(os.environ.get("GTFS_TJ_DIR") or (ROOT / "gtfs_tj"))
+KRLCAP = Path(
+    os.environ.get("KRL_CAPTURES_DIR")
+    or (ROOT / "data" / "open-krl-pipeline" / "data" / "raw" / "2" / "captures")
+)
+TRANSIT = ROOT / "data" / "transit.json"
+OUT = ROOT / "js" / "timetables.js"
 
 ASOF_KRL_WD = "12 Okt 2026"
 ASOF_KRL_SU = "11 Okt 2026"

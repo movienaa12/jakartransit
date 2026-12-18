@@ -34,15 +34,19 @@ import os
 import json
 import collections
 import datetime
+from pathlib import Path
 
 import pdfplumber
 import openpyxl
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
-PDFDIR = os.path.join(ROOT, 'gapeka2026', 'pdf')
-EXCEL = r'C:\Users\Fathan\Downloads\Breakdown_Relasi_Line_Stasiun_Commuter_Line_2026.xlsx'
-OUT = os.path.join(ROOT, 'js', 'gapeka.js')
-OLD = r'C:\Users\Fathan\AppData\Local\Temp\opencode\gapeka_old.js'
+ROOT = Path(__file__).resolve().parent
+PDFDIR = Path(os.environ.get("GAPEKA_PDF_DIR") or (ROOT / "gapeka2026" / "pdf"))
+EXCEL = Path(
+    os.environ.get("GAPEKA_EXCEL_PATH")
+    or (ROOT / "gapeka2026" / "Breakdown_Relasi_Line_Stasiun_Commuter_Line_2026.xlsx")
+)
+OUT = ROOT / "js" / "gapeka.js"
+OLD = Path(os.environ.get("GAPEKA_OLD_PATH") or (ROOT / "data" / "gapeka_old.js"))
 
 TIME_RE = re.compile(r'(\d{2})[.:](\d{2})$')
 KA_RE = re.compile(r'\d{3,4}[A-Z]?$')

@@ -562,6 +562,7 @@ export default function App() {
   const trackingSessionRef = useRef(null);
   const trackingProgressRef = useRef(null);
   const lastGpsFixRef = useRef(null);
+  const recentGpsFixesRef = useRef([]);
   const lastSnapshotSaveRef = useRef(0);
   const lastHiddenAtRef = useRef(null);
   const lastResumeAtRef = useRef(0);
@@ -1165,6 +1166,22 @@ export default function App() {
     [route, scheduleTimeFilter, activeDateIso, todayIso, dayDepartures, data, transferBuffers, clockTick]
   );
 
+  const recordGpsFix = useCallback((fix) => {
+    if (!fix || !Number.isFinite(fix.lat) || !Number.isFinite(fix.lng)) return;
+    if (Number.isFinite(fix.accuracy) && fix.accuracy > GPS_LOW_ACCURACY_METERS) return;
+    const ts = Number.isFinite(fix.timestamp) ? fix.timestamp : Date.now();
+    const next = recentGpsFixesRef.current.filter((f) => ts - (f.timestamp || 0) <= 90_000);
+    next.push({
+      lat: fix.lat,
+      lng: fix.lng,
+      accuracy: fix.accuracy,
+      speed: Number.isFinite(fix.speed) ? fix.speed : null,
+      heading: Number.isFinite(fix.heading) ? fix.heading : null,
+      timestamp: ts,
+    });
+    recentGpsFixesRef.current = next.slice(-5);
+  }, []);
+
   const applyGpsPosition = useCallback(
     (pos) => {
       const currentSession = trackingSessionRef.current;
@@ -1179,6 +1196,7 @@ export default function App() {
         timestamp: pos.timestamp || Date.now(),
       };
       lastGpsFixRef.current = fix;
+      recordGpsFix(fix);
       const lowAccuracy =
         Number.isFinite(fix.accuracy) && fix.accuracy > GPS_LOW_ACCURACY_METERS;
       let activeSession = currentSession;
@@ -1851,9 +1869,18 @@ export default function App() {
 
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
-        const { latitude: lat, longitude: lng, accuracy } = pos.coords;
+        const { latitude: lat, longitude: lng, accuracy, speed, heading } = pos.coords;
+        recordGpsFix({
+          lat,
+          lng,
+          accuracy,
+          speed,
+          heading: Number.isFinite(heading) ? heading : null,
+          timestamp: pos.timestamp || Date.now(),
+        });
         mapApiRef.current?.showUserLocation(lat, lng, accuracy, { follow: true });
         const userCoords = { lat, lng };
+        const recentFixes = recentGpsFixesRef.current;
         const [lazyData] = await Promise.all([ensureAllLazyData(), schedulesTask]);
         const fullData = lazyData || data;
         const fullStationById = Object.fromEntries((fullData.stations || []).map((s) => [s.id, s]));
@@ -1891,6 +1918,7 @@ export default function App() {
           lines: fullData.lines,
           stationById: fullStationById,
           maxClusterStations: 8,
+          recentFixes,
         });
         if (!detected.ok) {
           setQuickOnboard({
@@ -1920,6 +1948,7 @@ export default function App() {
             userCoords,
             distanceMeters: item.meters,
             corridorMatch: detected.corridorMatch,
+            recentFixes,
           }),
         }));
         const primaryOptions = slides[0]?.options || [];
@@ -2763,7 +2792,15 @@ export default function App() {
 
       navigator.geolocation.getCurrentPosition(
         async (pos) => {
-          const { latitude: lat, longitude: lng, accuracy } = pos.coords;
+          const { latitude: lat, longitude: lng, accuracy, speed, heading } = pos.coords;
+          recordGpsFix({
+            lat,
+            lng,
+            accuracy,
+            speed,
+            heading: Number.isFinite(heading) ? heading : null,
+            timestamp: pos.timestamp || Date.now(),
+          });
           mapApiRef.current?.showUserLocation(lat, lng, accuracy, { follow: true });
           if (trackingSessionRef.current) return;
           const [lazyData] = await Promise.all([ensureAllLazyData(), schedulesTask]);
@@ -3833,7 +3870,7 @@ export default function App() {
                   if (!tr || !tr.alightStation || !tr.boardStation) return null;
                   if (tr.alightStation.id === tr.boardStation.id) return null;
                   const passedIdx = trackingProgress.passedStopIndex ?? 0;
-                  if (passedIdx < tr.alightStopIndex || passedIdx >= tr.stopIndex) return null;
+                  if (passedIdx < tr.alightStopIndex || passedIdx > tr.stopIndex) return null;
                   const walkLeg = (activeTrackingSession.route?.legs || []).find(
                     (l, idx) => l.type === "walk" && idx > tr.fromLegIndex && idx < tr.toLegIndex
                   );
@@ -3847,12 +3884,13 @@ export default function App() {
               isActiveTrip &&
               !isArrived &&
               ((simState.active && simState.guidance?.kind === "walk") ||
-                Boolean(activeWalkTransfer) ||
-                Boolean(
-                  hubTransitMeta?.isBusToRail &&
-                    hubTransitMeta?.isAtHub &&
-                    hubTransitMeta?.hasArrivedAtAlightStop
-                ));
+                (Boolean(trackingProgress.isTransferWalkReady) &&
+                  (Boolean(activeWalkTransfer) ||
+                    Boolean(
+                      hubTransitMeta?.isBusToRail &&
+                        hubTransitMeta?.isAtHub &&
+                        hubTransitMeta?.hasArrivedAtAlightStop
+                    ))));
             const walkHubName =
               activeWalkTransfer?.hubName ||
               shortTransitHubName(

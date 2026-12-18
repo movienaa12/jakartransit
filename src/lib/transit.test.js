@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
 import {
+  analyzeQuickOnboardMotion,
   applyScheduleDepartureClick,
   blendNextStopEtaWithSpeed,
   buildHubTransitPreview,
@@ -6724,4 +6725,205 @@ test("getTrackingStopStatus never overrides Tertahan and buildPidsRouteStripWind
   assert.equal(leg1Win.isTransferEnd, false);
   assert.equal(leg1Win.items[0].status, "current");
   assert.equal(leg1Win.items[2].isDestination, true);
+});
+
+test("Quick Onboard 4-signal fusion (Tanah Abang-Duri rail bracket, speed/bearing, schedule match) and transfer walk hysteresis guard", async () => {
+  const loadWin = (rel, marker) => {
+    const txt = fs.readFileSync(new URL(rel, import.meta.url), "utf8");
+    const i = txt.lastIndexOf(marker);
+    const b = txt.indexOf("{", i);
+    return JSON.parse(txt.slice(b, txt.lastIndexOf("}") + 1));
+  };
+  const stById = Object.fromEntries(data.stations.map((s) => [s.id, s]));
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    TRANSIT_DATA: data,
+    TRANSIT_GAPEKA: loadWin("../../js/gapeka.js", "window.TRANSIT_GAPEKA"),
+    TRANSIT_RELASI: loadWin("../../js/relasi.js", "window.TRANSIT_RELASI"),
+    TRANSIT_TIMETABLES: loadWin("../../js/timetables.js", "window.TRANSIT_TIMETABLES"),
+    TRANSIT_PLATFORMS: loadWin("../../js/platforms.js", "window.TRANSIT_PLATFORMS"),
+  };
+
+  try {
+    // (a) Fusi 4 sinyal di tengah lintasan rel Tanah Abang <-> Duri (> 1 km dari bangunan stasiun)
+    const krlC = data.lines.find((l) => l.id === "krl-C");
+    const thb = data.stations.find((s) => s.mode === "krl" && s.name === "Tanah Abang");
+    const duri = data.stations.find((s) => s.mode === "krl" && s.name === "Duri");
+    assert.ok(krlC && thb && duri);
+
+    const segPts = extractLegPath(krlC, [thb, duri]);
+    assert.ok(segPts.length >= 6);
+    const idxMid = Math.floor(segPts.length * 0.5);
+    const midPt = { lat: segPts[idxMid][0], lng: segPts[idxMid][1] };
+    assert.ok(haversineMeters(midPt, thb) > 1000 && haversineMeters(midPt, duri) > 1000);
+
+    // 4 fix GPS segar melaju ~54 km/j ke arah Duri
+    const baseTs = 1700000000000;
+    const recentFixes = [idxMid - 3, idxMid - 2, idxMid - 1, idxMid].map((pi, k) => ({
+      lat: segPts[Math.max(0, pi)][0],
+      lng: segPts[Math.max(0, pi)][1],
+      accuracy: 14,
+      speed: 15, // 54 km/j (> 40 km/j)
+      timestamp: baseTs + k * 4000,
+    }));
+    const motion = analyzeQuickOnboardMotion(recentFixes);
+    assert.equal(motion.isHighSpeedRail, true);
+    assert.ok(Number.isFinite(motion.bearingDeg));
+
+    const detected = findQuickOnboardStation(data.stations, midPt.lat, midPt.lng, {
+      lines: data.lines,
+      stationById: stById,
+      recentFixes,
+    });
+    assert.equal(detected.ok, true);
+    assert.equal(detected.corridorMatch?.corridorBadge, "Di jalur kereta");
+    const topTwoIds = detected.nearbyStations.slice(0, 2).map((x) => x.station.id);
+    assert.ok(topTwoIds.includes(thb.id) && topTwoIds.includes(duri.id));
+    assert.equal(detected.nearbyStations[0].highSpeedRailBoost, true);
+
+    const nowMorning = { sec: 8 * 3600 + 10 * 60, dow: 2, d: 3, m: 12, y: 2026 };
+    const thbOpts = getQuickOnboardOptions(thb, {
+      stationById: stById,
+      lineById,
+      now: nowMorning,
+      userCoords: midPt,
+      corridorMatch: detected.corridorMatch,
+      recentFixes,
+    });
+    const thbGroups = groupQuickOnboardByCorridor(thbOpts).filter((g) => g.lineId === "krl-C");
+    assert.ok(thbGroups.length >= 2);
+    // Arah Duri (searah bearing) harus berada di atas arah berlawanan (BNI City)
+    const duriIdx = thbGroups.findIndex((g) => g.nextStopName === "Duri");
+    const bniIdx = thbGroups.findIndex((g) => g.nextStopName === "BNI City");
+    assert.ok(duriIdx >= 0 && bniIdx >= 0 && duriIdx < bniIdx);
+    assert.equal(thbGroups[duriIdx].alignedWithMotion, true);
+    assert.equal(thbGroups[bniIdx].isOppositeMotion, true);
+    assert.equal(thbGroups[duriIdx].highSpeedRailBoost, true);
+
+    // Sinyal 3: jadwal aktif yang cocok jam WIB diberi label "Cocok jam ini"
+    const exactNowSec = thbGroups[duriIdx].primaryOption.departSec + 120;
+    const matchedOpts = getQuickOnboardOptions(thb, {
+      stationById: stById,
+      lineById,
+      now: { ...nowMorning, sec: exactNowSec },
+      userCoords: midPt,
+      corridorMatch: detected.corridorMatch,
+      recentFixes,
+    });
+    const matchedDuri = groupQuickOnboardByCorridor(matchedOpts).find(
+      (g) => g.lineId === "krl-C" && g.nextStopName === "Duri"
+    );
+    assert.equal(matchedDuri?.scheduleMatchBadge, "Cocok jam ini");
+
+    // (b) Auto-advance multi-leg krl-C lewat Kampung Bandan menuju Pasar Senen -> Klender
+    const kpb = byName("Kampung Bandan");
+    const rjw = byName("Rajawali");
+    const kmy = byName("Kemayoran");
+    const pse = byName("Pasar Senen");
+    const kld = byName("Klender");
+    const angke = byName("Angke");
+    assert.ok(kpb && rjw && kmy && pse && kld && angke);
+    const loopMulti = createTrackingSession(
+      {
+        sameStation: false,
+        from: duri,
+        to: kld,
+        departSec: 8 * 3600,
+        departTime: "08:00",
+        arriveSec: 8 * 3600 + 35 * 60,
+        arriveTime: "08:35",
+        transfers: 1,
+        legs: [
+          { type: "ride", line: krlC, stops: [duri, angke, kpb], minutes: 12 },
+          { type: "ride", line: krlC, stops: [kpb, rjw, kmy, pse, kld], minutes: 23 },
+        ],
+      },
+      { nowSec: 8 * 3600 }
+    );
+    const pBeforeKpb = evaluateTrackingProgress(
+      loopMulti,
+      { lat: angke.lat, lng: angke.lng, accuracy: 15, timestamp: baseTs + 60_000 },
+      null,
+      8 * 3600 + 6 * 60
+    );
+    assert.equal(pBeforeKpb.activeLegIndex, 0);
+    assert.equal(pBeforeKpb.nextStop?.stationName, "Kampung Bandan");
+
+    const pPassKpb = evaluateTrackingProgress(
+      loopMulti,
+      { lat: kpb.lat + 0.0008, lng: kpb.lng, accuracy: 15, timestamp: baseTs + 180_000 },
+      pBeforeKpb,
+      8 * 3600 + 12 * 60
+    );
+    assert.equal(pPassKpb.activeLegIndex, 1);
+    assert.equal(pPassKpb.nextStop?.stationName, "Rajawali");
+
+    // (c) Guard hysteresis fase "Jalan kaki" pada transit lintas bangunan (KRL Sudirman -> walk -> MRT Dukuh Atas)
+    const sud = data.stations.find((s) => s.mode === "krl" && s.name === "Sudirman");
+    const bni = data.stations.find((s) => s.mode === "krl" && s.name === "BNI City");
+    const dkaMrt = data.stations.find((s) => s.mode === "mrt" && /Dukuh Atas/i.test(s.name));
+    const bdrMrt = data.stations.find((s) => s.mode === "mrt" && /Bundaran HI/i.test(s.name));
+    const mrtLine = data.lines.find((l) => l.mode === "mrt");
+    assert.ok(sud && bni && dkaMrt && bdrMrt && mrtLine);
+
+    const walkTransferSession = createTrackingSession(
+      {
+        sameStation: false,
+        from: thb,
+        to: bdrMrt,
+        departSec: 8 * 3600,
+        departTime: "08:00",
+        arriveSec: 8 * 3600 + 25 * 60,
+        arriveTime: "08:25",
+        transfers: 1,
+        legs: [
+          { type: "ride", line: krlC, stops: [thb, bni, sud], minutes: 10 },
+          { type: "walk", from: sud, to: dkaMrt, meters: 180, minutes: 3 },
+          { type: "ride", line: mrtLine, stops: [dkaMrt, bdrMrt], minutes: 5 },
+        ],
+      },
+      { nowSec: 8 * 3600 }
+    );
+
+    // 1. Masuk area transit Sudirman tetapi masih melaju 28 km/j -> isTransferWalkReady HARUS false & nextStop tetap ada
+    const pFastAtSud = evaluateTrackingProgress(
+      walkTransferSession,
+      { lat: sud.lat, lng: sud.lng, accuracy: 15, speed: 7.8, timestamp: baseTs + 300_000 },
+      null,
+      8 * 3600 + 10 * 60
+    );
+    assert.equal(pFastAtSud.transitHandoff?.phase, "at_station");
+    assert.equal(pFastAtSud.isTransferWalkReady, false);
+    assert.ok(pFastAtSud.nextStop?.stationName);
+
+    // 2. GPS akurasi buruk (> 150 m) di area transit tidak boleh memicu isTransferWalkReady
+    const pPoorGps = evaluateTrackingProgress(
+      walkTransferSession,
+      { lat: sud.lat, lng: sud.lng, accuracy: 260, speed: 0.5, timestamp: baseTs + 325_000 },
+      pFastAtSud,
+      8 * 3600 + 10 * 60 + 25
+    );
+    assert.equal(pPoorGps.isTransferWalkReady, false);
+
+    // 3. Kecepatan turun ke kecepatan jalan kaki (~3,6 km/j): t=0s masih false, setelah >= 15s menjadi true
+    const pWalkT0 = evaluateTrackingProgress(
+      walkTransferSession,
+      { lat: sud.lat, lng: sud.lng, accuracy: 12, speed: 1.0, timestamp: baseTs + 330_000 },
+      pFastAtSud,
+      8 * 3600 + 10 * 60 + 30
+    );
+    assert.equal(pWalkT0.isTransferWalkReady, false);
+
+    const pWalkT20 = evaluateTrackingProgress(
+      walkTransferSession,
+      { lat: sud.lat + 0.00015, lng: sud.lng, accuracy: 12, speed: 1.1, timestamp: baseTs + 350_000 },
+      pWalkT0,
+      8 * 3600 + 10 * 60 + 50
+    );
+    assert.equal(pWalkT20.isTransferWalkReady, true);
+    assert.ok(pWalkT20.walkTransferDurationSec >= 15);
+    assert.ok(pWalkT20.nextStop?.stationName);
+  } finally {
+    globalThis.window = prevWindow;
+  }
 });
