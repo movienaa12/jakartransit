@@ -109,6 +109,7 @@ import {
   isPlangMode,
   isSchedulePeriod,
   isStationOperational,
+  matchesSchedulePeriod,
   KALAYANG_LINE_META,
   KRL_LINE_META,
   loadLazyTransitMode,
@@ -834,7 +835,19 @@ export default function App() {
 
   const route = useMemo(() => {
     if (!baseRoute || baseRoute.sameStation) return baseRoute;
-    if (!pickedDeparture) return baseRoute;
+    if (!pickedDeparture) {
+      const isFullDayBrowse = scheduleTimeFilter === "any" || isSchedulePeriod(scheduleTimeFilter);
+      if (isFullDayBrowse && dayDepartures.length > 0) {
+        if (isSchedulePeriod(scheduleTimeFilter)) {
+          const inPeriod = dayDepartures.find((s) =>
+            matchesSchedulePeriod(s.departSec, scheduleTimeFilter)
+          );
+          if (inPeriod) return inPeriod;
+        }
+        return dayDepartures[0];
+      }
+      return baseRoute;
+    }
     return (
       dayDepartures.find(
         (s) =>
@@ -842,7 +855,7 @@ export default function App() {
           s.arriveSec === pickedDeparture.arriveSec
       ) || baseRoute
     );
-  }, [baseRoute, pickedDeparture, dayDepartures]);
+  }, [baseRoute, pickedDeparture, dayDepartures, scheduleTimeFilter]);
 
   const groupedLines = useMemo(() => {
     if (!data) return [];
