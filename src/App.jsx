@@ -136,6 +136,7 @@ import {
   ROYALTRANS_LINE_META,
   TJ_LINE_META,
   TJB_LINE_META,
+  TRACKING_SNAPSHOT_MAX_AGE_MS,
   TRACKING_SNAPSHOT_STORAGE_KEY,
   updateTrackingDestination,
 } from "@/lib/transit.js";
@@ -563,6 +564,7 @@ export default function App() {
   const lastGpsFixRef = useRef(null);
   const lastSnapshotSaveRef = useRef(0);
   const lastHiddenAtRef = useRef(null);
+  const lastResumeAtRef = useRef(0);
   const didRestoreTrackingRef = useRef(false);
   const wakeLockSentinelRef = useRef(null);
   const keepScreenOnRef = useRef(false);
@@ -582,11 +584,16 @@ export default function App() {
     const id = setInterval(() => {
       const session = trackingSessionRef.current;
       if (!session) return;
-      setTrackingProgress((prev) =>
-        evaluateTrackingProgress(session, lastGpsFixRef.current, prev, null, {
+      const fix = lastGpsFixRef.current;
+      const freshFix =
+        fix && Number.isFinite(fix.timestamp) && Date.now() - fix.timestamp <= 45000 ? fix : null;
+      setTrackingProgress((prev) => {
+        const next = evaluateTrackingProgress(session, freshFix, prev, null, {
           allStations: data?.stations,
-        })
-      );
+        });
+        trackingProgressRef.current = next;
+        return next;
+      });
     }, 30000);
     return () => clearInterval(id);
   }, [activeTrackingSession?.lockedTripId, data]);
@@ -1372,7 +1379,7 @@ export default function App() {
         (prevFix && Number.isFinite(prevFix.lat) && Number.isFinite(prevFix.lng)) ||
           (Number.isFinite(session.route?.from?.lat) && Number.isFinite(session.route?.from?.lng))
       );
-      mapApiRef.current?.highlightRoute(session.route, { fit: !hasInitialAnchor });
+      mapApiRef.current?.highlightRoute(session.route, { fit: !hasInitialAnchor, trackingActive: true });
       mapApiRef.current?.setTrackingActive(true);
       const initialStopWin = resolveTrackingStopWindow(session, initialProgress);
       if (prevFix && Number.isFinite(prevFix.lat) && Number.isFinite(prevFix.lng)) {
@@ -1408,51 +1415,112 @@ export default function App() {
   // Pulihkan sesi tracking aktif dari localStorage saat reload/auto-reload mobile (< 4 jam) & langsung mulai watchPosition
   useEffect(() => {
     if (!data || didRestoreTrackingRef.current) return;
-    didRestoreTrackingRef.current = true;
     const raw = readStorage(TRACKING_SNAPSHOT_STORAGE_KEY);
-    if (!raw) return;
+    if (!raw) {
+      didRestoreTrackingRef.current = true;
+      return;
+    }
+    let parsed = null;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      clearTrackingSnapshot();
+      didRestoreTrackingRef.current = true;
+      return;
+    }
+    const rawLegs = Array.isArray(parsed?.route?.legs) ? parsed.route.legs : [];
+    const needsLazy =
+      (parsed?.route?.fromId && !stationById[parsed.route.fromId]) ||
+      (parsed?.route?.toId && !stationById[parsed.route.toId]) ||
+      rawLegs.some(
+        (l) =>
+          l?.type === "ride" &&
+          typeof l.lineId === "string" &&
+          (l.lineId.startsWith("nbrt-") || l.lineId.startsWith("mikro-") || !lineById[l.lineId])
+      );
+
     let cancelled = false;
-    loadSchedules()
-      .catch(() => {})
-      .then(() => {
-        if (cancelled) return;
-        const restored = restoreTrackingSnapshot(raw, {
-          stationById,
-          lineById,
-          nowMs: Date.now(),
-          allStations: data.stations,
-        });
-        if (!restored) {
-          clearTrackingSnapshot();
+    Promise.all([
+      loadSchedules().catch(() => {}),
+      needsLazy ? ensureAllLazyData().catch(() => null) : Promise.resolve(null),
+    ]).then(([, fullData]) => {
+      if (cancelled) return;
+      const targetData = fullData || data;
+      const targetStationById = fullData
+        ? Object.fromEntries((fullData.stations || []).map((s) => [s.id, s]))
+        : stationById;
+      const targetLineById = fullData
+        ? Object.fromEntries((fullData.lines || []).map((l) => [l.id, l]))
+        : lineById;
+      const nowMs = Date.now();
+      const restored = restoreTrackingSnapshot(raw, {
+        stationById: targetStationById,
+        lineById: targetLineById,
+        nowMs,
+        allStations: targetData.stations,
+      });
+      if (!restored) {
+        const refTs = Number.isFinite(parsed?.updatedAt) ? parsed.updatedAt : parsed?.savedAt;
+        const isExpired = !Number.isFinite(refTs) || nowMs - refTs >= TRACKING_SNAPSHOT_MAX_AGE_MS;
+        const lazyUnavailable =
+          needsLazy && (!lazyChunksRef.current.nonbrt || !lazyChunksRef.current.mikrotrans);
+        if (!isExpired && lazyUnavailable) {
+          // Jangan hapus snapshot yang belum kedaluwarsa bila chunk lazy gagal dimuat (mis. offline tanpa cache).
           return;
         }
-        lastGpsFixRef.current = null;
-        lastHiddenAtRef.current = null;
-        trackingSessionRef.current = restored.session;
-        trackingProgressRef.current = restored.progress;
-        setActiveTrackingSession(restored.session);
-        setTrackingProgress(restored.progress);
-        persistTrackingSnapshot(restored.session, restored.progress, { force: true });
-        if (navigator.geolocation) {
-          startGpsWatch();
-        }
-        showToast(`Sesi live tracking dipulihkan (${restored.session.departureTime})`, 3600);
-      });
+        clearTrackingSnapshot();
+        didRestoreTrackingRef.current = true;
+        return;
+      }
+      didRestoreTrackingRef.current = true;
+      lastGpsFixRef.current = null;
+      lastHiddenAtRef.current = null;
+      trackingSessionRef.current = restored.session;
+      trackingProgressRef.current = restored.progress;
+      setActiveTrackingSession(restored.session);
+      setTrackingProgress(restored.progress);
+      persistTrackingSnapshot(restored.session, restored.progress, { force: true });
+      if (navigator.geolocation) {
+        startGpsWatch();
+        navigator.geolocation.getCurrentPosition(
+          applyGpsPosition,
+          handleGpsWatchError,
+          { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
+        );
+      }
+      showToast(`Sesi live tracking dipulihkan (${restored.session.departureTime})`, 3600);
+    });
     return () => {
       cancelled = true;
     };
-  }, [data, stationById, lineById, loadSchedules, clearTrackingSnapshot, persistTrackingSnapshot, startGpsWatch, showToast]);
+  }, [
+    data,
+    stationById,
+    lineById,
+    loadSchedules,
+    ensureAllLazyData,
+    clearTrackingSnapshot,
+    persistTrackingSnapshot,
+    startGpsWatch,
+    applyGpsPosition,
+    handleGpsWatchError,
+    showToast,
+  ]);
 
   // Instant re-sync pasca layar terkunci / pindah aplikasi (visibilitychange & pageshow) + manajemen Wake Lock
   useEffect(() => {
     const handleResume = () => {
+      const nowMs = Date.now();
+      if (nowMs - lastResumeAtRef.current < 500) return;
+      lastResumeAtRef.current = nowMs;
       if (keepScreenOnRef.current) {
         requestWakeLock();
       }
       const session = trackingSessionRef.current;
-      if (!session) return;
+      if (!session || session.isSimulation) return;
+      mapApiRef.current?.invalidateSize();
       const resynced = resyncTrackingAfterResume(session, trackingProgressRef.current, {
-        nowMs: Date.now(),
+        nowMs,
         lastActiveAt: lastHiddenAtRef.current,
         allStations: data?.stations,
       });
@@ -1466,24 +1534,25 @@ export default function App() {
         persistTrackingSnapshot(session, resynced.progress, { force: true });
       }
       if (navigator.geolocation) {
-        if (watchIdRef.current === null) {
-          startGpsWatch();
-        }
+        startGpsWatch();
         navigator.geolocation.getCurrentPosition(
           applyGpsPosition,
-          () => { },
-          { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+          handleGpsWatchError,
+          { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
         );
       }
     };
 
     const handleHide = () => {
-      const session = trackingSessionRef.current;
-      if (session) {
-        lastHiddenAtRef.current = Date.now();
-        persistTrackingSnapshot(session, trackingProgressRef.current, { force: true });
-      }
       releaseWakeLock();
+      const session = trackingSessionRef.current;
+      if (!session || session.isSimulation) return;
+      if (watchIdRef.current !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+        watchIdRef.current = null;
+      }
+      lastHiddenAtRef.current = Date.now();
+      persistTrackingSnapshot(session, trackingProgressRef.current, { force: true });
     };
 
     const onVisibilityChange = () => {
@@ -1508,7 +1577,15 @@ export default function App() {
       window.removeEventListener("pageshow", onPageShow);
       window.removeEventListener("pagehide", handleHide);
     };
-  }, [data, persistTrackingSnapshot, startGpsWatch, applyGpsPosition, requestWakeLock, releaseWakeLock]);
+  }, [
+    data,
+    persistTrackingSnapshot,
+    startGpsWatch,
+    applyGpsPosition,
+    handleGpsWatchError,
+    requestWakeLock,
+    releaseWakeLock,
+  ]);
 
   const handleStartTracking = useCallback(
     (targetRoute) => {
@@ -1655,7 +1732,7 @@ export default function App() {
       setActiveTrackingSession(session);
       setIs3D(true);
       if (isMobile) setSheetOpen(false);
-      mapApiRef.current?.highlightRoute(session.route);
+      mapApiRef.current?.highlightRoute(session.route, { fit: false, trackingActive: true });
 
       const initialSample = sampleSimulationTrack(track, 0);
       setSimState({
@@ -2293,7 +2370,7 @@ export default function App() {
       setTrackingProgress(nextProgress);
       setTrainSwitchOpen(false);
       persistTrackingSnapshot(nextSession, nextProgress, { force: true });
-      mapApiRef.current?.highlightRoute(nextSession.route);
+      mapApiRef.current?.highlightRoute(nextSession.route, { fit: false, trackingActive: true });
       showToast(`Tujuan diubah ke ${nextSession.route.to?.name}`, 3200);
     },
     [data, showToast, persistTrackingSnapshot]
@@ -2497,7 +2574,58 @@ export default function App() {
         setMode("all");
         api.setMode("all");
       }
-      api.highlightRoute(mapDisplayRoute, { fit: !activeTrackingSession });
+      api.highlightRoute(mapDisplayRoute, {
+        fit: !activeTrackingSession,
+        trackingActive: Boolean(activeTrackingSession),
+      });
+      if (activeTrackingSession && !activeTrackingSession.isSimulation) {
+        const freshFix = lastGpsFixRef.current;
+        const savedCoords = trackingProgressRef.current?.coords;
+        const anchor =
+          freshFix && Number.isFinite(freshFix.lat) && Number.isFinite(freshFix.lng)
+            ? {
+                lat: freshFix.lat,
+                lng: freshFix.lng,
+                accuracy: freshFix.accuracy,
+                heading: freshFix.heading ?? null,
+                isFresh: true,
+              }
+            : savedCoords && Number.isFinite(savedCoords.lat) && Number.isFinite(savedCoords.lng)
+              ? {
+                  lat: savedCoords.lat,
+                  lng: savedCoords.lng,
+                  accuracy: trackingProgressRef.current?.accuracy ?? GPS_LOW_ACCURACY_METERS + 1,
+                  heading: null,
+                  isFresh: false,
+                }
+              : Number.isFinite(activeTrackingSession.route?.from?.lat) &&
+                  Number.isFinite(activeTrackingSession.route?.from?.lng)
+                ? {
+                    lat: activeTrackingSession.route.from.lat,
+                    lng: activeTrackingSession.route.from.lng,
+                    accuracy: GPS_LOW_ACCURACY_METERS + 1,
+                    heading: null,
+                    isFresh: false,
+                  }
+                : null;
+        if (anchor) {
+          const stopWin = resolveTrackingStopWindow(activeTrackingSession, trackingProgressRef.current);
+          const lowAcc =
+            !anchor.isFresh || (Number.isFinite(anchor.accuracy) && anchor.accuracy > GPS_LOW_ACCURACY_METERS);
+          const pos =
+            anchor.isFresh && !lowAcc
+              ? softSnapGpsToRouteSegment(anchor, activeTrackingSession.route, stopWin)
+              : { lat: anchor.lat, lng: anchor.lng, snapped: false };
+          api.showUserLocation(pos.lat, pos.lng, anchor.accuracy, {
+            follow: activeTrackingSession.isFollowingMap,
+            lowAccuracy: lowAcc,
+            snapped: pos.snapped,
+            heading: anchor.heading,
+            trackingActive: true,
+            ...stopWin,
+          });
+        }
+      }
     } else if (hadRouteRef.current) {
       hadRouteRef.current = false;
       api.clearHighlights();
@@ -2706,23 +2834,38 @@ export default function App() {
 
   const handleLocate = (forOrigin = false) => {
     if (!forOrigin && trackingSessionRef.current) {
-      // Saat live tracking aktif: murni pusatkan peta ke posisi kereta tanpa membuka kartu stasiun terdekat.
-      setActiveTrackingSession((prev) => {
-        if (!prev || prev.isFollowingMap) return prev;
-        const next = { ...prev, isFollowingMap: true };
-        trackingSessionRef.current = next;
-        return next;
-      });
+      // Saat live tracking aktif: pusatkan peta ke posisi terakhir, simpan follow=true, dan segarkan GPS.
+      const session = trackingSessionRef.current;
+      let updatedSession = session;
+      if (!session.isFollowingMap) {
+        updatedSession = { ...session, isFollowingMap: true };
+        trackingSessionRef.current = updatedSession;
+        setActiveTrackingSession((prev) => (prev ? { ...prev, isFollowingMap: true } : null));
+      }
+      if (!updatedSession.isSimulation) {
+        persistTrackingSnapshot(updatedSession, trackingProgressRef.current, { force: true });
+      }
       const trainCoords = trackingProgressRef.current?.coords || lastGpsFixRef.current;
       if (trainCoords && Number.isFinite(trainCoords.lat) && Number.isFinite(trainCoords.lng)) {
-        mapApiRef.current?.showUserLocation(
-          trainCoords.lat,
-          trainCoords.lng,
-          trackingProgressRef.current?.accuracy ?? lastGpsFixRef.current?.accuracy ?? 30,
-          { follow: true, snapped: Boolean(trackingProgressRef.current?.coords) }
-        );
-        return;
+        const stopWin = resolveTrackingStopWindow(updatedSession, trackingProgressRef.current);
+        const acc = trackingProgressRef.current?.accuracy ?? lastGpsFixRef.current?.accuracy ?? 30;
+        mapApiRef.current?.showUserLocation(trainCoords.lat, trainCoords.lng, acc, {
+          follow: true,
+          lowAccuracy: !lastGpsFixRef.current || (Number.isFinite(acc) && acc > GPS_LOW_ACCURACY_METERS),
+          snapped: Boolean(trackingProgressRef.current?.coords),
+          trackingActive: true,
+          ...stopWin,
+        });
       }
+      if (!updatedSession.isSimulation && navigator.geolocation) {
+        startGpsWatch();
+        navigator.geolocation.getCurrentPosition(
+          applyGpsPosition,
+          handleGpsWatchError,
+          { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
+        );
+      }
+      return;
     }
 
     if (!forOrigin && !trackingSessionRef.current) {
@@ -3250,7 +3393,10 @@ export default function App() {
                     onFocusRoute={() => {
                       const target = activeTrackingSession ? activeTrackingSession.route : route;
                       if (target) {
-                        mapApiRef.current?.highlightRoute(target);
+                        mapApiRef.current?.highlightRoute(target, {
+                          fit: true,
+                          trackingActive: Boolean(activeTrackingSession),
+                        });
                         if (isMobile) setSheetOpen(false);
                       }
                     }}

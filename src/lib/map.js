@@ -386,12 +386,7 @@ export async function createTransitMap(container, data, callbacks = {}) {
     if (!src || !map.getLayer("route-direction-arrows")) return;
     const features = [];
 
-    if (trackingLiveActive && activeRoute) {
-      const built = buildRouteGeoJson(activeRoute, userLocState);
-      for (const f of built.lines.features) {
-        if (f.properties?.kind === "ride") features.push(f);
-      }
-    } else if (selectedLineId) {
+    if (selectedLineId) {
       const line = lineById[selectedLineId];
       const dirs = Array.isArray(line?.directions) ? line.directions : [];
       const activeDir =
@@ -574,37 +569,19 @@ export async function createTransitMap(container, data, callbacks = {}) {
   }
 
   function buildUserLocationGeoJson(loc) {
-    if (!loc) {
-      return {
-        acc: { type: "FeatureCollection", features: [] },
-        dot: { type: "FeatureCollection", features: [] },
-      };
-    }
+    if (!loc) return EMPTY_FC;
     const stroke = resolveWebGLColor(loc.lowAccuracy ? "--muted-foreground" : "--primary");
-    const card = resolveWebGLColor("--card");
     const accRadius = Number.isFinite(loc.accuracy) ? Math.max(10, loc.accuracy) : 50;
     const fillOpacity = loc.snapped ? 0.08 : 0.14;
     return {
-      acc: {
-        type: "FeatureCollection",
-        features: [
-          {
-            type: "Feature",
-            properties: { stroke, fillOpacity, dashed: Boolean(loc.lowAccuracy) },
-            geometry: circlePolygonGeoJson(loc.lng, loc.lat, accRadius),
-          },
-        ],
-      },
-      dot: {
-        type: "FeatureCollection",
-        features: [
-          {
-            type: "Feature",
-            properties: { stroke, card },
-            geometry: { type: "Point", coordinates: [loc.lng, loc.lat] },
-          },
-        ],
-      },
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          properties: { stroke, fillOpacity, dashed: Boolean(loc.lowAccuracy) },
+          geometry: circlePolygonGeoJson(loc.lng, loc.lat, accRadius),
+        },
+      ],
     };
   }
 
@@ -1036,13 +1013,8 @@ export async function createTransitMap(container, data, callbacks = {}) {
 
   function syncUserLocationSource() {
     const accSrc = map.getSource("user-location-acc");
-    const dotSrc = map.getSource("user-location-dot");
     if (accSrc) {
-      const built = buildUserLocationGeoJson(userLocState);
-      accSrc.setData(built.acc);
-    }
-    if (dotSrc) {
-      dotSrc.setData(EMPTY_FC);
+      accSrc.setData(buildUserLocationGeoJson(userLocState));
     }
     syncUserLocationMarker();
   }
@@ -1293,9 +1265,7 @@ export async function createTransitMap(container, data, callbacks = {}) {
       },
     });
 
-    const locData = buildUserLocationGeoJson(userLocState);
-    map.addSource("user-location-acc", { type: "geojson", data: locData.acc });
-    map.addSource("user-location-dot", { type: "geojson", data: locData.dot });
+    map.addSource("user-location-acc", { type: "geojson", data: buildUserLocationGeoJson(userLocState) });
 
     map.addLayer({
       id: "user-location-acc-fill",
@@ -1315,18 +1285,6 @@ export async function createTransitMap(container, data, callbacks = {}) {
         "line-color": ["get", "stroke"],
         "line-width": 1.2,
         "line-opacity": 0.6,
-      },
-    });
-
-    map.addLayer({
-      id: "user-location-dot",
-      type: "circle",
-      source: "user-location-dot",
-      paint: {
-        "circle-radius": 8,
-        "circle-color": ["get", "card"],
-        "circle-stroke-width": 3,
-        "circle-stroke-color": ["get", "stroke"],
       },
     });
 
@@ -2109,11 +2067,13 @@ export async function createTransitMap(container, data, callbacks = {}) {
     }
   }
 
-  function highlightRoute(route, { fit = true } = {}) {
+  function highlightRoute(route, { fit = true, trackingActive = false } = {}) {
+    const keepTracking = Boolean(trackingActive);
     clearHighlights();
     closePopup();
     if (!route || !route.legs || !route.legs.length) return;
     activeRoute = route;
+    trackingLiveActive = keepTracking;
     lastZoomStateKey = "";
     container.classList.add("map-dimmed");
     updateLinePaintAndFilter();
@@ -2305,7 +2265,6 @@ export async function createTransitMap(container, data, callbacks = {}) {
     };
     if (activeRoute && trackingLiveActive) {
       const derivedHeading = syncRouteSource();
-      syncDirectionArrows();
       if (!Number.isFinite(heading) && !Number.isFinite(bearing) && Number.isFinite(derivedHeading)) {
         userLocState.heading = derivedHeading;
       }
@@ -2333,7 +2292,6 @@ export async function createTransitMap(container, data, callbacks = {}) {
     if (trackingLiveActive === next) return;
     trackingLiveActive = next;
     if (activeRoute) syncRouteSource();
-    syncDirectionArrows();
   }
 
   function clearUserLocation() {

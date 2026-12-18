@@ -3628,6 +3628,8 @@ export function serializeTrackingSnapshot(
       legs.push({
         type: "ride",
         lineId: leg.line.id,
+        directionId: leg.directionId ?? null,
+        pathIdx: Number.isInteger(leg.pathIdx) ? leg.pathIdx : null,
         stopIds,
         stopTimes: Array.isArray(leg.stopTimes)
           ? leg.stopTimes.map((st) => ({
@@ -3692,6 +3694,30 @@ export function serializeTrackingSnapshot(
       confirmedTransfers: session.confirmedTransfers || {},
       originalLegBaselines: session.originalLegBaselines || null,
       trainAdjustment: session.trainAdjustment || null,
+      boardingStop: session.boardingStop
+        ? {
+            stationId: session.boardingStop.stationId || session.boardingStop.station?.id || null,
+            stationName: session.boardingStop.stationName || session.boardingStop.station?.name || null,
+            distanceMeters: Number.isFinite(session.boardingStop.distanceMeters)
+              ? session.boardingStop.distanceMeters
+              : null,
+            originalOriginId: session.boardingStop.originalOriginId || null,
+            originalOriginName: session.boardingStop.originalOriginName || null,
+            anchoredMidRoute: Boolean(session.boardingStop.anchoredMidRoute),
+          }
+        : null,
+      shortTurnWarning: session.shortTurnWarning ?? null,
+      shortTurnStopId: session.shortTurnStopId ?? null,
+      corridorStops: Array.isArray(session.corridorStops)
+        ? session.corridorStops
+            .map((s) => ({
+              stationId: s?.station?.id || s?.stationId || null,
+              sec: Number.isFinite(s?.sec) ? s.sec : null,
+              time: s?.time ?? null,
+              exact: Boolean(s?.exact),
+            }))
+            .filter((s) => Boolean(s.stationId))
+        : null,
     },
     progress: {
       passedStopIndex,
@@ -3868,6 +3894,8 @@ export function restoreTrackingSnapshot(
       rehydratedLegs.push({
         type: "ride",
         line,
+        directionId: leg.directionId ?? null,
+        pathIdx: Number.isInteger(leg.pathIdx) ? leg.pathIdx : null,
         stops,
         stopTimes: Array.isArray(leg.stopTimes) ? leg.stopTimes : [],
         departSec: Number.isFinite(leg.departSec) ? leg.departSec : undefined,
@@ -3901,6 +3929,34 @@ export function restoreTrackingSnapshot(
     legs: rehydratedLegs,
   };
 
+  const rawBoarding = snap.session.boardingStop;
+  const boardingStation = rawBoarding?.stationId ? stationById[rawBoarding.stationId] : null;
+  const restoredBoardingStop = boardingStation
+    ? {
+        station: boardingStation,
+        stationId: boardingStation.id,
+        stationName: rawBoarding.stationName || boardingStation.name,
+        distanceMeters: Number.isFinite(rawBoarding.distanceMeters) ? rawBoarding.distanceMeters : null,
+        originalOriginId: rawBoarding.originalOriginId || null,
+        originalOriginName: rawBoarding.originalOriginName || null,
+        anchoredMidRoute: Boolean(rawBoarding.anchoredMidRoute),
+      }
+    : null;
+  const restoredCorridorStops = Array.isArray(snap.session.corridorStops)
+    ? snap.session.corridorStops
+        .map((s) => {
+          const st = s?.stationId ? stationById[s.stationId] : null;
+          if (!st) return null;
+          return {
+            station: st,
+            sec: Number.isFinite(s.sec) ? s.sec : null,
+            time: s.time ?? null,
+            exact: Boolean(s.exact),
+          };
+        })
+        .filter(Boolean)
+    : null;
+
   const session = createTrackingSession(rehydratedRoute, {
     startedAt: Number.isFinite(snap.session.startedAt) ? snap.session.startedAt : refTs,
     isFollowingMap: snap.session.isFollowingMap ?? true,
@@ -3911,6 +3967,10 @@ export function restoreTrackingSnapshot(
     originalLegBaselines: snap.session.originalLegBaselines || null,
     activeTrainIdOverride: snap.session.trainId ?? null,
     trainAdjustment: snap.session.trainAdjustment || null,
+    boardingStop: restoredBoardingStop,
+    shortTurnWarning: snap.session.shortTurnWarning ?? null,
+    shortTurnStopId: snap.session.shortTurnStopId ?? null,
+    corridorStops: restoredCorridorStops && restoredCorridorStops.length >= 2 ? restoredCorridorStops : null,
   });
   if (!session) return null;
 

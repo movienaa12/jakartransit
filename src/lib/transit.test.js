@@ -6450,3 +6450,139 @@ test("groupQuickOnboardByCorridor uses pre-continuation Kampung Bandan terminus 
     globalThis.window = prevWindow;
   }
 });
+
+test("serializeTrackingSnapshot and restoreTrackingSnapshot preserve directionId, pathIdx, session metadata, Mikrotrans route, and stay backward-compatible", async () => {
+  const mikroChunk = await loadLazyTransitMode("mikrotrans");
+  assert.ok(mikroChunk);
+  const merged = mergeLazyTransitData(data, [mikroChunk]);
+  const mergedStById = Object.fromEntries(merged.stations.map((s) => [s.id, s]));
+  const mergedLineById = Object.fromEntries(merged.lines.map((l) => [l.id, l]));
+  const baseStById = Object.fromEntries(data.stations.map((s) => [s.id, s]));
+
+  const jak41 = merged.lines.find((l) => l.mode === "mikrotrans" && l.ref === "JAK.41");
+  assert.ok(jak41 && Array.isArray(jak41.directions) && jak41.directions.length >= 2);
+  const dir1 = jak41.directions[1];
+  const dirStops = (dir1.stations || []).map((id) => mergedStById[id]).filter(Boolean);
+  assert.ok(dirStops.length >= 5);
+
+  const depSec = 8 * 3600;
+  const fullCorridor = dirStops.slice(0, 5).map((st, idx) => ({
+    station: st,
+    sec: depSec + idx * 120,
+    time: `08:0${idx * 2}`,
+    exact: idx === 0,
+  }));
+  const activeSlice = fullCorridor.slice(0, 4);
+
+  const mikroRoute = {
+    sameStation: false,
+    from: activeSlice[0].station,
+    to: activeSlice[activeSlice.length - 1].station,
+    departSec: depSec,
+    departTime: "08:00",
+    arriveSec: activeSlice[activeSlice.length - 1].sec,
+    arriveTime: activeSlice[activeSlice.length - 1].time,
+    transfers: 0,
+    totalMinutes: 6,
+    legs: [
+      {
+        type: "ride",
+        line: jak41,
+        directionId: dir1.id ?? "1",
+        pathIdx: Number.isInteger(dir1.pathIdx) ? dir1.pathIdx : 1,
+        departSec: depSec,
+        departTime: "08:00",
+        arriveSec: activeSlice[activeSlice.length - 1].sec,
+        arriveTime: activeSlice[activeSlice.length - 1].time,
+        minutes: 6,
+        stops: activeSlice.map((s) => s.station),
+        stopTimes: activeSlice.map((s) => ({ sec: s.sec, time: s.time, exact: s.exact })),
+      },
+    ],
+  };
+
+  const boardingStop = {
+    station: activeSlice[0].station,
+    stationId: activeSlice[0].station.id,
+    stationName: activeSlice[0].station.name,
+    distanceMeters: 25,
+    originalOriginId: activeSlice[0].station.id,
+    originalOriginName: activeSlice[0].station.name,
+    anchoredMidRoute: true,
+  };
+  const startedAt = 1700000000000;
+  const session = createTrackingSession(mikroRoute, {
+    startedAt,
+    isFollowingMap: true,
+    isQuickOnboard: true,
+    boardingStop,
+    shortTurnWarning: "Rute berhenti lebih awal",
+    shortTurnStopId: activeSlice[activeSlice.length - 1].station.id,
+    corridorStops: fullCorridor,
+  });
+  assert.ok(session);
+
+  const progress = evaluateTrackingProgress(
+    session,
+    { lat: activeSlice[1].station.lat, lng: activeSlice[1].station.lng, accuracy: 18, timestamp: startedAt + 60_000 },
+    null,
+    depSec + 120
+  );
+  const snap = serializeTrackingSnapshot(session, progress, { savedAt: startedAt + 60_000 });
+  assert.ok(snap);
+  assert.equal(snap.route.legs[0].directionId, dir1.id ?? "1");
+  assert.equal(snap.route.legs[0].pathIdx, Number.isInteger(dir1.pathIdx) ? dir1.pathIdx : 1);
+  assert.equal(snap.session.boardingStop?.stationId, boardingStop.stationId);
+  assert.equal(snap.session.shortTurnWarning, "Rute berhenti lebih awal");
+  assert.equal(snap.session.shortTurnStopId, activeSlice[activeSlice.length - 1].station.id);
+  assert.equal(snap.session.corridorStops?.length, fullCorridor.length);
+
+  // Tanpa lazy chunk Mikrotrans, restore mengembalikan null; dengan merged data, pulih utuh
+  assert.equal(
+    restoreTrackingSnapshot(JSON.stringify(snap), {
+      stationById: baseStById,
+      lineById,
+      nowMs: startedAt + 90_000,
+      nowSec: depSec + 150,
+    }),
+    null
+  );
+  const restored = restoreTrackingSnapshot(JSON.stringify(snap), {
+    stationById: mergedStById,
+    lineById: mergedLineById,
+    nowMs: startedAt + 90_000,
+    nowSec: depSec + 150,
+    allStations: merged.stations,
+  });
+  assert.ok(restored);
+  assert.equal(restored.session.route.legs[0].directionId, dir1.id ?? "1");
+  assert.equal(restored.session.route.legs[0].pathIdx, Number.isInteger(dir1.pathIdx) ? dir1.pathIdx : 1);
+  assert.equal(restored.session.boardingStop?.stationId, boardingStop.stationId);
+  assert.equal(restored.session.boardingStop?.anchoredMidRoute, true);
+  assert.equal(restored.session.shortTurnWarning, "Rute berhenti lebih awal");
+  assert.equal(restored.session.shortTurnStopId, activeSlice[activeSlice.length - 1].station.id);
+  assert.equal(restored.session.corridorStops?.length, fullCorridor.length);
+  assert.equal(restored.session.corridorStops[4].station.id, fullCorridor[4].station.id);
+
+  // Backward-compatible: snapshot lama tanpa field-field baru tetap pulih tanpa error
+  const legacySnap = structuredClone(snap);
+  delete legacySnap.route.legs[0].directionId;
+  delete legacySnap.route.legs[0].pathIdx;
+  delete legacySnap.session.boardingStop;
+  delete legacySnap.session.shortTurnWarning;
+  delete legacySnap.session.shortTurnStopId;
+  delete legacySnap.session.corridorStops;
+
+  const restoredLegacy = restoreTrackingSnapshot(JSON.stringify(legacySnap), {
+    stationById: mergedStById,
+    lineById: mergedLineById,
+    nowMs: startedAt + 90_000,
+    nowSec: depSec + 150,
+    allStations: merged.stations,
+  });
+  assert.ok(restoredLegacy);
+  assert.equal(restoredLegacy.session.route.legs[0].directionId, null);
+  assert.equal(restoredLegacy.session.route.legs[0].pathIdx, null);
+  assert.equal(restoredLegacy.session.shortTurnWarning, null);
+  assert.equal(restoredLegacy.session.corridorStops, null);
+});

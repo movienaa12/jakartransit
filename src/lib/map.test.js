@@ -58,6 +58,8 @@ function createMockMapLibre() {
     layouts: new Map(),
     handlers: new Map(),
     hoveredTooltipText: null,
+    easeToCalls: [],
+    fitBoundsCalls: [],
   };
 
   class MockMap {
@@ -135,11 +137,14 @@ function createMockMapLibre() {
       return [];
     }
     easeTo(opts) {
+      stats.easeToCalls.push(opts);
       if (Number.isFinite(opts?.zoom)) this._zoom = opts.zoom;
       if (Number.isFinite(opts?.pitch)) this._pitch = opts.pitch;
     }
     jumpTo() {}
-    fitBounds() {}
+    fitBounds(bounds, opts) {
+      stats.fitBoundsCalls.push({ bounds, opts });
+    }
     zoomIn() {}
     zoomOut() {}
     resize() {}
@@ -360,4 +365,100 @@ test("parseMapHash handles truncated or malformed URI encodings safely without t
   assert.deepEqual(parseMapHash("#lin=%E0%A4%A"), { key: "lin", val: "" });
   assert.deepEqual(parseMapHash("#stasiun=abc%"), { key: "stasiun", val: "" });
   assert.deepEqual(parseMapHash("#tab=rute%ZZ"), { key: "tab", val: "" });
+});
+
+test("highlightRoute with trackingActive preserves live split/arrows across re-highlight, showUserLocation, and basemap change", async () => {
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  const prevGetComputedStyle = globalThis.getComputedStyle;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevCancelRaf = globalThis.cancelAnimationFrame;
+
+  globalThis.window = { matchMedia: () => ({ matches: false }) };
+  globalThis.document = {
+    documentElement: makeElement(),
+    createElement: () => makeElement(),
+  };
+  globalThis.getComputedStyle = () => ({ getPropertyValue: () => "rgb(15, 23, 42)" });
+  globalThis.requestAnimationFrame = (fn) => {
+    fn();
+    return 1;
+  };
+  globalThis.cancelAnimationFrame = () => {};
+
+  const { mock, stats } = createMockMapLibre();
+  const container = makeElement();
+
+  try {
+    const api = await createTransitMap(container, prodData, {
+      initialBasemap: "light",
+      maplibregl: mock,
+    });
+    for (const fn of stats.handlers.get("style.load") || []) fn();
+
+    const mrtLine = prodData.lines.find((l) => l.id === "mrt-ns" || l.mode === "mrt");
+    const stById = Object.fromEntries(prodData.stations.map((s) => [s.id, s]));
+    const stops = (mrtLine.stations || []).slice(0, 5).map((id) => stById[id]).filter(Boolean);
+    assert.ok(stops.length >= 4);
+
+    const route = {
+      from: stops[0],
+      to: stops[stops.length - 1],
+      departTime: "08:00",
+      arriveTime: "08:15",
+      legs: [{ type: "ride", line: mrtLine, stops }],
+    };
+
+    const midStop = stops[2];
+    api.highlightRoute(route, { fit: false, trackingActive: true });
+    assert.equal(stats.fitBoundsCalls.length, 0);
+    assert.equal(stats.layers.has("active-route-arrows"), true);
+    assert.equal(stats.layouts.get("route-direction-arrows:visibility"), "none");
+    assert.equal(stats.sources.has("user-location-dot"), false);
+    assert.equal(stats.layers.has("user-location-dot"), false);
+
+    api.showUserLocation(midStop.lat, midStop.lng, 15, {
+      follow: true,
+      trackingActive: true,
+      activeLegIndex: 0,
+      previousStopIndex: 1,
+      nextStopIndex: 3,
+    });
+    assert.equal(stats.easeToCalls.length, 1);
+    assert.equal(stats.layouts.get("route-direction-arrows:visibility"), "none");
+    const splitAfterFix = stats.sources.get("active-route-lines")?.data?.features || [];
+    assert.ok(splitAfterFix.some((f) => f.properties?.kind === "ride-passed"));
+    assert.ok(splitAfterFix.some((f) => f.properties?.kind === "ride"));
+
+    // Re-calling highlightRoute with trackingActive:true must keep split route & active-route-arrows intact without fitBounds
+    api.highlightRoute(route, { fit: false, trackingActive: true });
+    assert.equal(stats.fitBoundsCalls.length, 0);
+    assert.equal(stats.layers.has("active-route-arrows"), true);
+    assert.equal(stats.layouts.get("route-direction-arrows:visibility"), "none");
+    const splitAfterRehighlight = stats.sources.get("active-route-lines")?.data?.features || [];
+    assert.ok(splitAfterRehighlight.some((f) => f.properties?.kind === "ride-passed"));
+    assert.ok(splitAfterRehighlight.some((f) => f.properties?.kind === "ride"));
+
+    // Switching basemap triggers style.load: keeps active route split & active-route-arrows, never re-adds user-location-dot
+    api.setBasemap("dark");
+    assert.equal(stats.setStyleCalls.length, 1);
+    stats.sources.clear();
+    stats.layers.clear();
+    for (const fn of stats.handlers.get("style.load") || []) fn();
+    assert.equal(stats.layers.has("active-route-arrows"), true);
+    assert.equal(stats.layouts.get("route-direction-arrows:visibility"), "none");
+    assert.equal(stats.sources.has("user-location-dot"), false);
+    assert.equal(stats.layers.has("user-location-dot"), false);
+    const splitAfterBasemap = stats.sources.get("active-route-lines")?.data?.features || [];
+    assert.ok(splitAfterBasemap.some((f) => f.properties?.kind === "ride-passed"));
+    assert.ok(splitAfterBasemap.some((f) => f.properties?.kind === "ride"));
+
+    api.destroy();
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+    globalThis.getComputedStyle = prevGetComputedStyle;
+    globalThis.requestAnimationFrame = prevRaf;
+    globalThis.cancelAnimationFrame = prevCancelRaf;
+  }
 });

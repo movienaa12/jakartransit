@@ -4167,22 +4167,20 @@ const HARI = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
 const BULAN = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
 const HORIZON = 45 * 60;
 
+const WIB_FMT = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Jakarta",
+  hourCycle: "h23",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+});
+
 export function nowWIB(dateInput = Date.now()) {
   const dt = dateInput instanceof Date ? dateInput : new Date(dateInput);
-  const p = Object.fromEntries(
-    new Intl.DateTimeFormat("en-GB", {
-      timeZone: "Asia/Jakarta",
-      hourCycle: "h23",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-    })
-      .formatToParts(dt)
-      .map((x) => [x.type, x.value])
-  );
+  const p = Object.fromEntries(WIB_FMT.formatToParts(dt).map((x) => [x.type, x.value]));
   const sec = +p.hour * 3600 + +p.minute * 60 + +p.second;
   const dow = new Date(Date.UTC(+p.year, +p.month - 1, +p.day)).getUTCDay();
   return { sec, dow, d: +p.day, m: +p.month, y: +p.year };
