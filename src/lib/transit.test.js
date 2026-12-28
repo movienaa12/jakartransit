@@ -7013,6 +7013,78 @@ test("isDepartureMissed detects stale today departures and ignores next-day or w
   assert.equal(isDepartureMissed(null, dep + 300), false);
 });
 
+test("findRouteOptions suggests faster intra-corridor krl-C transfer at Bekasi when earlier train beats direct, and stays silent when direct is already fast", () => {
+  const prevWindow = globalThis.window;
+  const loadWin = (rel, marker) => {
+    const txt = fs.readFileSync(new URL(rel, import.meta.url), "utf8");
+    const i = txt.lastIndexOf(marker);
+    const b = txt.indexOf("{", i);
+    return JSON.parse(txt.slice(b, txt.lastIndexOf("}") + 1));
+  };
+  globalThis.window = {
+    TRANSIT_DATA: data,
+    TRANSIT_TIMETABLES: loadWin("../../js/timetables.js", "window.TRANSIT_TIMETABLES"),
+    TRANSIT_GAPEKA: loadWin("../../js/gapeka.js", "window.TRANSIT_GAPEKA"),
+    TRANSIT_RELASI: loadWin("../../js/relasi.js", "window.TRANSIT_RELASI"),
+    TRANSIT_PLATFORMS: loadWin("../../js/platforms.js", "window.TRANSIT_PLATFORMS"),
+  };
+
+  try {
+    const ckr = byName("Cikarang");
+    const thb = byName("Tanah Abang");
+    const pse = byName("Pasar Senen");
+
+    // 1. Cikarang -> Tanah Abang 07:45: naik KA via Senen (07:49) lalu pindah Bekasi (08:19) tiba 09:00 vs langsung 08:23 tiba 09:33
+    const southOpts = findRouteOptions(data, ckr.id, thb.id, {
+      y: 2026,
+      m: 12,
+      d: 28,
+      dow: 1,
+      sec: 7 * 3600 + 45 * 60,
+    });
+    const splitSouth = southOpts.find((o) => o.viaLabel === "Transit Bekasi · via Manggarai");
+    const directSouth = southOpts.find((o) => o.viaLabel === "via Manggarai");
+    assert.ok(splitSouth, `expected Transit Bekasi · via Manggarai option, got ${southOpts.map((o) => o.viaLabel).join(", ")}`);
+    assert.ok(directSouth, "direct via Manggarai option should still be kept");
+    assert.equal(splitSouth.legs.length, 2);
+    assert.notEqual(splitSouth.legs[0].trainId, splitSouth.legs[1].trainId);
+    assert.ok(splitSouth.arriveSec <= directSouth.arriveSec - 180);
+    assert.equal(southOpts.filter((o) => !o.isLoopAlt)[0], splitSouth);
+
+    // Tarif KRL tetap 1 tarif (tanpa keluar gate)
+    const fare = estimateRouteFare(splitSouth, { dow: 1, sec: 7 * 3600 + 45 * 60 });
+    assert.equal(fare.legFareByIndex.get(1)?.isContinuation, true);
+
+    // 2. Cikarang -> Pasar Senen 05:40: naik KA via Manggarai ke Bekasi lalu pindah ke KA via Senen lebih cepat dari langsung
+    const northOpts = findRouteOptions(data, ckr.id, pse.id, {
+      y: 2026,
+      m: 12,
+      d: 28,
+      dow: 1,
+      sec: 5 * 3600 + 40 * 60,
+    });
+    const splitNorth = northOpts.find((o) => o.viaLabel === "Transit Bekasi · via Pasar Senen");
+    const directNorth = northOpts.find((o) => o.viaLabel === "via Pasar Senen");
+    assert.ok(splitNorth && directNorth);
+    assert.ok(splitNorth.arriveSec <= directNorth.arriveSec - 180);
+
+    // 3. Cikarang -> Tanah Abang 06:25: kereta langsung 06:30 sudah paling cepat -> tidak ada opsi transit sia-sia
+    const fastDirectOpts = findRouteOptions(data, ckr.id, thb.id, {
+      y: 2026,
+      m: 12,
+      d: 28,
+      dow: 1,
+      sec: 6 * 3600 + 25 * 60,
+    });
+    assert.equal(
+      fastDirectOpts.some((o) => o.viaLabel?.startsWith("Transit Bekasi")),
+      false
+    );
+  } finally {
+    globalThis.window = prevWindow;
+  }
+});
+
 test("computeBearingDeg spherical and formatDistanceLabel shared geo helpers handle edge cases", () => {
   const origin = { lat: -6.2, lng: 106.8 };
   const north = computeBearingDeg(origin, { lat: -6.1, lng: 106.8 });

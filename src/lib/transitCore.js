@@ -3012,6 +3012,7 @@ export function findRoute(data, fromId, toId) {
 
 /* ─── Opsi Rute Alternatif (Loop Cikarang) & Penjadwalan Per Stasiun ─── */
 
+const KRL_C_BKS_ID = "3469731328"; // Bekasi
 const KRL_C_JNG_ID = "4797813240"; // Jatinegara
 const KRL_C_KPB_ID = "5579655834"; // Kampung Bandan
 const KRL_C_PSE_ID = "4849162195"; // Pasar Senen
@@ -3524,6 +3525,15 @@ function classifyRouteVia(route) {
   if (rideLegs.length === 1 && rideLegs[0].line?.id === "krl-A") {
     return { viaLabel: "Langsung · Basoetta", isFullRacket: false };
   }
+  if (route._intraTransferHub) {
+    const cStops = rideLegs
+      .filter((l) => l.line.id === "krl-C")
+      .flatMap((l) => l.stops || []);
+    const hasMri = cStops.some((s) => s.id === KRL_C_MRI_ID || s.id === KRL_C_MTR_ID);
+    const hasPse = cStops.some((s) => KRL_C_NORTH_IDS.has(s.id));
+    const branch = hasMri ? " · via Manggarai" : hasPse ? " · via Pasar Senen" : "";
+    return { viaLabel: `Transit ${route._intraTransferHub}${branch}`, isFullRacket: false };
+  }
   const cLeg = rideLegs.find((l) => l.line.id === "krl-C");
   if (cLeg) {
     const ids = new Set(cLeg.stops.map((s) => s.id));
@@ -3906,10 +3916,86 @@ export function findRouteOptions(data, fromId, toId, departInfo = null) {
     })
     .filter(Boolean);
 
+  // P3: Opsi transit intra-koridor krl-C (naik dulu KA terdekat dari segmen timur -> pindah di Bekasi / Jatinegara
+  // ke KA cabang tujuan yang start dari Bekasi) hanya bila tiba minimal 3 menit lebih awal dari rute langsung.
+  const primarySchedEntry = rawScheduled.find((x) => x.isPrimary) || rawScheduled[0] || null;
+  if (primarySchedEntry && !primarySchedEntry.sched.isLoopAlt) {
+    const baseSched = primarySchedEntry.sched;
+    const cLegIdx = baseSched.legs.findIndex((l) => l.type === "ride" && l.line?.id === "krl-C");
+    const cLegRef = cLegIdx >= 0 ? baseSched.legs[cLegIdx] : null;
+    const passesKpbInterior = Boolean(
+      cLegRef?.stops?.some((s, i) => i > 0 && i < cLegRef.stops.length - 1 && s.id === KRL_C_KPB_ID)
+    );
+    if (
+      cLegRef &&
+      !passesKpbInterior &&
+      cLegRef.stops?.length >= 3 &&
+      isKrlCEastStation(cLegRef.stops[0].id, graph.lineById) &&
+      cLegRef.stops.some((s) => KRL_C_SOUTH_IDS.has(s.id) || KRL_C_NORTH_IDS.has(s.id))
+    ) {
+      let bestSplit = null;
+      for (const hubId of [KRL_C_BKS_ID, KRL_C_JNG_ID]) {
+        const hubIdx = cLegRef.stops.findIndex(
+          (s, i) => i > 0 && i < cLegRef.stops.length - 1 && s.id === hubId
+        );
+        if (hubIdx < 0) continue;
+        const stopsA = cLegRef.stops.slice(0, hubIdx + 1);
+        const stopsB = cLegRef.stops.slice(hubIdx);
+        const legA = {
+          type: "ride",
+          line: cLegRef.line,
+          stops: stopsA,
+          minutes: Math.max(1, Math.round((cLegRef.minutes || 10) * (hubIdx / (cLegRef.stops.length - 1)))),
+        };
+        const legB = {
+          type: "ride",
+          line: cLegRef.line,
+          stops: stopsB,
+          minutes: Math.max(1, (cLegRef.minutes || 10) - legA.minutes),
+        };
+        const splitRoute = {
+          ...primary,
+          legs: [
+            ...primary.legs.slice(0, cLegIdx),
+            legA,
+            legB,
+            ...primary.legs.slice(cLegIdx + 1),
+          ],
+          transfers: (primary.transfers || 0) + 1,
+          _intraTransferHub: cLegRef.stops[hubIdx].name,
+        };
+        const splitSched = scheduleRoute(splitRoute, departInfo, data.lines);
+        if (!splitSched || !splitSched.hasRealSchedule || splitSched.nextDay) continue;
+        const schedA = splitSched.legs[cLegIdx];
+        const schedB = splitSched.legs[cLegIdx + 1];
+        if (
+          schedA?.scheduleSource !== "gapeka" ||
+          schedB?.scheduleSource !== "gapeka" ||
+          !schedA.trainId ||
+          !schedB.trainId ||
+          schedA.trainId === schedB.trainId
+        ) {
+          continue;
+        }
+        const hubWaitSec = schedB.departSec - schedA.arriveSec;
+        if (hubWaitSec < 180 || hubWaitSec > 25 * 60) continue;
+        if (splitSched.arriveSec > baseSched.arriveSec - 180) continue;
+        if (splitSched.totalMinutes > baseSched.totalMinutes + 25) continue;
+        splitSched.isLoopAlt = false;
+        if (!bestSplit || splitSched.arriveSec < bestSplit.arriveSec) {
+          bestSplit = splitSched;
+        }
+      }
+      if (bestSplit) {
+        rawScheduled.push({ sched: bestSplit, isPrimary: false });
+      }
+    }
+  }
+
   const primarySched = rawScheduled.find((x) => x.isPrimary)?.sched || rawScheduled[0]?.sched || null;
   if (primarySched && !primarySched.isFullRacket) {
     for (const { sched } of rawScheduled) {
-      if (sched !== primarySched && sched.isFullRacket) {
+      if (sched !== primarySched && sched.isFullRacket && !sched._intraTransferHub) {
         sched.isLoopAlt = true;
       }
     }
