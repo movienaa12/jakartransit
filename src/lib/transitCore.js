@@ -3184,7 +3184,14 @@ function buildFallbackStopTimes(line, stops, startSec) {
   return out;
 }
 
-function matchGapekaSubLeg(line, stops, earliestSec, dow, preferredTrainId = null) {
+function matchGapekaSubLeg(
+  line,
+  stops,
+  earliestSec,
+  dow,
+  preferredTrainId = null,
+  { includeAlternatives = true } = {}
+) {
   const G = typeof window !== "undefined" ? window.TRANSIT_GAPEKA : null;
   if (!G || !stops || stops.length < 2) return null;
   const gSt = G.stations[stops[0].id];
@@ -3211,6 +3218,8 @@ function matchGapekaSubLeg(line, stops, earliestSec, dow, preferredTrainId = nul
     boardId !== KRL_C_KPB_ID &&
     !KRL_C_SOUTH_IDS.has(boardId) &&
     !KRL_C_NORTH_IDS.has(boardId);
+  const isJngHeadingEast =
+    line.id === "krl-C" && boardId === KRL_C_JNG_ID && !cWantsSouth && !cWantsNorth;
   const jngIdxInStops = isEastBeforeJng
     ? stops.findIndex((s, i) => i > 0 && s.id === KRL_C_JNG_ID)
     : -1;
@@ -3232,14 +3241,20 @@ function matchGapekaSubLeg(line, stops, earliestSec, dow, preferredTrainId = nul
       const ket = ent ? ent[2] : "";
       const batalAkhirPekan = ket.indexOf("Sabtu/Minggu") >= 0;
       const rlMask = ent ? ent[3] || 0 : 0;
-      const viaLabel =
-        isEastBeforeJng
+      const rawViaKey =
+        rlMask & 1 ? "via Pasar Senen" : rlMask & 2 ? "via Manggarai" : "";
+      const viaLabel = isEastBeforeJng
+        ? rawViaKey
+        : isJngHeadingEast
           ? rlMask & 1
-            ? "via Pasar Senen"
+            ? "dari Pasar Senen"
             : rlMask & 2
-              ? "via Manggarai"
+              ? "dari Manggarai"
               : ""
           : "";
+      const optionPlatform = isJngHeadingEast
+        ? resolveStationPlatform(boardId, "krl-C", g.d, rawViaKey)
+        : "";
 
       const stMap = kaIdx.get(`${line.id}|${ka}`);
       if (!stMap) continue;
@@ -3314,6 +3329,7 @@ function matchGapekaSubLeg(line, stops, earliestSec, dow, preferredTrainId = nul
             ka: String(ka),
             dest: g.d,
             via: viaLabel,
+            platform: optionPlatform,
             reachesEnd: destMatchesEnd,
             racket: Boolean(ent && ent[1]),
             crossBranch: !branchMatched,
@@ -3338,6 +3354,10 @@ function matchGapekaSubLeg(line, stops, earliestSec, dow, preferredTrainId = nul
       )) ||
     pool[0];
 
+  if (!includeAlternatives) {
+    return { ...buildGapekaMatch(line, stops, best), nextDepartures: [] };
+  }
+
   const directBackups = [];
   const seenBackup = new Set([`${best.depSec}|${best.ka}`]);
   for (let i = 0; i < pool.length && directBackups.length < 2; i++) {
@@ -3354,6 +3374,7 @@ function matchGapekaSubLeg(line, stops, earliestSec, dow, preferredTrainId = nul
       trainId: c.ka,
       trainDest: c.dest,
       via: c.via || "",
+      platform: c.platform || "",
       crossBranch: false,
     });
   }
@@ -3363,13 +3384,30 @@ function matchGapekaSubLeg(line, stops, earliestSec, dow, preferredTrainId = nul
     crossBranchCandidates.sort((a, b) => a.depSec - b.depSec);
     const maxCrossDepSec =
       directBackups.length >= 2 ? directBackups[1].departSec : best.depSec + 45 * 60;
-    const crossPick = crossBranchCandidates.find(
-      (c) =>
-        c.depSec > best.depSec &&
-        c.depSec <= Math.min(best.depSec + 45 * 60, maxCrossDepSec) &&
-        !seenBackup.has(`${c.depSec}|${c.ka}`)
-    );
+    const crossPick = crossBranchCandidates.find((c) => {
+      if (
+        c.depSec <= best.depSec ||
+        c.depSec > Math.min(best.depSec + 45 * 60, maxCrossDepSec) ||
+        seenBackup.has(`${c.depSec}|${c.ka}`)
+      ) {
+        return false;
+      }
+      // Pastikan di Jatinegara benar-benar masih ada kereta lanjutan yang masuk akal (<= 35 mnt, tidak menginap)
+      const legAMatch = buildGapekaMatch(line, stops.slice(0, jngIdxInStops + 1), c);
+      const onward = matchGapekaSubLeg(
+        line,
+        stops.slice(jngIdxInStops),
+        legAMatch.arriveSec + 180,
+        dow,
+        null,
+        { includeAlternatives: false }
+      );
+      if (!onward || onward.trainId === c.ka) return false;
+      const hubWaitSec = onward.departSec - legAMatch.arriveSec;
+      return hubWaitSec >= 180 && hubWaitSec <= 35 * 60;
+    });
     if (crossPick) {
+      seenBackup.add(`${crossPick.depSec}|${crossPick.ka}`);
       nextDepartures.push({
         departSec: crossPick.depSec,
         departTime: formatDotTime(crossPick.depSec),
@@ -3379,9 +3417,88 @@ function matchGapekaSubLeg(line, stops, earliestSec, dow, preferredTrainId = nul
         via: crossPick.via || "",
         crossBranch: true,
       });
-      nextDepartures.sort((a, b) => a.departSec - b.departSec);
     }
   }
+
+  // Kereta short-turn pada koridor yang sama (mis. tujuan Bekasi saat ke Cikarang, Depok saat ke Bogor,
+  // Parung Panjang saat ke Rangkasbitung) HANYA disarankan jika di stasiun ujungnya (atau Jatinegara)
+  // benar-benar ada kereta lanjutan berbeda yang tiba >= 2 menit lebih awal daripada menunggu kereta langsung berikutnya.
+  if (reaching.length > 0 && stops.length >= 3) {
+    const compactNorm = (s) => normalize(s).replace(/\s+/g, "");
+    const stopIdxByNorm = new Map();
+    for (let i = 1; i < stops.length - 1; i++) {
+      stopIdxByNorm.set(compactNorm(stops[i].name), i);
+    }
+    const shortTurns = candidates
+      .filter((c) => !c.reachesEnd && stopIdxByNorm.has(compactNorm(c.dest)))
+      .sort((a, b) => a.depSec - b.depSec);
+    const maxShortDepSec =
+      directBackups.length >= 2 ? directBackups[1].departSec : best.depSec + 45 * 60;
+    const jngMidIdx =
+      line.id === "krl-C"
+        ? stops.findIndex((s, i) => i > 0 && i < stops.length - 1 && s.id === KRL_C_JNG_ID)
+        : -1;
+
+    let stPick = null;
+    let stPickHubIdx = -1;
+    for (const c of shortTurns) {
+      if (c.depSec === best.depSec || c.depSec > Math.min(best.depSec + 45 * 60, maxShortDepSec)) {
+        continue;
+      }
+      if (seenBackup.has(`${c.depSec}|${c.ka}`)) continue;
+      const termIdx = stopIdxByNorm.get(compactNorm(c.dest));
+      const nextDirect = pool.find((d) => d.depSec > c.depSec);
+      const nextDirectMatch = nextDirect ? buildGapekaMatch(line, stops, nextDirect) : null;
+
+      // Cek koneksi lanjutan di terminus short-turn (dan di Jatinegara jika dilewati sebelumnya pada krl-C)
+      const checkIndices =
+        jngMidIdx > 0 && jngMidIdx < termIdx ? [termIdx, jngMidIdx] : [termIdx];
+      let beatsDirect = false;
+      let chosenHubIdx = termIdx;
+      for (const hIdx of checkIndices) {
+        const legAMatch = buildGapekaMatch(line, stops.slice(0, hIdx + 1), c);
+        const onward = matchGapekaSubLeg(
+          line,
+          stops.slice(hIdx),
+          legAMatch.arriveSec + 180,
+          dow,
+          null,
+          { includeAlternatives: false }
+        );
+        if (!onward || onward.trainId === c.ka) continue;
+        if (nextDirectMatch && onward.trainId === nextDirectMatch.trainId) continue;
+        const hubWaitSec = onward.departSec - legAMatch.arriveSec;
+        if (hubWaitSec < 180 || hubWaitSec > 30 * 60) continue;
+        if (!nextDirectMatch || onward.arriveSec <= nextDirectMatch.arriveSec - 120) {
+          beatsDirect = true;
+          chosenHubIdx = hIdx;
+          break;
+        }
+      }
+      if (beatsDirect) {
+        stPick = c;
+        stPickHubIdx = chosenHubIdx;
+        break;
+      }
+    }
+
+    if (stPick && stPickHubIdx > 0) {
+      const deltaMin = Math.round((stPick.depSec - best.depSec) / 60);
+      nextDepartures.push({
+        departSec: stPick.depSec,
+        departTime: formatDotTime(stPick.depSec),
+        deltaMinutes: deltaMin === 0 ? (stPick.depSec < best.depSec ? -1 : 1) : deltaMin,
+        trainId: stPick.ka,
+        trainDest: stPick.dest,
+        via: stPick.via || "",
+        crossBranch: false,
+        shortTurnStopId: stops[stPickHubIdx].id,
+        shortTurnStopName: stops[stPickHubIdx].name,
+      });
+    }
+  }
+
+  nextDepartures.sort((a, b) => a.departSec - b.departSec);
 
   return { ...buildGapekaMatch(line, stops, best), nextDepartures };
 }
@@ -3714,6 +3831,14 @@ export function scheduleRoute(route, departInfo = null, allLines = null) {
     prevWasRide = true;
 
     const nextDeps = res.nextDepartures || [];
+    const boardPlatform = resolveLegPlatform(
+      boardStationId,
+      chosenLine,
+      leg.stops,
+      res.trainId,
+      res.trainDest,
+      lineById
+    );
     const anchorOptions =
       nextDeps.length > 0
         ? [
@@ -3724,11 +3849,13 @@ export function scheduleRoute(route, departInfo = null, allLines = null) {
               trainId: res.trainId || "",
               trainDest: res.trainDest || "",
               via: res.trainVia || "",
+              platform:
+                chosenLine.id === "krl-C" && boardStationId === KRL_C_JNG_ID ? boardPlatform : "",
               crossBranch: false,
               isBase: true,
             },
             ...nextDeps,
-          ]
+          ].sort((a, b) => a.departSec - b.departSec)
         : [];
 
     return {
@@ -3743,14 +3870,7 @@ export function scheduleRoute(route, departInfo = null, allLines = null) {
       trainId: res.trainId,
       trainDest: res.trainDest,
       trainVia: res.trainVia || "",
-      platform: resolveLegPlatform(
-        boardStationId,
-        chosenLine,
-        leg.stops,
-        res.trainId,
-        res.trainDest,
-        lineById
-      ),
+      platform: boardPlatform,
       isFullRacket: res.isFullRacket,
       stopTimes: res.stopTimes,
       nextDepartures: nextDeps,
@@ -3832,17 +3952,20 @@ export function rescheduleRouteFromLeg(
     : rawTargetLeg;
   const tailAfterTarget = route.legs.slice(legIndex + (canUnmergeSplit ? 2 : 1));
 
-  if (options?.crossBranch && targetLeg?.type === "ride" && targetLeg.line?.id === "krl-C") {
-    const jngIdx = (targetLeg.stops || []).findIndex(
-      (s, i) => i > 0 && i < targetLeg.stops.length - 1 && s.id === KRL_C_JNG_ID
+  const splitStopId = options?.crossBranch
+    ? KRL_C_JNG_ID
+    : options?.shortTurnStopId || null;
+  if (splitStopId && targetLeg?.type === "ride" && targetLeg.line?.mode === "krl") {
+    const splitIdx = (targetLeg.stops || []).findIndex(
+      (s, i) => i > 0 && i < targetLeg.stops.length - 1 && s.id === splitStopId
     );
-    if (jngIdx > 0) {
+    if (splitIdx > 0) {
       const dow = departInfo?.dow ?? nowWIB().dow;
       const lineById = Array.isArray(allLines)
         ? Object.fromEntries(allLines.map((l) => [l.id, l]))
         : null;
-      const stopsA = targetLeg.stops.slice(0, jngIdx + 1);
-      const stopsB = targetLeg.stops.slice(jngIdx);
+      const stopsA = targetLeg.stops.slice(0, splitIdx + 1);
+      const stopsB = targetLeg.stops.slice(splitIdx);
       const matchA = matchGapekaSubLeg(
         targetLeg.line,
         stopsA,
@@ -4046,6 +4169,29 @@ export function isDepartureMissed(departSec, nowSec, graceSec = 60) {
   return nowSec - departSec > graceSec;
 }
 
+const VALID_MID_TRANSFER_STOPS = {
+  "krl-B": new Set(["manggarai", "depok", "citayam"]),
+  "krl-R": new Set(["serpong", "parungpanjang", "tigaraksa"]),
+};
+
+// Stasiun antara yang masuk akal untuk turun & pindah kereta pada lin yang sama:
+// - krl-C: hanya segmen bersama Jatinegara..Cikarang (dan Kampung Bandan), bukan BNI City/Sudirman/Matraman
+// - krl-B / krl-R: hanya hub percabangan atau terminus short-turn
+export function canSplitTransferAtStop(lineId, station) {
+  if (!lineId || !station) return false;
+  if (lineId === "krl-C") {
+    const id = station.id;
+    return Boolean(
+      id &&
+        !KRL_C_SOUTH_IDS.has(id) &&
+        !KRL_C_NORTH_IDS.has(id)
+    );
+  }
+  const allowed = VALID_MID_TRANSFER_STOPS[lineId];
+  if (!allowed) return false;
+  return allowed.has(normalize(station.name).replace(/\s+/g, ""));
+}
+
 function routeSignature(r) {
   return r.legs
     .map((l) => (l.type === "walk" ? `W:${l.from.id}-${l.to.id}` : `${l.line.id}:${l.stops.map((s) => s.id).join(",")}`))
@@ -4215,8 +4361,9 @@ export function findRouteOptions(data, fromId, toId, departInfo = null) {
     })
     .filter(Boolean);
 
-  // P3: Opsi transit intra-koridor krl-C (naik dulu KA terdekat dari segmen timur -> pindah di Bekasi / Jatinegara
-  // ke KA cabang tujuan yang start dari Bekasi) hanya bila tiba minimal 3 menit lebih awal dari rute langsung.
+  // P3: Opsi transit intra-koridor krl-C dua arah (timur -> barat via Bekasi/Jatinegara,
+  // dan barat/selatan -> timur via Jatinegara/Bekasi untuk mencegat KA Cikarang dari Pasar Senen)
+  // hanya bila tiba minimal 3 menit lebih awal dari rute langsung.
   const primarySchedEntry = rawScheduled.find((x) => x.isPrimary) || rawScheduled[0] || null;
   if (primarySchedEntry && !primarySchedEntry.sched.isLoopAlt) {
     const baseSched = primarySchedEntry.sched;
@@ -4225,15 +4372,20 @@ export function findRouteOptions(data, fromId, toId, departInfo = null) {
     const passesKpbInterior = Boolean(
       cLegRef?.stops?.some((s, i) => i > 0 && i < cLegRef.stops.length - 1 && s.id === KRL_C_KPB_ID)
     );
+    const startsEast = Boolean(cLegRef && isKrlCEastStation(cLegRef.stops[0].id, graph.lineById));
+    const endsEast = Boolean(
+      cLegRef && isKrlCEastStation(cLegRef.stops[cLegRef.stops.length - 1].id, graph.lineById)
+    );
     if (
       cLegRef &&
       !passesKpbInterior &&
       cLegRef.stops?.length >= 3 &&
-      isKrlCEastStation(cLegRef.stops[0].id, graph.lineById) &&
+      (startsEast || endsEast) &&
       cLegRef.stops.some((s) => KRL_C_SOUTH_IDS.has(s.id) || KRL_C_NORTH_IDS.has(s.id))
     ) {
+      const hubOrder = startsEast ? [KRL_C_BKS_ID, KRL_C_JNG_ID] : [KRL_C_JNG_ID, KRL_C_BKS_ID];
       let bestSplit = null;
-      for (const hubId of [KRL_C_BKS_ID, KRL_C_JNG_ID]) {
+      for (const hubId of hubOrder) {
         const hubIdx = cLegRef.stops.findIndex(
           (s, i) => i > 0 && i < cLegRef.stops.length - 1 && s.id === hubId
         );

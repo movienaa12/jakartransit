@@ -3500,7 +3500,11 @@ export default function App() {
                         backup.departSec,
                         departInfo,
                         data?.lines,
-                        { trainId: backup.trainId, crossBranch: backup.crossBranch }
+                        {
+                          trainId: backup.trainId,
+                          crossBranch: backup.crossBranch,
+                          shortTurnStopId: backup.shortTurnStopId,
+                        }
                       );
                       if (!nextRoute) return;
                       setPickedDeparture((prev) => ({

@@ -12,6 +12,7 @@ import {
   buildRideSimulationSteps,
   buildSearchIndex,
   buildSimulationTrack,
+  canSplitTransferAtStop,
   computeBearingDeg,
   confirmTransitHandoff,
   createTrackingSession,
@@ -720,21 +721,22 @@ test("findRouteOptions returns Manggarai + Full Racket Kampung Bandan options wi
       sec: 5 * 3600 + 30 * 60,
       dow: 2,
     });
-    assert.equal(opts.length, 2);
-    assert.equal(opts[0].viaLabel, "via Manggarai");
-    assert.equal(opts[0].speedTag, null);
-    assert.equal(opts[0].isLoopAlt, false);
-    assert.equal(opts[0].departTime, "05.46");
-    assert.equal(opts[0].legs[0].trainId, "5026");
-    assert.equal(opts[0].legs[0].stopTimes.length, opts[0].legs[0].stops.length);
+    const mri = opts.find((o) => o.viaLabel === "via Manggarai");
+    const kpb = opts.find((o) => o.viaLabel === "via Kampung Bandan (Full Racket)");
+    const split = opts.find((o) => o.viaLabel === "Transit Jatinegara · via Manggarai");
+    assert.ok(mri && kpb && split, `expected Manggarai, Full Racket, and Transit Jatinegara options, got ${opts.map((o) => o.viaLabel).join(", ")}`);
+    assert.equal(mri.isLoopAlt, false);
+    assert.equal(mri.departTime, "05.46");
+    assert.equal(mri.legs[0].trainId, "5026");
+    assert.equal(mri.legs[0].stopTimes.length, mri.legs[0].stops.length);
 
-    assert.equal(opts[1].viaLabel, "via Kampung Bandan (Full Racket)");
-    assert.equal(opts[1].speedTag, null);
-    assert.equal(opts[1].isLoopAlt, true);
-    assert.equal(opts[1].isFullRacket, true);
-    assert.equal(opts[1].departTime, "06.01");
-    assert.equal(opts[1].legs[0].trainId, "5509 → 5510");
-    assert.equal(opts[1].legs[0].stopTimes.length, opts[1].legs[0].stops.length);
+    assert.equal(kpb.speedTag, null);
+    assert.equal(kpb.isLoopAlt, true);
+    assert.equal(kpb.isFullRacket, true);
+    assert.equal(kpb.departTime, "06.01");
+    assert.equal(kpb.legs[0].trainId, "5509 → 5510");
+    assert.equal(kpb.legs[0].stopTimes.length, kpb.legs[0].stops.length);
+    assert.ok(split.arriveSec <= mri.arriveSec - 180);
     for (const opt of opts) {
       const st = opt.legs[0].stopTimes;
       for (let i = 1; i < st.length; i++) {
@@ -742,18 +744,17 @@ test("findRouteOptions returns Manggarai + Full Racket Kampung Bandan options wi
       }
     }
 
-    // Pada 04:55: Full Racket tiba 06.49 paling awal, via Manggarai perjalanan tersingkat (75m vs 96m)
+    // Pada 04:55: Full Racket tetap ditandai isLoopAlt, via Manggarai tersedia, dan transit Jatinegara lebih awal
     const earlyOpts = findRouteOptions(data, byName("Tanah Abang").id, byName("Cikarang").id, {
       sec: 4 * 3600 + 55 * 60,
       dow: 2,
     });
-    assert.equal(earlyOpts.length, 2);
-    assert.ok(earlyOpts[0].arriveSec < earlyOpts[1].arriveSec);
-    assert.equal(earlyOpts[0].viaLabel, "via Kampung Bandan (Full Racket)");
-    assert.equal(earlyOpts[0].speedTag, null);
-    assert.equal(earlyOpts[0].isLoopAlt, true);
-    assert.equal(earlyOpts[1].viaLabel, "via Manggarai");
-    assert.equal(earlyOpts[1].speedTag, null);
+    const earlyKpb = earlyOpts.find((o) => o.viaLabel === "via Kampung Bandan (Full Racket)");
+    const earlyMri = earlyOpts.find((o) => o.viaLabel === "via Manggarai");
+    assert.ok(earlyKpb && earlyMri);
+    assert.ok(earlyKpb.arriveSec < earlyMri.arriveSec);
+    assert.equal(earlyKpb.speedTag, null);
+    assert.equal(earlyKpb.isLoopAlt, true);
 
     // Cisauk -> Karawang @ 05:00: koridor bersama Cikarang-Karawang memilih Walahar (08.05->08.41), bukan menunggu Jatiluhur 15.34
     const cskToKw = findRouteOptions(data, byName("Cisauk").id, byName("Karawang").id, {
@@ -6959,7 +6960,7 @@ test("scheduleRoute exposes nextDepartures backup trains and rescheduleRouteFrom
     assert.ok(direct, "expected direct Kranji -> Tanah Abang route");
     const leg0 = direct.legs[0];
     assert.ok(Array.isArray(leg0.nextDepartures) && leg0.nextDepartures.length >= 1);
-    const firstBackup = leg0.nextDepartures.find((d) => !d.crossBranch);
+    const firstBackup = leg0.nextDepartures.find((d) => !d.crossBranch && !d.shortTurnStopId);
     assert.ok(firstBackup, "expected direct backup train on Kranji -> Tanah Abang leg");
     assert.ok(firstBackup.departSec > leg0.departSec);
     assert.ok(firstBackup.deltaMinutes >= 1 && firstBackup.deltaMinutes <= 45);
@@ -6986,7 +6987,9 @@ test("scheduleRoute exposes nextDepartures backup trains and rescheduleRouteFrom
     assert.ok(multi, "expected multi-leg Karawang -> Tanah Abang route");
     const krlLegIdx = multi.legs.findIndex((l) => l.type === "ride" && l.line.id === "krl-C");
     assert.ok(krlLegIdx > 0, "expected krl-C as second ride leg");
-    const krlBackup = multi.legs[krlLegIdx].nextDepartures?.find((d) => !d.crossBranch);
+    const krlBackup = multi.legs[krlLegIdx].nextDepartures?.find(
+      (d) => !d.crossBranch && !d.shortTurnStopId
+    );
     assert.ok(krlBackup, "expected direct backup train on Cikarang KRL leg");
 
     const shiftedMulti = rescheduleRouteFromLeg(
@@ -7139,6 +7142,108 @@ test("findRouteOptions suggests faster intra-corridor krl-C transfer at Bekasi w
     assert.equal(backToDirectMri.legs[0].departTime, "06.45");
     assert.equal(backToDirectMri.legs[0].stops.at(-1).name, "Tanah Abang");
     assert.equal(backToDirectMri.legs[0].anchorOptions?.[0]?.departTime, "06.30");
+
+    // 6. Arah pulang Tanah Abang -> Cikarang 15:05: P3 otomatis tawarkan Transit Jatinegara (naik KA Bekasi lalu KA Cikarang via Senen)
+    const returnOpts = findRouteOptions(data, thb.id, ckr.id, {
+      y: 2026,
+      m: 12,
+      d: 28,
+      dow: 1,
+      sec: 15 * 3600 + 5 * 60,
+    });
+    const splitReturn = returnOpts.find((o) => o.viaLabel?.startsWith("Transit Jatinegara"));
+    const directReturn = returnOpts.find((o) => o.viaLabel === "via Manggarai");
+    assert.ok(splitReturn && directReturn, `expected Transit Jatinegara return option, got ${returnOpts.map((o) => o.viaLabel).join(", ")}`);
+    assert.ok(splitReturn.arriveSec <= directReturn.arriveSec - 180);
+
+    // 7. Short-turn hanya disarankan jika benar-benar punya kereta lanjutan berbeda yang lebih cepat:
+    // - Tanah Abang -> Cikarang 17:10: KA 6054 (17:12 Bekasi) menyambung KA 5570 via Pasar Senen -> DISARANKAN
+    // - Tanah Abang -> Cikarang 18:20: KA 5762 (18:29 Manggarai) hanya menunggu KA 5142 yang sama -> TIDAK disarankan
+    const eveOpts = findRouteOptions(data, thb.id, ckr.id, {
+      y: 2026,
+      m: 12,
+      d: 28,
+      dow: 1,
+      sec: 17 * 3600 + 10 * 60,
+    });
+    const eveDirect = eveOpts.find((o) => o.viaLabel === "via Manggarai");
+    const bksShort = eveDirect?.legs[0]?.anchorOptions?.find((o) => Boolean(o.shortTurnStopId));
+    assert.ok(bksShort, "expected useful Bekasi short-turn option on Tanah Abang -> Cikarang 17:10");
+    assert.ok(bksShort.deltaMinutes < 0, "Bekasi short-turn 17:12 should depart earlier than direct 17:41");
+    const pickedShort = rescheduleRouteFromLeg(
+      eveDirect,
+      0,
+      bksShort.departSec,
+      { y: 2026, m: 12, d: 28, dow: 1, sec: 17 * 3600 + 10 * 60 },
+      data.lines,
+      { trainId: bksShort.trainId, shortTurnStopId: bksShort.shortTurnStopId }
+    );
+    assert.equal(pickedShort.legs.length, 2);
+    assert.ok(pickedShort.arriveSec < eveDirect.arriveSec, "picked short-turn must arrive earlier than direct");
+
+    const mriTrapOpts = findRouteOptions(data, thb.id, ckr.id, {
+      y: 2026,
+      m: 12,
+      d: 28,
+      dow: 1,
+      sec: 18 * 3600 + 20 * 60,
+    });
+    const mriTrapDirect = mriTrapOpts.find((o) => o.viaLabel === "via Manggarai");
+    assert.equal(
+      (mriTrapDirect?.legs[0]?.anchorOptions || []).some((o) => o.trainDest === "Manggarai"),
+      false,
+      "must NOT suggest 18:29 Manggarai short-turn when it only waits for the same 19:00 Cikarang train"
+    );
+
+    // 8. Malam hari (Cikarang -> Tanah Abang 21:30): jangan sarankan KA 22:17 via Pasar Senen yang bikin tertahan menginap di Jatinegara
+    const lateOpts = findRouteOptions(data, ckr.id, thb.id, {
+      y: 2026,
+      m: 12,
+      d: 28,
+      dow: 1,
+      sec: 21 * 3600 + 30 * 60,
+    });
+    const lateDirect = lateOpts.find((o) => o.viaLabel === "via Manggarai");
+    assert.equal(
+      (lateDirect?.legs[0]?.anchorOptions || []).some((o) => o.crossBranch),
+      false,
+      "must NOT suggest late-night cross-branch train that strands passenger overnight at Jatinegara"
+    );
+
+    // 9. canSplitTransferAtStop: pada krl-C hanya izinkan pindah di Jatinegara..Cikarang (bukan BNI City/Sudirman/Manggarai/Matraman)
+    assert.equal(canSplitTransferAtStop("krl-C", byName("BNI City")), false);
+    assert.equal(canSplitTransferAtStop("krl-C", byName("Sudirman")), false);
+    assert.equal(canSplitTransferAtStop("krl-C", byName("Manggarai")), false);
+    assert.equal(canSplitTransferAtStop("krl-C", byName("Matraman")), false);
+    assert.equal(canSplitTransferAtStop("krl-C", byName("Jatinegara")), true);
+    assert.equal(canSplitTransferAtStop("krl-C", byName("Kranji")), true);
+    assert.equal(canSplitTransferAtStop("krl-C", byName("Bekasi")), true);
+    assert.equal(canSplitTransferAtStop("krl-LW", byName("Kedunggedeh")), false);
+    assert.equal(canSplitTransferAtStop("krl-B", byName("Depok")), true);
+    assert.equal(canSplitTransferAtStop("krl-R", byName("Serpong")), true);
+    assert.equal(canSplitTransferAtStop("krl-R", byName("Palmerah")), false);
+
+    // 10. Di Jatinegara arah timur (Cikarang): tampilkan asal cabang (dari Pasar Senen / dari Manggarai) + peron (Jalur 6 / Jalur 1)
+    const jng = byName("Jatinegara");
+    const jngCkrOpts = findRouteOptions(data, jng.id, ckr.id, {
+      y: 2026,
+      m: 12,
+      d: 28,
+      dow: 1,
+      sec: 21 * 3600,
+    });
+    const jngLeg = jngCkrOpts[0]?.legs?.[0];
+    assert.ok(jngLeg);
+    assert.equal(jngLeg.trainVia, "dari Pasar Senen");
+    assert.equal(jngLeg.platform, "Jalur 6");
+    assert.ok(
+      jngLeg.anchorOptions?.some((o) => o.via === "dari Pasar Senen" && o.platform === "Jalur 6"),
+      "expected dari Pasar Senen · Jalur 6 in Jatinegara anchorOptions"
+    );
+    assert.ok(
+      jngLeg.anchorOptions?.some((o) => o.via === "dari Manggarai" && o.platform === "Jalur 1"),
+      "expected dari Manggarai · Jalur 1 in Jatinegara anchorOptions"
+    );
   } finally {
     globalThis.window = prevWindow;
   }

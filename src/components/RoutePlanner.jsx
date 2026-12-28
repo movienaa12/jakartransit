@@ -42,6 +42,7 @@ import {
 import TransitSearchBox from "@/components/TransitSearchBox.jsx";
 import {
   buildPidsRouteStripWindow,
+  canSplitTransferAtStop,
   estimateRouteFare,
   formatRupiah,
   getLineDisplayName,
@@ -125,14 +126,16 @@ function TransferConnector({
   waitMinutes,
   isContinuation,
   isMissed = false,
+  nextMorningDepartTime = null,
   onResetSplit,
 }) {
+  const showWarn = isMissed || Boolean(nextMorningDepartTime);
   return (
     <div className="flex items-center gap-3 py-2">
       <div className="flex w-8 shrink-0 flex-col items-center" aria-hidden="true">
         <span
           className={`flex size-6 items-center justify-center rounded-full border border-dashed ${
-            isMissed
+            showWarn
               ? "border-status-warn/60 bg-status-warn/15 text-status-warn"
               : "border-border bg-muted/60 text-muted-foreground"
           }`}
@@ -142,19 +145,24 @@ function TransferConnector({
       </div>
       <div
         className={`flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-xl px-2.5 py-1.5 text-2xs ${
-          isMissed
+          showWarn
             ? "border border-status-warn/35 bg-status-warn/10"
             : "bg-muted/35"
         }`}
       >
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <span className="font-bold text-foreground">Transit di {stationName}</span>
-          {waitMinutes > 0 && (
+          {waitMinutes > 0 && !nextMorningDepartTime && (
             <span className="font-semibold tabular-nums text-muted-foreground">
               · tunggu ~{formatDuration(waitMinutes)}
             </span>
           )}
-          {isMissed && (
+          {nextMorningDepartTime && (
+            <span className="rounded-md bg-status-warn/15 px-1.5 py-0.5 text-3xs font-bold tabular-nums text-status-warn">
+              Kereta terakhir lewat · besok {nextMorningDepartTime}
+            </span>
+          )}
+          {!nextMorningDepartTime && isMissed && (
             <span className="rounded-md bg-status-warn/15 px-1.5 py-0.5 text-3xs font-bold text-status-warn">
               Sudah berangkat
             </span>
@@ -369,10 +377,18 @@ function RouteLegItem({
                 <div className="divide-y divide-border/50">
                   {anchorOpts.map((alt) => {
                     const selected = isOptionSelected(alt);
+                    const isEarlier = !alt.isBase && alt.deltaMinutes < 0;
                     const isClose = !alt.isBase && alt.deltaMinutes > 0 && alt.deltaMinutes <= 6;
                     const shortDest = String(alt.trainDest || "")
                       .replace(/^(?:Stasiun|Halte|Terminal|Term\.)\s+/i, "")
                       .trim();
+                    const viaAndPlat = [alt.via, alt.platform].filter(Boolean).join(" · ");
+                    const subText = alt.shortTurnStopName
+                      ? `${viaAndPlat ? `${viaAndPlat} · ` : ""}Transit di ${alt.shortTurnStopName}`
+                      : viaAndPlat
+                        ? `${viaAndPlat}${alt.crossBranch ? " · pindah sebelum JNG" : ""}`
+                        : "";
+                    const needsMidTransfer = Boolean(alt.crossBranch || alt.shortTurnStopName);
                     return (
                       <button
                         key={`${alt.departSec}-${alt.trainId || alt.trainDest}`}
@@ -385,7 +401,7 @@ function RouteLegItem({
                               } sedang dipilih`
                             : `Ganti ke keberangkatan ${alt.departTime}${
                                 shortDest ? ` arah ${shortDest}` : ""
-                              }${alt.via ? ` ${alt.via}` : ""}`
+                              }${subText ? `, ${subText}` : ""}`
                         }
                         onClick={() => !selected && onPickBackup(alt)}
                         className={`flex min-h-11 w-full touch-manipulation items-center justify-between gap-2 border-l-2 px-2.5 py-1.5 text-left transition-colors md:min-h-8 ${
@@ -402,16 +418,15 @@ function RouteLegItem({
                             <span className="block truncate font-medium text-foreground">
                               {shortDest || "Keberangkatan berikutnya"}
                             </span>
-                            {alt.via && (
+                            {subText && (
                               <span
                                 className={`block truncate text-3xs ${
-                                  alt.crossBranch
+                                  needsMidTransfer
                                     ? "font-semibold text-primary"
                                     : "font-medium text-muted-foreground"
                                 }`}
                               >
-                                {alt.via}
-                                {alt.crossBranch ? " · pindah di tengah" : ""}
+                                {subText}
                               </span>
                             )}
                           </span>
@@ -426,12 +441,16 @@ function RouteLegItem({
                             <>
                               <span
                                 className={`rounded-md px-1.5 py-0.5 text-3xs font-bold tabular-nums ${
-                                  isClose
+                                  isClose || isEarlier
                                     ? "bg-accent text-accent-foreground"
                                     : "bg-muted text-muted-foreground"
                                 }`}
                               >
-                                {alt.isBase ? "Terdekat" : `+${alt.deltaMinutes} mnt`}
+                                {alt.isBase
+                                  ? "Terdekat"
+                                  : isEarlier
+                                    ? `-${Math.abs(alt.deltaMinutes)} mnt`
+                                    : `+${alt.deltaMinutes} mnt`}
                               </span>
                               <ChevronRight
                                 className="size-3.5 text-muted-foreground/70"
@@ -464,52 +483,69 @@ function RouteLegItem({
                 )}
                 Melewati {middleStops.length} pemberhentian
               </button>
-              {expanded && (
-                <ul className="mt-1 ml-2 space-y-1 border-l-2 border-border pl-2.5 text-xs">
-                  {middleStops.map((s, idx) => {
-                    const stTime = stopTimes[idx + 1];
-                    return (
-                      <li key={s.id} className="flex items-center gap-1.5 break-words">
-                        <button
-                          type="button"
-                          onClick={() => onSelectStation(s.id)}
-                          className="flex min-h-11 min-w-0 flex-1 cursor-pointer touch-manipulation items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground md:min-h-8 md:py-1"
-                        >
-                          <span className="flex min-w-0 items-center gap-2">
-                            <StopRing line={leg.line} stop={s} size="xs" />
-                            <span className="min-w-0">
-                              <span className="block truncate font-medium text-foreground">
-                                {s.name}
-                              </span>
-                              <TransitLineRings
-                                codes={getOtherStationCodes(s, leg.line.id)}
-                                maxVisible={4}
-                                showLabel={false}
-                                className="mt-0.5"
-                              />
-                            </span>
-                          </span>
-                          {stTime?.time && (
-                            <span className="shrink-0 text-2xs font-semibold tabular-nums text-muted-foreground">
-                              {stTime.exact ? stTime.time : `~${stTime.time}`}
-                            </span>
-                          )}
-                        </button>
-                        {onSplitAtStop && leg.scheduleSource !== "est" && (
+              {expanded && (() => {
+                const showSplitCol = Boolean(
+                  onSplitAtStop &&
+                    leg.scheduleSource !== "est" &&
+                    middleStops.some((s) => canSplitTransferAtStop(leg.line?.id, s))
+                );
+                return (
+                  <ul className="mt-1 ml-2 space-y-1 border-l-2 border-border pl-2.5 text-xs">
+                    {middleStops.map((s, idx) => {
+                      const stTime = stopTimes[idx + 1];
+                      const canSplitHere = showSplitCol && canSplitTransferAtStop(leg.line?.id, s);
+                      return (
+                        <li key={s.id} className="flex items-center gap-1.5 break-words">
                           <button
                             type="button"
-                            aria-label={`Turun dan pindah kereta di ${s.name}`}
-                            onClick={() => onSplitAtStop(idx + 1, s)}
-                            className="inline-flex min-h-10 shrink-0 cursor-pointer touch-manipulation items-center rounded-full border border-border/80 bg-card px-2.5 text-3xs font-bold text-foreground transition-colors hover:border-primary/40 hover:bg-accent/60 hover:text-accent-foreground active:scale-95 md:min-h-7"
+                            onClick={() => onSelectStation(s.id)}
+                            className="flex min-h-11 min-w-0 flex-1 cursor-pointer touch-manipulation items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground md:min-h-8 md:py-1"
                           >
-                            Pindah
+                            <span className="flex min-w-0 items-center gap-2">
+                              <StopRing line={leg.line} stop={s} size="xs" />
+                              <span className="min-w-0">
+                                <span className="block truncate font-medium text-foreground">
+                                  {s.name}
+                                </span>
+                                <TransitLineRings
+                                  codes={getOtherStationCodes(s, leg.line.id)}
+                                  maxVisible={4}
+                                  showLabel={false}
+                                  className="mt-0.5"
+                                />
+                              </span>
+                            </span>
+                            {stTime?.time && (
+                              <span className="shrink-0 text-2xs font-semibold tabular-nums text-muted-foreground">
+                                {stTime.exact ? stTime.time : `~${stTime.time}`}
+                              </span>
+                            )}
                           </button>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
+                          {showSplitCol && (
+                            <button
+                              type="button"
+                              disabled={!canSplitHere}
+                              aria-label={
+                                canSplitHere
+                                  ? `Turun dan pindah kereta di ${s.name}`
+                                  : `Pindah kereta tidak tersedia di ${s.name}`
+                              }
+                              onClick={() => canSplitHere && onSplitAtStop(idx + 1, s)}
+                              className={`inline-flex min-h-10 shrink-0 touch-manipulation items-center rounded-full border px-2.5 text-3xs font-bold transition-colors md:min-h-7 ${
+                                canSplitHere
+                                  ? "cursor-pointer border-border/80 bg-card text-foreground hover:border-primary/40 hover:bg-accent/60 hover:text-accent-foreground active:scale-95"
+                                  : "cursor-not-allowed border-border/50 bg-muted/40 text-muted-foreground/60"
+                              }`}
+                            >
+                              Pindah
+                            </button>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                );
+              })()}
             </div>
           )}
 
@@ -2628,7 +2664,11 @@ export default function RoutePlanner({
                           {route.speedTag && SPEED_TAG_META[route.speedTag]
                             ? ` · ${SPEED_TAG_META[route.speedTag].label}`
                             : ""}
-                          {route.nextDay ? " · Besok" : ""}
+                          {route.nextDay
+                            ? " · Besok"
+                            : Number.isFinite(route.arriveSec) && route.arriveSec >= 86400
+                              ? " · Tiba besok"
+                              : ""}
                         </p>
                         <span className="shrink-0 rounded-full bg-primary-foreground/18 px-2.5 py-0.5 text-2xs font-extrabold tabular-nums dark:bg-primary/20 dark:text-accent-foreground">
                           {formatDuration(route.totalMinutes)}
@@ -3072,6 +3112,13 @@ export default function RoutePlanner({
                           leg.scheduleSource !== "est" &&
                           isDepartureMissed(leg.departSec, nowSec)
                       );
+                      const isNextMorningTransfer = Boolean(
+                        showTransferBridge &&
+                          Number.isFinite(leg.departSec) &&
+                          Number.isFinite(prevLeg.arriveSec) &&
+                          leg.departSec >= 86400 &&
+                          leg.departSec - prevLeg.arriveSec > 3 * 3600
+                      );
                       const isSplitRoute = Boolean(
                         baseRouteForBackup && baseRouteForBackup.legs?.length !== route.legs.length
                       );
@@ -3091,6 +3138,9 @@ export default function RoutePlanner({
                               waitMinutes={transferWaitMin}
                               isContinuation={Boolean(legFare?.isContinuation)}
                               isMissed={isTransferMissed}
+                              nextMorningDepartTime={
+                                isNextMorningTransfer ? leg.departTime || null : null
+                              }
                               onResetSplit={
                                 isCustomSameLineTransfer && onResetLegBackup
                                   ? () => {
@@ -3112,7 +3162,9 @@ export default function RoutePlanner({
                             onPickBackup={
                               onPickLegBackup
                                 ? (alt) => {
-                                    setAutoExpandLegIdx(alt.crossBranch ? idx : null);
+                                    setAutoExpandLegIdx(
+                                      alt.crossBranch || alt.shortTurnStopId ? idx : null
+                                    );
                                     onPickLegBackup(idx, alt);
                                     setBackupNotice(
                                       `Jadwal digeser ke keberangkatan ${alt.departTime}${
