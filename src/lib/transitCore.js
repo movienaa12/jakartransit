@@ -3523,6 +3523,7 @@ function matchSynthLeg(line, stops, earliestSec, dow) {
 
 function scheduleRideLeg(leg, earliestSec, dow) {
   const { line, stops } = leg;
+  const preferredTrainId = leg._preferredTrainId || null;
   if (line.mode === "krl") {
     // Cek Full Racket melintas Kampung Bandan (nomor KA berganti di KPB)
     const kpbIdx =
@@ -3530,7 +3531,7 @@ function scheduleRideLeg(leg, earliestSec, dow) {
         ? stops.findIndex((s, i) => i > 0 && i < stops.length - 1 && s.id === KRL_C_KPB_ID)
         : -1;
     if (kpbIdx > 0) {
-      const firstSub = matchGapekaSubLeg(line, stops.slice(0, kpbIdx + 1), earliestSec, dow);
+      const firstSub = matchGapekaSubLeg(line, stops.slice(0, kpbIdx + 1), earliestSec, dow, preferredTrainId);
       if (firstSub) {
         const sub2 = matchGapekaSubLeg(line, stops.slice(kpbIdx), firstSub.arriveSec + 120, dow);
         if (sub2) {
@@ -3553,6 +3554,7 @@ function scheduleRideLeg(leg, earliestSec, dow) {
             arriveSec: sub2.arriveSec,
             trainId,
             trainDest: sub2.trainDest || sub1.trainDest,
+            trainVia: sub1.trainVia || "",
             isFullRacket: true,
             stopTimes: [...sub1.stopTimes.slice(0, -1), ...sub2.stopTimes],
             nextDepartures: sub1.nextDepartures || [],
@@ -3561,7 +3563,7 @@ function scheduleRideLeg(leg, earliestSec, dow) {
         }
       }
     }
-    const direct = matchGapekaSubLeg(line, stops, earliestSec, dow);
+    const direct = matchGapekaSubLeg(line, stops, earliestSec, dow, preferredTrainId);
     if (direct) return direct;
   } else {
     const synth = matchSynthLeg(line, stops, earliestSec, dow);
@@ -3711,6 +3713,24 @@ export function scheduleRoute(route, departInfo = null, allLines = null) {
     cursor = res.arriveSec;
     prevWasRide = true;
 
+    const nextDeps = res.nextDepartures || [];
+    const anchorOptions =
+      nextDeps.length > 0
+        ? [
+            {
+              departSec: res.departSec,
+              departTime: formatDotTime(res.departSec),
+              deltaMinutes: 0,
+              trainId: res.trainId || "",
+              trainDest: res.trainDest || "",
+              via: res.trainVia || "",
+              crossBranch: false,
+              isBase: true,
+            },
+            ...nextDeps,
+          ]
+        : [];
+
     return {
       ...leg,
       line: chosenLine,
@@ -3733,7 +3753,8 @@ export function scheduleRoute(route, departInfo = null, allLines = null) {
       ),
       isFullRacket: res.isFullRacket,
       stopTimes: res.stopTimes,
-      nextDepartures: res.nextDepartures || [],
+      nextDepartures: nextDeps,
+      anchorOptions,
       scheduleSource: res.scheduleSource,
     };
   });
@@ -3785,7 +3806,32 @@ export function rescheduleRouteFromLeg(
     return route;
   }
 
-  const targetLeg = route.legs[legIndex];
+  const rawTargetLeg = route.legs[legIndex];
+  const preservedAnchorOptions =
+    Array.isArray(rawTargetLeg?.anchorOptions) && rawTargetLeg.anchorOptions.length > 0
+      ? rawTargetLeg.anchorOptions
+      : null;
+
+  // Jika segmen ini sebelumnya dipecah sementara (mis. karena memilih KA via Pasar Senen / pindah tengah),
+  // satukan kembali dengan segmen lanjutan di lin yang sama sebelum menjadwalkan pilihan kereta baru.
+  const nextSameLeg = route.legs[legIndex + 1];
+  const canUnmergeSplit = Boolean(
+    rawTargetLeg?._isCustomSplit &&
+      rawTargetLeg.type === "ride" &&
+      nextSameLeg?.type === "ride" &&
+      nextSameLeg.line?.id === rawTargetLeg.line?.id &&
+      nextSameLeg.stops?.[0]?.id === rawTargetLeg.stops?.[rawTargetLeg.stops.length - 1]?.id
+  );
+  const targetLeg = canUnmergeSplit
+    ? {
+        ...rawTargetLeg,
+        stops: [...rawTargetLeg.stops, ...nextSameLeg.stops.slice(1)],
+        minutes: (rawTargetLeg.minutes || 10) + (nextSameLeg.minutes || 10),
+        _isCustomSplit: false,
+      }
+    : rawTargetLeg;
+  const tailAfterTarget = route.legs.slice(legIndex + (canUnmergeSplit ? 2 : 1));
+
   if (options?.crossBranch && targetLeg?.type === "ride" && targetLeg.line?.id === "krl-C") {
     const jngIdx = (targetLeg.stops || []).findIndex(
       (s, i) => i > 0 && i < targetLeg.stops.length - 1 && s.id === KRL_C_JNG_ID
@@ -3828,6 +3874,8 @@ export function rescheduleRouteFromLeg(
           isFullRacket: matchA.isFullRacket,
           stopTimes: matchA.stopTimes,
           nextDepartures: matchA.nextDepartures || [],
+          anchorOptions: preservedAnchorOptions || targetLeg.anchorOptions || [],
+          _isCustomSplit: true,
           scheduleSource: matchA.scheduleSource,
         };
         const legB = {
@@ -3837,7 +3885,7 @@ export function rescheduleRouteFromLeg(
           minutes: Math.max(1, (targetLeg.minutes || 15) - legA.minutes),
         };
         const tailScheduled = scheduleRoute(
-          { ...route, legs: [legB, ...route.legs.slice(legIndex + 1)] },
+          { ...route, legs: [legB, ...tailAfterTarget] },
           { ...(departInfo || {}), sec: legA.arriveSec + 180 },
           allLines
         );
@@ -3865,13 +3913,26 @@ export function rescheduleRouteFromLeg(
     }
   }
 
+  const lockedTargetLeg = options?.trainId
+    ? { ...targetLeg, _preferredTrainId: options.trainId }
+    : targetLeg;
   const tailScheduled = scheduleRoute(
-    { ...route, legs: route.legs.slice(legIndex) },
+    { ...route, legs: [lockedTargetLeg, ...tailAfterTarget] },
     { ...(departInfo || {}), sec: departSec },
     allLines
   );
   if (!tailScheduled) return route;
-  const mergedLegs = [...route.legs.slice(0, legIndex), ...tailScheduled.legs];
+  const rescheduledHead = {
+    ...tailScheduled.legs[0],
+    _preferredTrainId: undefined,
+    _isCustomSplit: false,
+    ...(preservedAnchorOptions ? { anchorOptions: preservedAnchorOptions } : {}),
+  };
+  const mergedLegs = [
+    ...route.legs.slice(0, legIndex),
+    rescheduledHead,
+    ...tailScheduled.legs.slice(1),
+  ];
   const firstRide = mergedLegs.find((l) => l.type === "ride");
   const finalDepartSec = firstRide?.departSec ?? tailScheduled.departSec;
   const finalArriveSec = tailScheduled.arriveSec;
@@ -3879,6 +3940,7 @@ export function rescheduleRouteFromLeg(
   return {
     ...route,
     legs: mergedLegs,
+    transfers: Math.max(0, mergedLegs.filter((l) => l.type === "ride").length - 1),
     departSec: finalDepartSec,
     arriveSec: finalArriveSec,
     departTime: formatDotTime(finalDepartSec),
@@ -3931,6 +3993,7 @@ export function splitRouteAtLegStop(route, legIndex, stopIndex, departInfo = nul
     minutes: Number.isFinite(leg.departSec)
       ? Math.max(1, Math.round((legAEndSec - leg.departSec) / 60))
       : Math.max(1, Math.round(((leg.minutes || 10) * stopIndex) / (leg.stops.length - 1))),
+    _isCustomSplit: true,
   };
 
   const nextLeg = route.legs[legIndex + 1];

@@ -7122,6 +7122,23 @@ test("findRouteOptions suggests faster intra-corridor krl-C transfer at Bekasi w
       ),
       "expected 07.22 Angke via Manggarai backup train after 07.17 at Kranji"
     );
+
+    // 5. anchorOptions tetap terkunci setelah memilih via Pasar Senen, dan memilih balik KA via Manggarai
+    // langsung menyatukan kembali segmen tanpa menyisakan transit Jatinegara/Kranji yang tidak perlu
+    assert.equal(splitAtKranji.legs[0].anchorOptions?.[0]?.departTime, "06.30");
+    assert.ok(splitAtKranji.legs[0].anchorOptions?.some((o) => o.departTime === "06.38" && o.crossBranch));
+    const backToDirectMri = rescheduleRouteFromLeg(
+      splitAtKranji,
+      0,
+      mriAlt.departSec,
+      info0625,
+      data.lines,
+      { trainId: mriAlt.trainId, crossBranch: false }
+    );
+    assert.equal(backToDirectMri.legs.length, 1, "switching back to direct via Manggarai must un-split leg");
+    assert.equal(backToDirectMri.legs[0].departTime, "06.45");
+    assert.equal(backToDirectMri.legs[0].stops.at(-1).name, "Tanah Abang");
+    assert.equal(backToDirectMri.legs[0].anchorOptions?.[0]?.departTime, "06.30");
   } finally {
     globalThis.window = prevWindow;
   }

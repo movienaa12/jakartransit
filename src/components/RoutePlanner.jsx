@@ -190,10 +190,8 @@ function RouteLegItem({
   showOriginWait = false,
   hideContinuationFare = false,
   defaultExpanded = false,
-  originalDepartTime = null,
   onPickBackup,
   onSplitAtStop,
-  onResetBackup,
   onSelectStation,
   onSelectLine,
 }) {
@@ -352,27 +350,26 @@ function RouteLegItem({
             </span>
           </button>
 
-          {/* Daftar Saran Kereta Berikutnya jika Terlewat / Kepenuhan (+ info via Pasar Senen/Manggarai) */}
-          {((Array.isArray(leg.nextDepartures) && leg.nextDepartures.length > 0 && onPickBackup) ||
-            (originalDepartTime && onResetBackup)) && (
-            <div className="overflow-hidden rounded-xl border border-border/70 bg-card">
-              <div className="flex items-center justify-between gap-2 border-b border-border/50 bg-muted/35 px-2.5 py-1 text-2xs font-semibold text-muted-foreground">
-                <span className="truncate">Jika terlewat / penuh, kereta selanjutnya</span>
-                {originalDepartTime && onResetBackup && (
-                  <button
-                    type="button"
-                    onClick={onResetBackup}
-                    className="-my-1 inline-flex min-h-9 shrink-0 cursor-pointer touch-manipulation items-center gap-1 rounded-md px-1.5 text-2xs font-bold tabular-nums text-primary hover:underline md:min-h-6"
-                  >
-                    <RotateCcw className="size-3" aria-hidden="true" />
-                    <span>Kembali {originalDepartTime}</span>
-                  </button>
-                )}
-              </div>
-              {Array.isArray(leg.nextDepartures) && leg.nextDepartures.length > 0 && onPickBackup && (
+          {/* Daftar Pilihan Kereta (stabil tanpa muncul-hilang; badge Dipilih berpindah di tempat) */}
+          {(() => {
+            const anchorOpts =
+              Array.isArray(leg.anchorOptions) && leg.anchorOptions.length > 1
+                ? leg.anchorOptions.slice(0, 4)
+                : [];
+            if (!anchorOpts.length || !onPickBackup) return null;
+            const isOptionSelected = (opt) =>
+              opt.departSec === leg.departSec &&
+              (!opt.trainId || !leg.trainId || String(opt.trainId) === String(leg.trainId));
+
+            return (
+              <div className="overflow-hidden rounded-xl border border-border/70 bg-card">
+                <div className="border-b border-border/50 bg-muted/35 px-2.5 py-1 text-2xs font-semibold text-muted-foreground">
+                  Jika terlewat / penuh, pilih kereta lain
+                </div>
                 <div className="divide-y divide-border/50">
-                  {leg.nextDepartures.slice(0, 3).map((alt) => {
-                    const isClose = alt.deltaMinutes <= 6;
+                  {anchorOpts.map((alt) => {
+                    const selected = isOptionSelected(alt);
+                    const isClose = !alt.isBase && alt.deltaMinutes > 0 && alt.deltaMinutes <= 6;
                     const shortDest = String(alt.trainDest || "")
                       .replace(/^(?:Stasiun|Halte|Terminal|Term\.)\s+/i, "")
                       .trim();
@@ -380,11 +377,22 @@ function RouteLegItem({
                       <button
                         key={`${alt.departSec}-${alt.trainId || alt.trainDest}`}
                         type="button"
-                        aria-label={`Ganti ke keberangkatan ${alt.departTime}${
-                          shortDest ? ` arah ${shortDest}` : ""
-                        }${alt.via ? ` ${alt.via}` : ""}, ${alt.deltaMinutes} menit berikutnya`}
-                        onClick={() => onPickBackup(alt)}
-                        className="flex min-h-11 w-full cursor-pointer touch-manipulation items-center justify-between gap-2 px-2.5 py-1.5 text-left transition-colors hover:bg-muted/60 active:bg-muted md:min-h-8"
+                        aria-pressed={selected}
+                        aria-label={
+                          selected
+                            ? `Keberangkatan ${alt.departTime}${
+                                shortDest ? ` arah ${shortDest}` : ""
+                              } sedang dipilih`
+                            : `Ganti ke keberangkatan ${alt.departTime}${
+                                shortDest ? ` arah ${shortDest}` : ""
+                              }${alt.via ? ` ${alt.via}` : ""}`
+                        }
+                        onClick={() => !selected && onPickBackup(alt)}
+                        className={`flex min-h-11 w-full touch-manipulation items-center justify-between gap-2 border-l-2 px-2.5 py-1.5 text-left transition-colors md:min-h-8 ${
+                          selected
+                            ? "cursor-default border-l-primary bg-accent/55"
+                            : "cursor-pointer border-l-transparent hover:bg-muted/60 active:bg-muted"
+                        }`}
                       >
                         <span className="flex min-w-0 items-center gap-2">
                           <span className="shrink-0 font-extrabold tabular-nums text-primary">
@@ -409,27 +417,36 @@ function RouteLegItem({
                           </span>
                         </span>
                         <span className="flex shrink-0 items-center gap-1">
-                          <span
-                            className={`rounded-md px-1.5 py-0.5 text-3xs font-bold tabular-nums ${
-                              isClose
-                                ? "bg-accent text-accent-foreground"
-                                : "bg-muted text-muted-foreground"
-                            }`}
-                          >
-                            +{alt.deltaMinutes} mnt
-                          </span>
-                          <ChevronRight
-                            className="size-3.5 text-muted-foreground/70"
-                            aria-hidden="true"
-                          />
+                          {selected ? (
+                            <span className="inline-flex items-center gap-1 rounded-md bg-primary px-1.5 py-0.5 text-3xs font-bold text-primary-foreground">
+                              <CheckCircle2 className="size-3" aria-hidden="true" />
+                              <span>Dipilih</span>
+                            </span>
+                          ) : (
+                            <>
+                              <span
+                                className={`rounded-md px-1.5 py-0.5 text-3xs font-bold tabular-nums ${
+                                  isClose
+                                    ? "bg-accent text-accent-foreground"
+                                    : "bg-muted text-muted-foreground"
+                                }`}
+                              >
+                                {alt.isBase ? "Terdekat" : `+${alt.deltaMinutes} mnt`}
+                              </span>
+                              <ChevronRight
+                                className="size-3.5 text-muted-foreground/70"
+                                aria-hidden="true"
+                              />
+                            </>
+                          )}
                         </span>
                       </button>
                     );
                   })}
                 </div>
-              )}
-            </div>
-          )}
+              </div>
+            );
+          })()}
 
           {/* Daftar Pemberhentian Tengah + Estimasi Jam Tiap Stasiun + Opsi Turun & Pindah */}
           {middleStops.length > 0 && (
@@ -3055,7 +3072,6 @@ export default function RoutePlanner({
                           leg.scheduleSource !== "est" &&
                           isDepartureMissed(leg.departSec, nowSec)
                       );
-                      const origLeg = baseRouteForBackup?.legs?.[idx];
                       const isSplitRoute = Boolean(
                         baseRouteForBackup && baseRouteForBackup.legs?.length !== route.legs.length
                       );
@@ -3064,13 +3080,6 @@ export default function RoutePlanner({
                           showTransferBridge &&
                           prevLeg.line?.id === leg.line?.id
                       );
-                      const origDepartTime =
-                        !isSplitRoute &&
-                        origLeg?.type === "ride" &&
-                        origLeg.departTime &&
-                        origLeg.departTime !== leg.departTime
-                          ? origLeg.departTime
-                          : null;
                       return (
                         <div
                           key={`${leg.type}-${idx}-${route.viaLabel || ""}`}
@@ -3100,18 +3109,6 @@ export default function RoutePlanner({
                             showOriginWait={showOriginWait}
                             hideContinuationFare={showTransferBridge}
                             defaultExpanded={autoExpandLegIdx === idx}
-                            originalDepartTime={origDepartTime}
-                            onResetBackup={
-                              origDepartTime && onResetLegBackup
-                                ? () => {
-                                    setAutoExpandLegIdx(null);
-                                    onResetLegBackup();
-                                    setBackupNotice(
-                                      `Jadwal dikembalikan ke keberangkatan ${origDepartTime}.`
-                                    );
-                                  }
-                                : undefined
-                            }
                             onPickBackup={
                               onPickLegBackup
                                 ? (alt) => {
