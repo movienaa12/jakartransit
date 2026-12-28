@@ -50,6 +50,7 @@ import {
   getTrackingStopStatus,
   getTrackingTripId,
   isBusMode,
+  isDepartureMissed,
   isSchedulePeriod,
   matchesSchedulePeriod,
   SCHEDULE_PERIOD_RANGES,
@@ -119,28 +120,89 @@ function getOtherStationCodes(stop, lineId) {
   return primary ? allCodes.filter((c) => c.lineId !== primary.lineId) : [];
 }
 
-function TransferConnector({ stationName, waitMinutes, isContinuation }) {
+function TransferConnector({
+  stationName,
+  waitMinutes,
+  isContinuation,
+  isMissed = false,
+  isTightLocal = false,
+  onContinueHere,
+  onDelayTransfer,
+}) {
   return (
-    <div className="flex items-center gap-3 py-2">
-      <div className="flex w-8 shrink-0 flex-col items-center" aria-hidden="true">
-        <span className="flex size-6 items-center justify-center rounded-full border border-dashed border-border bg-muted/60 text-muted-foreground">
+    <div className="flex items-start gap-3 py-2">
+      <div className="mt-1 flex w-8 shrink-0 flex-col items-center" aria-hidden="true">
+        <span
+          className={`flex size-6 items-center justify-center rounded-full border border-dashed ${
+            isMissed
+              ? "border-status-warn/60 bg-status-warn/15 text-status-warn"
+              : "border-border bg-muted/60 text-muted-foreground"
+          }`}
+        >
           <Repeat className="size-3" />
         </span>
       </div>
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 rounded-xl bg-muted/35 px-2.5 py-1.5 text-2xs">
-        <span className="font-bold text-foreground">Transit di {stationName}</span>
-        {waitMinutes > 0 && (
-          <span className="font-semibold tabular-nums text-muted-foreground">
-            · tunggu ~{formatDuration(waitMinutes)}
-          </span>
-        )}
-        {isContinuation && (
-          <Badge
-            variant="outline"
-            className="h-5 border-border/80 bg-card px-1.5 text-3xs font-semibold text-muted-foreground"
-          >
-            Tanpa keluar gate
-          </Badge>
+      <div
+        className={`min-w-0 flex-1 space-y-2 rounded-xl px-2.5 py-2 text-2xs ${
+          isMissed
+            ? "border border-status-warn/35 bg-status-warn/10"
+            : "bg-muted/35"
+        }`}
+      >
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="font-bold text-foreground">Transit di {stationName}</span>
+          {waitMinutes > 0 && (
+            <span className="font-semibold tabular-nums text-muted-foreground">
+              · tunggu ~{formatDuration(waitMinutes)}
+            </span>
+          )}
+          {isMissed && (
+            <span className="rounded-md bg-status-warn/15 px-1.5 py-0.5 text-3xs font-bold text-status-warn">
+              Sudah berangkat
+            </span>
+          )}
+          {!isMissed && isTightLocal && (
+            <span className="rounded-md bg-status-warn/15 px-1.5 py-0.5 text-3xs font-bold text-status-warn">
+              Rawan mepet dari KA Lokal
+            </span>
+          )}
+          {isContinuation && (
+            <Badge
+              variant="outline"
+              className="h-5 border-border/80 bg-card px-1.5 text-3xs font-semibold text-muted-foreground"
+            >
+              Tanpa keluar gate
+            </Badge>
+          )}
+        </div>
+        {(onContinueHere || (!isMissed && onDelayTransfer)) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {onContinueHere && (
+              <button
+                type="button"
+                onClick={onContinueHere}
+                className={`inline-flex min-h-11 cursor-pointer touch-manipulation items-center gap-1 rounded-full px-3 py-1 text-2xs font-bold transition-colors active:scale-95 md:min-h-8 md:px-2.5 ${
+                  isMissed
+                    ? "bg-primary text-primary-foreground shadow-2xs hover:bg-primary/90"
+                    : "border border-border/80 bg-card text-foreground hover:bg-muted"
+                }`}
+              >
+                <span>
+                  {isMissed ? `Cari lanjutan dari ${stationName}` : `Lanjut dari ${stationName}`}
+                </span>
+                <ChevronRight className="size-3 shrink-0" aria-hidden="true" />
+              </button>
+            )}
+            {!isMissed && onDelayTransfer && (
+              <button
+                type="button"
+                onClick={onDelayTransfer}
+                className="inline-flex min-h-11 cursor-pointer touch-manipulation items-center rounded-full border border-border/80 bg-card px-3 py-1 text-2xs font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground active:scale-95 md:min-h-8 md:px-2.5"
+              >
+                Telat? +15 mnt
+              </button>
+            )}
+          </div>
         )}
       </div>
     </div>
@@ -871,6 +933,7 @@ export default function RoutePlanner({
   departInfo = null,
   transferBuffers = {},
   defaultTimeLabel = "",
+  nowSec = null,
   locatingOrigin,
   activeTrackingSession = null,
   trackingProgress = null,
@@ -900,6 +963,8 @@ export default function RoutePlanner({
   onChangeTransferBuffer,
   onPickDeparture,
   onPickLegBackup,
+  onContinueFromStation,
+  onResetToNow,
   onSwap,
   onClear,
   onLocateOrigin,
@@ -2671,6 +2736,36 @@ export default function RoutePlanner({
                   <span className="-mr-2.5 size-5 shrink-0 rounded-full border border-border/80 bg-background" />
                 </div>
 
+                {/* Banner Pemulihan 1-Ketuk saat Jadwal Rute Hari Ini Sudah Lewat */}
+                {isToday &&
+                  !route.nextDay &&
+                  route.hasRealSchedule &&
+                  onResetToNow &&
+                  isDepartureMissed(route.departSec, nowSec) && (
+                    <div
+                      role="status"
+                      className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-status-warn/10 px-4 py-2.5 text-xs"
+                    >
+                      <span className="flex min-w-0 items-center gap-1.5 font-semibold text-foreground">
+                        <AlertTriangle
+                          className="size-3.5 shrink-0 text-status-warn"
+                          aria-hidden="true"
+                        />
+                        <span className="truncate tabular-nums">
+                          Keberangkatan {route.departTime} sudah lewat
+                        </span>
+                      </span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={onResetToNow}
+                        className="h-10 shrink-0 cursor-pointer touch-manipulation rounded-full px-3 text-2xs font-bold md:h-8"
+                      >
+                        Perbarui sekarang
+                      </Button>
+                    </div>
+                  )}
+
                 {/* Strip Ringkasan Tarif & Saldo Aman Kartu Prepaid (ringkas 1 baris, buka untuk PP & catatan) */}
                 {routeFare && activeTripFare && (
                   <div className="border-b border-dashed border-border bg-muted/35 text-xs">
@@ -2928,6 +3023,21 @@ export default function RoutePlanner({
                         Number.isFinite(prevLeg.arriveSec)
                           ? Math.max(0, Math.round((leg.departSec - prevLeg.arriveSec) / 60))
                           : 0;
+                      const transferStation = showTransferBridge ? leg.stops[0] : null;
+                      const isTransferMissed = Boolean(
+                        showTransferBridge &&
+                          isToday &&
+                          !route.nextDay &&
+                          leg.scheduleSource !== "est" &&
+                          isDepartureMissed(leg.departSec, nowSec)
+                      );
+                      const isTightLocalTransfer = Boolean(
+                        showTransferBridge &&
+                          (prevLeg.line?.id === "krl-LW" || prevLeg.line?.id === "krl-LJ") &&
+                          transferWaitMin < 7
+                      );
+                      const currentTransferBuf =
+                        (transferStation && transferBuffers[transferStation.id]) || 3;
                       return (
                         <div
                           key={`${leg.type}-${idx}-${route.viaLabel || ""}`}
@@ -2935,9 +3045,25 @@ export default function RoutePlanner({
                         >
                           {showTransferBridge && (
                             <TransferConnector
-                              stationName={leg.stops[0].name}
+                              stationName={transferStation.name}
                               waitMinutes={transferWaitMin}
                               isContinuation={Boolean(legFare?.isContinuation)}
+                              isMissed={isTransferMissed}
+                              isTightLocal={isTightLocalTransfer}
+                              onContinueHere={
+                                onContinueFromStation
+                                  ? () => onContinueFromStation(transferStation.id)
+                                  : undefined
+                              }
+                              onDelayTransfer={
+                                onChangeTransferBuffer && currentTransferBuf < 120
+                                  ? () =>
+                                      onChangeTransferBuffer(
+                                        transferStation.id,
+                                        Math.min(120, currentTransferBuf + 15)
+                                      )
+                                  : undefined
+                              }
                             />
                           )}
                           <RouteLegItem

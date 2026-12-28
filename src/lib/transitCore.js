@@ -3730,6 +3730,13 @@ export function rescheduleRouteFromLeg(route, legIndex, departSec, departInfo = 
   };
 }
 
+// Cek apakah jam keberangkatan hari ini sudah lewat dari waktu sekarang (dengan jeda toleransi).
+export function isDepartureMissed(departSec, nowSec, graceSec = 60) {
+  if (!Number.isFinite(departSec) || !Number.isFinite(nowSec)) return false;
+  if (departSec >= 86400) return false;
+  return nowSec - departSec > graceSec;
+}
+
 function routeSignature(r) {
   return r.legs
     .map((l) => (l.type === "walk" ? `W:${l.from.id}-${l.to.id}` : `${l.line.id}:${l.stops.map((s) => s.id).join(",")}`))

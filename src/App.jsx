@@ -92,6 +92,7 @@ import {
   findQuickOnboardStation,
   findRouteOptions,
   getActiveLegBranchOptions,
+  getActiveLegTrainCandidates,
   getHubTransitGroups,
   getLineDisplayName,
   getLineFareInfo,
@@ -120,6 +121,7 @@ import {
   normalize,
   nowWIB,
   pickNearestTransitDeparture,
+  reconcileTrackingTrainSwitch,
   rescheduleRouteFromLeg,
   resolveRouteBoardingAnchor,
   resolveScheduleFilterSec,
@@ -792,7 +794,7 @@ export default function App() {
 
   const searchIndex = useMemo(() => (data ? buildSearchIndex(data) : []), [data]);
 
-  const { departInfo, todayIso, tomorrowIso, activeDateIso, defaultTimeLabel } = useMemo(() => {
+  const { departInfo, todayIso, tomorrowIso, activeDateIso, defaultTimeLabel, nowSec } = useMemo(() => {
     const now = nowWIB();
     const tIso = dateIsoFromParts(now.y, now.m, now.d);
     const tmIso = dateIsoFromParts(now.y, now.m, now.d + 1);
@@ -809,6 +811,7 @@ export default function App() {
       tomorrowIso: tmIso,
       activeDateIso: effIso,
       defaultTimeLabel: liveLabel,
+      nowSec: now.sec,
     };
   }, [departDate, scheduleTimeFilter, transferBuffers, clockTick]);
 
@@ -2276,6 +2279,48 @@ export default function App() {
     });
   }, [trainSwitchOpen, activeTrackingSession, trackingProgress, stationById, lineById, clockTick]);
 
+  const activeLegTrainCandidates = useMemo(() => {
+    if (!trainSwitchOpen || !activeTrackingSession || trackingProgress?.isArrived) return null;
+    return getActiveLegTrainCandidates(activeTrackingSession, trackingProgress, {
+      stationById,
+      lineById,
+      now: nowWIB(),
+      includeRecentMinutes: 10,
+      maxFutureMinutes: 35,
+      limit: 4,
+    });
+  }, [trainSwitchOpen, activeTrackingSession, trackingProgress, stationById, lineById, clockTick]);
+
+  const handleSelectTrackingTrainCandidate = useCallback(
+    (candidate) => {
+      const currentSession = trackingSessionRef.current;
+      if (!currentSession || !candidate) return;
+      const { session: nextSession, progress: nextProgress } = reconcileTrackingTrainSwitch(
+        currentSession,
+        trackingProgressRef.current,
+        candidate,
+        {
+          nowSec: nowWIB().sec,
+          gpsFix: lastGpsFixRef.current,
+          allStations: data?.stations,
+        }
+      );
+      if (!nextSession) return;
+      trackingSessionRef.current = nextSession;
+      trackingProgressRef.current = nextProgress;
+      setActiveTrackingSession(nextSession);
+      setTrackingProgress(nextProgress);
+      setTrainSwitchOpen(false);
+      persistTrackingSnapshot(nextSession, nextProgress, { force: true });
+      showToast(
+        nextSession.trainAdjustment?.summaryText ||
+          `Jadwal diganti ke keberangkatan ${candidate.departTime}.`,
+        3200
+      );
+    },
+    [data, showToast, persistTrackingSnapshot]
+  );
+
   const handleSelectTrackingBranch = useCallback(
     (branchOption) => {
       const currentSession = trackingSessionRef.current;
@@ -3398,6 +3443,7 @@ export default function App() {
                     departInfo={departInfo}
                     transferBuffers={transferBuffers}
                     defaultTimeLabel={defaultTimeLabel}
+                    nowSec={nowSec}
                     locatingOrigin={locatingOrigin}
                     activeTrackingSession={activeTrackingSession}
                     trackingProgress={trackingProgress}
@@ -3459,6 +3505,28 @@ export default function App() {
                         arriveSec: nextRoute.arriveSec,
                         customRoute: nextRoute,
                       });
+                    }}
+                    onContinueFromStation={(stationId) => {
+                      if (!stationId) return;
+                      setOriginId(stationId);
+                      setDepartDate("");
+                      setScheduleTimeFilter("");
+                      setPickedDeparture(null);
+                      setSelectedRouteVia(null);
+                      setTransferBuffers({});
+                      setUseLoopRoute(false);
+                      const stName = stationById[stationId]?.name;
+                      showToast(
+                        stName
+                          ? `Mencari lanjutan dari ${stName} sekarang.`
+                          : "Mencari jadwal lanjutan sekarang.",
+                        2800
+                      );
+                    }}
+                    onResetToNow={() => {
+                      setDepartDate("");
+                      setScheduleTimeFilter("");
+                      setPickedDeparture(null);
                     }}
                     onSwap={() => {
                       setOriginId(destId);
@@ -5124,11 +5192,88 @@ export default function App() {
             </DialogTitle>
             <DialogDescription className="text-xs leading-snug">
               Pilih {editModalTimeline?.stopUnitLabel || "stasiun"} turun
-              {activeLegBranchOptions.length > 0 ? " atau arah cabang perjalanan" : ""}.
+              {activeLegTrainCandidates?.candidates?.length > 0
+                ? ", ganti kereta berikutnya"
+                : ""}
+              {activeLegBranchOptions.length > 0 ? ", atau arah cabang" : ""}.
             </DialogDescription>
           </DialogHeader>
 
           <div className="ptj-scroll min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+            {activeLegTrainCandidates?.candidates?.length > 0 && (
+              <div className="space-y-1.5">
+                <p className="text-2xs font-bold tracking-wide text-muted-foreground uppercase">
+                  Ganti kereta di {activeLegTrainCandidates.anchorStation?.name}
+                </p>
+                <div className="divide-y divide-border/60 overflow-hidden rounded-2xl border border-border/80 bg-card">
+                  {activeLegTrainCandidates.candidates.map((cand) => {
+                    const deltaLabel =
+                      cand.deltaMinutes > 0
+                        ? `+${cand.deltaMinutes} mnt`
+                        : cand.deltaMinutes === 0
+                          ? "Sekarang"
+                          : `Lewat ${Math.abs(cand.deltaMinutes)}m`;
+                    return (
+                      <button
+                        key={cand.id}
+                        type="button"
+                        aria-pressed={cand.isCurrentTrain}
+                        onClick={() => handleSelectTrackingTrainCandidate(cand)}
+                        className={`flex min-h-11 w-full cursor-pointer touch-manipulation items-center justify-between gap-2.5 px-3 py-2 text-left transition-colors ${
+                          cand.isCurrentTrain ? "bg-primary/10" : "hover:bg-muted/60"
+                        }`}
+                      >
+                        <span className="flex min-w-0 items-center gap-2.5">
+                          <span className="shrink-0 text-xs font-extrabold tabular-nums text-primary">
+                            {cand.departTime}
+                          </span>
+                          <span className="min-w-0">
+                            <span className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-foreground">
+                              <span className="truncate">
+                                {cand.dest ? `Arah ${cand.dest}` : "Keberangkatan ini"}
+                              </span>
+                              {cand.trainId && (
+                                <span className="shrink-0 text-2xs font-semibold tabular-nums text-muted-foreground">
+                                  KA {cand.trainId}
+                                </span>
+                              )}
+                              {cand.isCurrentTrain && (
+                                <Badge
+                                  variant="secondary"
+                                  className="h-4.5 px-1.5 text-3xs font-bold"
+                                >
+                                  Aktif
+                                </Badge>
+                              )}
+                            </span>
+                            {cand.willReanchor && (
+                              <span className="mt-0.5 block truncate text-2xs text-muted-foreground">
+                                Kereta telat · selaraskan ke jam sekarang
+                              </span>
+                            )}
+                          </span>
+                        </span>
+                        <span className="flex shrink-0 items-center gap-1">
+                          <span
+                            className={`rounded-md px-1.5 py-0.5 text-3xs font-bold tabular-nums ${
+                              cand.deltaMinutes >= 0 && cand.deltaMinutes <= 6
+                                ? "bg-accent text-accent-foreground"
+                                : "bg-muted text-muted-foreground"
+                            }`}
+                          >
+                            {deltaLabel}
+                          </span>
+                          <ChevronRight
+                            className="size-3.5 text-muted-foreground/70"
+                            aria-hidden="true"
+                          />
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
             {activeLegBranchOptions.length > 0 && (
               <div className="space-y-1.5">
                 <p className="text-2xs font-bold tracking-wide text-muted-foreground uppercase">

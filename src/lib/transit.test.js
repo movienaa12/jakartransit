@@ -78,6 +78,7 @@ import {
   HUB_TRANSIT_MAX_FUTURE_MINUTES,
   HUB_TRANSIT_PREVIEW_MAX_STOPS,
   isAirportDestination,
+  isDepartureMissed,
   isSchedulePeriod,
   isStationOperational,
   loadLazyTransitMode,
@@ -7001,6 +7002,15 @@ test("scheduleRoute exposes nextDepartures backup trains and rescheduleRouteFrom
   } finally {
     globalThis.window = prevWindow;
   }
+});
+
+test("isDepartureMissed detects stale today departures and ignores next-day or within-grace schedules", () => {
+  const dep = 7 * 3600; // 07:00
+  assert.equal(isDepartureMissed(dep, dep - 300), false);
+  assert.equal(isDepartureMissed(dep, dep + 60), false);
+  assert.equal(isDepartureMissed(dep, dep + 61), true);
+  assert.equal(isDepartureMissed(86400 + 300, 23 * 3600), false);
+  assert.equal(isDepartureMissed(null, dep + 300), false);
 });
 
 test("computeBearingDeg spherical and formatDistanceLabel shared geo helpers handle edge cases", () => {
