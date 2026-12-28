@@ -125,13 +125,10 @@ function TransferConnector({
   waitMinutes,
   isContinuation,
   isMissed = false,
-  isTightLocal = false,
-  onContinueHere,
-  onDelayTransfer,
 }) {
   return (
-    <div className="flex items-start gap-3 py-2">
-      <div className="mt-1 flex w-8 shrink-0 flex-col items-center" aria-hidden="true">
+    <div className="flex items-center gap-3 py-2">
+      <div className="flex w-8 shrink-0 flex-col items-center" aria-hidden="true">
         <span
           className={`flex size-6 items-center justify-center rounded-full border border-dashed ${
             isMissed
@@ -143,66 +140,30 @@ function TransferConnector({
         </span>
       </div>
       <div
-        className={`min-w-0 flex-1 space-y-2 rounded-xl px-2.5 py-2 text-2xs ${
+        className={`flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 rounded-xl px-2.5 py-1.5 text-2xs ${
           isMissed
             ? "border border-status-warn/35 bg-status-warn/10"
             : "bg-muted/35"
         }`}
       >
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="font-bold text-foreground">Transit di {stationName}</span>
-          {waitMinutes > 0 && (
-            <span className="font-semibold tabular-nums text-muted-foreground">
-              · tunggu ~{formatDuration(waitMinutes)}
-            </span>
-          )}
-          {isMissed && (
-            <span className="rounded-md bg-status-warn/15 px-1.5 py-0.5 text-3xs font-bold text-status-warn">
-              Sudah berangkat
-            </span>
-          )}
-          {!isMissed && isTightLocal && (
-            <span className="rounded-md bg-status-warn/15 px-1.5 py-0.5 text-3xs font-bold text-status-warn">
-              Rawan mepet dari KA Lokal
-            </span>
-          )}
-          {isContinuation && (
-            <Badge
-              variant="outline"
-              className="h-5 border-border/80 bg-card px-1.5 text-3xs font-semibold text-muted-foreground"
-            >
-              Tanpa keluar gate
-            </Badge>
-          )}
-        </div>
-        {(onContinueHere || (!isMissed && onDelayTransfer)) && (
-          <div className="flex flex-wrap items-center gap-2">
-            {onContinueHere && (
-              <button
-                type="button"
-                onClick={onContinueHere}
-                className={`inline-flex min-h-11 cursor-pointer touch-manipulation items-center gap-1 rounded-full px-3 py-1 text-2xs font-bold transition-colors active:scale-95 md:min-h-8 md:px-2.5 ${
-                  isMissed
-                    ? "bg-primary text-primary-foreground shadow-2xs hover:bg-primary/90"
-                    : "border border-border/80 bg-card text-foreground hover:bg-muted"
-                }`}
-              >
-                <span>
-                  {isMissed ? `Cari lanjutan dari ${stationName}` : `Lanjut dari ${stationName}`}
-                </span>
-                <ChevronRight className="size-3 shrink-0" aria-hidden="true" />
-              </button>
-            )}
-            {!isMissed && onDelayTransfer && (
-              <button
-                type="button"
-                onClick={onDelayTransfer}
-                className="inline-flex min-h-11 cursor-pointer touch-manipulation items-center rounded-full border border-border/80 bg-card px-3 py-1 text-2xs font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground active:scale-95 md:min-h-8 md:px-2.5"
-              >
-                Telat? +15 mnt
-              </button>
-            )}
-          </div>
+        <span className="font-bold text-foreground">Transit di {stationName}</span>
+        {waitMinutes > 0 && (
+          <span className="font-semibold tabular-nums text-muted-foreground">
+            · tunggu ~{formatDuration(waitMinutes)}
+          </span>
+        )}
+        {isMissed && (
+          <span className="rounded-md bg-status-warn/15 px-1.5 py-0.5 text-3xs font-bold text-status-warn">
+            Sudah berangkat
+          </span>
+        )}
+        {isContinuation && (
+          <Badge
+            variant="outline"
+            className="h-5 border-border/80 bg-card px-1.5 text-3xs font-semibold text-muted-foreground"
+          >
+            Tanpa keluar gate
+          </Badge>
         )}
       </div>
     </div>
@@ -213,9 +174,12 @@ function RouteLegItem({
   leg,
   legFare,
   isFirstRide = false,
+  isTransferLeg = false,
   showOriginWait = false,
   hideContinuationFare = false,
+  originalDepartTime = null,
   onPickBackup,
+  onResetBackup,
   onSelectStation,
   onSelectLine,
 }) {
@@ -369,55 +333,72 @@ function RouteLegItem({
             </span>
           </button>
 
-          {/* Daftar Kereta Cadangan (rata penuh mengikuti lebar kartu Naik di ..., tanpa wrap zig-zag) */}
-          {Array.isArray(leg.nextDepartures) && leg.nextDepartures.length > 0 && onPickBackup && (
+          {/* Daftar Saran Kereta Berikutnya di Stasiun Naik / Transit (+ tombol kembali bila sudah digeser) */}
+          {((Array.isArray(leg.nextDepartures) && leg.nextDepartures.length > 0 && onPickBackup) ||
+            (originalDepartTime && onResetBackup)) && (
             <div className="overflow-hidden rounded-xl border border-border/70 bg-card">
-              <div className="border-b border-border/50 bg-muted/35 px-2.5 py-1 text-2xs font-semibold text-muted-foreground">
-                Berikutnya jika penuh / terlewat
+              <div className="flex items-center justify-between gap-2 border-b border-border/50 bg-muted/35 px-2.5 py-1 text-2xs font-semibold text-muted-foreground">
+                <span className="truncate">
+                  {isTransferLeg
+                    ? `Saran berikutnya di ${firstStop.name}`
+                    : "Berikutnya jika penuh / terlewat"}
+                </span>
+                {originalDepartTime && onResetBackup && (
+                  <button
+                    type="button"
+                    onClick={onResetBackup}
+                    className="-my-1 inline-flex min-h-9 shrink-0 cursor-pointer touch-manipulation items-center gap-1 rounded-md px-1.5 text-2xs font-bold tabular-nums text-primary hover:underline md:min-h-6"
+                  >
+                    <RotateCcw className="size-3" aria-hidden="true" />
+                    <span>Kembali {originalDepartTime}</span>
+                  </button>
+                )}
               </div>
-              <div className="divide-y divide-border/50">
-                {leg.nextDepartures.slice(0, 2).map((alt) => {
-                  const isClose = alt.deltaMinutes <= 6;
-                  const shortDest = String(alt.trainDest || "")
-                    .replace(/^(?:Stasiun|Halte|Terminal|Term\.)\s+/i, "")
-                    .trim();
-                  return (
-                    <button
-                      key={`${alt.departSec}-${alt.trainId || alt.trainDest}`}
-                      type="button"
-                      aria-label={`Ganti ke keberangkatan ${alt.departTime}${
-                        shortDest ? ` arah ${shortDest}` : ""
-                      }, ${alt.deltaMinutes} menit berikutnya`}
-                      onClick={() => onPickBackup(alt)}
-                      className="flex min-h-11 w-full cursor-pointer touch-manipulation items-center justify-between gap-2 px-2.5 py-1.5 text-left transition-colors hover:bg-muted/60 active:bg-muted md:min-h-8"
-                    >
-                      <span className="flex min-w-0 items-center gap-2">
-                        <span className="shrink-0 font-extrabold tabular-nums text-primary">
-                          {alt.departTime}
+              {Array.isArray(leg.nextDepartures) && leg.nextDepartures.length > 0 && onPickBackup && (
+                <div className="divide-y divide-border/50">
+                  {leg.nextDepartures.slice(0, 2).map((alt) => {
+                    const isClose = alt.deltaMinutes <= 6;
+                    const shortDest = String(alt.trainDest || "")
+                      .replace(/^(?:Stasiun|Halte|Terminal|Term\.)\s+/i, "")
+                      .trim();
+                    return (
+                      <button
+                        key={`${alt.departSec}-${alt.trainId || alt.trainDest}`}
+                        type="button"
+                        aria-label={`Ganti ke keberangkatan ${alt.departTime}${
+                          shortDest ? ` arah ${shortDest}` : ""
+                        }, ${alt.deltaMinutes} menit berikutnya`}
+                        onClick={() => onPickBackup(alt)}
+                        className="flex min-h-11 w-full cursor-pointer touch-manipulation items-center justify-between gap-2 px-2.5 py-1.5 text-left transition-colors hover:bg-muted/60 active:bg-muted md:min-h-8"
+                      >
+                        <span className="flex min-w-0 items-center gap-2">
+                          <span className="shrink-0 font-extrabold tabular-nums text-primary">
+                            {alt.departTime}
+                          </span>
+                          <span className="truncate font-medium text-foreground">
+                            {shortDest || "Keberangkatan berikutnya"}
+                          </span>
                         </span>
-                        <span className="truncate font-medium text-foreground">
-                          {shortDest || "Keberangkatan berikutnya"}
+                        <span className="flex shrink-0 items-center gap-1">
+                          <span
+                            className={`rounded-md px-1.5 py-0.5 text-3xs font-bold tabular-nums ${
+                              isClose
+                                ? "bg-accent text-accent-foreground"
+                                : "bg-muted text-muted-foreground"
+                            }`}
+                          >
+                            +{alt.deltaMinutes} mnt
+                          </span>
+                          <ChevronRight
+                            className="size-3.5 text-muted-foreground/70"
+                            aria-hidden="true"
+                          />
                         </span>
-                      </span>
-                      <span className="flex shrink-0 items-center gap-1">
-                        <span
-                          className={`rounded-md px-1.5 py-0.5 text-3xs font-bold tabular-nums ${
-                            isClose
-                              ? "bg-accent text-accent-foreground"
-                              : "bg-muted text-muted-foreground"
-                          }`}
-                        >
-                          +{alt.deltaMinutes} mnt
-                        </span>
-                        <ChevronRight
-                          className="size-3.5 text-muted-foreground/70"
-                          aria-hidden="true"
-                        />
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
 
@@ -962,8 +943,9 @@ export default function RoutePlanner({
   onChangeScheduleTimeFilter,
   onChangeTransferBuffer,
   onPickDeparture,
+  baseRouteForBackup = null,
   onPickLegBackup,
-  onContinueFromStation,
+  onResetLegBackup,
   onResetToNow,
   onSwap,
   onClear,
@@ -3031,13 +3013,13 @@ export default function RoutePlanner({
                           leg.scheduleSource !== "est" &&
                           isDepartureMissed(leg.departSec, nowSec)
                       );
-                      const isTightLocalTransfer = Boolean(
-                        showTransferBridge &&
-                          (prevLeg.line?.id === "krl-LW" || prevLeg.line?.id === "krl-LJ") &&
-                          transferWaitMin < 7
-                      );
-                      const currentTransferBuf =
-                        (transferStation && transferBuffers[transferStation.id]) || 3;
+                      const origLeg = baseRouteForBackup?.legs?.[idx];
+                      const origDepartTime =
+                        origLeg?.type === "ride" &&
+                        origLeg.departTime &&
+                        origLeg.departTime !== leg.departTime
+                          ? origLeg.departTime
+                          : null;
                       return (
                         <div
                           key={`${leg.type}-${idx}-${route.viaLabel || ""}`}
@@ -3049,29 +3031,26 @@ export default function RoutePlanner({
                               waitMinutes={transferWaitMin}
                               isContinuation={Boolean(legFare?.isContinuation)}
                               isMissed={isTransferMissed}
-                              isTightLocal={isTightLocalTransfer}
-                              onContinueHere={
-                                onContinueFromStation
-                                  ? () => onContinueFromStation(transferStation.id)
-                                  : undefined
-                              }
-                              onDelayTransfer={
-                                onChangeTransferBuffer && currentTransferBuf < 120
-                                  ? () =>
-                                      onChangeTransferBuffer(
-                                        transferStation.id,
-                                        Math.min(120, currentTransferBuf + 15)
-                                      )
-                                  : undefined
-                              }
                             />
                           )}
                           <RouteLegItem
                             leg={leg}
                             legFare={legFare}
                             isFirstRide={idx === firstRideIdx}
+                            isTransferLeg={showTransferBridge}
                             showOriginWait={showOriginWait}
                             hideContinuationFare={showTransferBridge}
+                            originalDepartTime={origDepartTime}
+                            onResetBackup={
+                              origDepartTime && onResetLegBackup
+                                ? () => {
+                                    onResetLegBackup();
+                                    setBackupNotice(
+                                      `Jadwal dikembalikan ke keberangkatan ${origDepartTime}.`
+                                    );
+                                  }
+                                : undefined
+                            }
                             onPickBackup={
                               onPickLegBackup
                                 ? (alt) => {

@@ -3491,6 +3491,7 @@ export default function App() {
                       setPickedDeparture(next.pickedDeparture);
                       setSelectedRouteVia(routeOptionKey(slot) || routeOptionKey(route) || null);
                     }}
+                    baseRouteForBackup={pickedDeparture?.originalRoute || null}
                     onPickLegBackup={(legIndex, backup) => {
                       const nextRoute = rescheduleRouteFromLeg(
                         route,
@@ -3500,27 +3501,21 @@ export default function App() {
                         data?.lines
                       );
                       if (!nextRoute) return;
-                      setPickedDeparture({
+                      setPickedDeparture((prev) => ({
                         departSec: nextRoute.departSec,
                         arriveSec: nextRoute.arriveSec,
                         customRoute: nextRoute,
-                      });
+                        originalRoute: prev?.originalRoute || route,
+                      }));
                     }}
-                    onContinueFromStation={(stationId) => {
-                      if (!stationId) return;
-                      setOriginId(stationId);
-                      setDepartDate("");
-                      setScheduleTimeFilter("");
-                      setPickedDeparture(null);
-                      setSelectedRouteVia(null);
-                      setTransferBuffers({});
-                      setUseLoopRoute(false);
-                      const stName = stationById[stationId]?.name;
-                      showToast(
-                        stName
-                          ? `Mencari lanjutan dari ${stName} sekarang.`
-                          : "Mencari jadwal lanjutan sekarang.",
-                        2800
+                    onResetLegBackup={() => {
+                      setPickedDeparture((prev) =>
+                        prev?.originalRoute
+                          ? {
+                              departSec: prev.originalRoute.departSec,
+                              arriveSec: prev.originalRoute.arriveSec,
+                            }
+                          : null
                       );
                     }}
                     onResetToNow={() => {
