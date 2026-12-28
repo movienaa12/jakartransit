@@ -104,6 +104,7 @@ import {
   softSnapGpsToRouteSegment,
   sortLines,
   splitPolylineAtPoint,
+  splitRouteAtLegStop,
   TRACKING_SNAPSHOT_MAX_AGE_MS,
   updateTrackingDestination,
 } from "./transit.js";
@@ -6958,7 +6959,8 @@ test("scheduleRoute exposes nextDepartures backup trains and rescheduleRouteFrom
     assert.ok(direct, "expected direct Kranji -> Tanah Abang route");
     const leg0 = direct.legs[0];
     assert.ok(Array.isArray(leg0.nextDepartures) && leg0.nextDepartures.length >= 1);
-    const firstBackup = leg0.nextDepartures[0];
+    const firstBackup = leg0.nextDepartures.find((d) => !d.crossBranch);
+    assert.ok(firstBackup, "expected direct backup train on Kranji -> Tanah Abang leg");
     assert.ok(firstBackup.departSec > leg0.departSec);
     assert.ok(firstBackup.deltaMinutes >= 1 && firstBackup.deltaMinutes <= 45);
     assert.ok(firstBackup.trainId);
@@ -6984,8 +6986,8 @@ test("scheduleRoute exposes nextDepartures backup trains and rescheduleRouteFrom
     assert.ok(multi, "expected multi-leg Karawang -> Tanah Abang route");
     const krlLegIdx = multi.legs.findIndex((l) => l.type === "ride" && l.line.id === "krl-C");
     assert.ok(krlLegIdx > 0, "expected krl-C as second ride leg");
-    const krlBackup = multi.legs[krlLegIdx].nextDepartures?.[0];
-    assert.ok(krlBackup, "expected backup train on Cikarang KRL leg");
+    const krlBackup = multi.legs[krlLegIdx].nextDepartures?.find((d) => !d.crossBranch);
+    assert.ok(krlBackup, "expected direct backup train on Cikarang KRL leg");
 
     const shiftedMulti = rescheduleRouteFromLeg(
       multi,
@@ -7079,6 +7081,46 @@ test("findRouteOptions suggests faster intra-corridor krl-C transfer at Bekasi w
     assert.equal(
       fastDirectOpts.some((o) => o.viaLabel?.startsWith("Transit Bekasi")),
       false
+    );
+
+    // 4. Suggest di Cikarang 06:30 menyertakan label via Pasar Senen vs via Manggarai;
+    // pilih KA via Pasar Senen (06:38) -> pindah di Kranji -> tampilkan kereta lanjutan di Kranji + cadangannya
+    const direct0630 = fastDirectOpts.find((o) => !o.isLoopAlt);
+    assert.ok(direct0630);
+    const deps0630 = direct0630.legs[0].nextDepartures || [];
+    const pseAlt = deps0630.find((d) => d.via === "via Pasar Senen" && d.crossBranch);
+    const mriAlt = deps0630.find((d) => d.via === "via Manggarai" && !d.crossBranch);
+    assert.ok(pseAlt, `expected via Pasar Senen suggestion at Cikarang, got ${JSON.stringify(deps0630)}`);
+    assert.ok(mriAlt, `expected via Manggarai suggestion at Cikarang, got ${JSON.stringify(deps0630)}`);
+    assert.equal(pseAlt.departTime, "06.38");
+
+    const info0625 = { y: 2026, m: 12, d: 28, dow: 1, sec: 6 * 3600 + 25 * 60 };
+    const viaPseSplit = rescheduleRouteFromLeg(
+      direct0630,
+      0,
+      pseAlt.departSec,
+      info0625,
+      data.lines,
+      { trainId: pseAlt.trainId, crossBranch: true }
+    );
+    assert.equal(viaPseSplit.legs.length, 2);
+    assert.equal(viaPseSplit.legs[0].trainId, pseAlt.trainId);
+    assert.equal(viaPseSplit.legs[0].trainVia, "via Pasar Senen");
+
+    // Geser titik turun ke Kranji pada leg pertama -> tetap 2 leg (Cikarang->Kranji + Kranji->Tanah Abang)
+    const kranjiStopIdx = viaPseSplit.legs[0].stops.findIndex((s) => s.name === "Kranji");
+    assert.ok(kranjiStopIdx > 0, "expected Kranji inside Cikarang..Jatinegara stops");
+    const splitAtKranji = splitRouteAtLegStop(viaPseSplit, 0, kranjiStopIdx, info0625, data.lines);
+    assert.equal(splitAtKranji.legs.length, 2, "moving split from Jatinegara to Kranji must stay 2 legs");
+    assert.equal(splitAtKranji.legs[0].stops.at(-1).name, "Kranji");
+    assert.equal(splitAtKranji.legs[0].trainId, pseAlt.trainId);
+    assert.equal(splitAtKranji.legs[1].stops[0].name, "Kranji");
+    assert.equal(splitAtKranji.legs[1].departTime, "07.17");
+    assert.ok(
+      splitAtKranji.legs[1].nextDepartures?.some(
+        (d) => d.departTime === "07.22" && d.via === "via Manggarai"
+      ),
+      "expected 07.22 Angke via Manggarai backup train after 07.17 at Kranji"
     );
   } finally {
     globalThis.window = prevWindow;

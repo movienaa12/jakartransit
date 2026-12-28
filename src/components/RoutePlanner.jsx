@@ -125,6 +125,7 @@ function TransferConnector({
   waitMinutes,
   isContinuation,
   isMissed = false,
+  onResetSplit,
 }) {
   return (
     <div className="flex items-center gap-3 py-2">
@@ -140,30 +141,42 @@ function TransferConnector({
         </span>
       </div>
       <div
-        className={`flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 rounded-xl px-2.5 py-1.5 text-2xs ${
+        className={`flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-xl px-2.5 py-1.5 text-2xs ${
           isMissed
             ? "border border-status-warn/35 bg-status-warn/10"
             : "bg-muted/35"
         }`}
       >
-        <span className="font-bold text-foreground">Transit di {stationName}</span>
-        {waitMinutes > 0 && (
-          <span className="font-semibold tabular-nums text-muted-foreground">
-            · tunggu ~{formatDuration(waitMinutes)}
-          </span>
-        )}
-        {isMissed && (
-          <span className="rounded-md bg-status-warn/15 px-1.5 py-0.5 text-3xs font-bold text-status-warn">
-            Sudah berangkat
-          </span>
-        )}
-        {isContinuation && (
-          <Badge
-            variant="outline"
-            className="h-5 border-border/80 bg-card px-1.5 text-3xs font-semibold text-muted-foreground"
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="font-bold text-foreground">Transit di {stationName}</span>
+          {waitMinutes > 0 && (
+            <span className="font-semibold tabular-nums text-muted-foreground">
+              · tunggu ~{formatDuration(waitMinutes)}
+            </span>
+          )}
+          {isMissed && (
+            <span className="rounded-md bg-status-warn/15 px-1.5 py-0.5 text-3xs font-bold text-status-warn">
+              Sudah berangkat
+            </span>
+          )}
+          {isContinuation && (
+            <Badge
+              variant="outline"
+              className="h-5 border-border/80 bg-card px-1.5 text-3xs font-semibold text-muted-foreground"
+            >
+              Tanpa keluar gate
+            </Badge>
+          )}
+        </div>
+        {onResetSplit && (
+          <button
+            type="button"
+            onClick={onResetSplit}
+            className="-my-1 inline-flex min-h-9 shrink-0 cursor-pointer touch-manipulation items-center gap-1 rounded-md px-1.5 text-2xs font-bold text-primary hover:underline md:min-h-6"
           >
-            Tanpa keluar gate
-          </Badge>
+            <RotateCcw className="size-3" aria-hidden="true" />
+            <span>Batal pindah</span>
+          </button>
         )}
       </div>
     </div>
@@ -174,16 +187,21 @@ function RouteLegItem({
   leg,
   legFare,
   isFirstRide = false,
-  isTransferLeg = false,
   showOriginWait = false,
   hideContinuationFare = false,
+  defaultExpanded = false,
   originalDepartTime = null,
   onPickBackup,
+  onSplitAtStop,
   onResetBackup,
   onSelectStation,
   onSelectLine,
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(defaultExpanded);
+
+  useEffect(() => {
+    if (defaultExpanded) setExpanded(true);
+  }, [defaultExpanded]);
 
   if (leg.type === "walk") {
     return (
@@ -272,6 +290,7 @@ function RouteLegItem({
             {leg.trainDest && (
               <span className="truncate font-medium text-muted-foreground">
                 Arah {leg.trainDest}
+                {leg.trainVia ? ` · ${leg.trainVia}` : ""}
               </span>
             )}
             {leg.isFullRacket && (
@@ -333,16 +352,12 @@ function RouteLegItem({
             </span>
           </button>
 
-          {/* Daftar Saran Kereta Berikutnya di Stasiun Naik / Transit (+ tombol kembali bila sudah digeser) */}
+          {/* Daftar Saran Kereta Berikutnya jika Terlewat / Kepenuhan (+ info via Pasar Senen/Manggarai) */}
           {((Array.isArray(leg.nextDepartures) && leg.nextDepartures.length > 0 && onPickBackup) ||
             (originalDepartTime && onResetBackup)) && (
             <div className="overflow-hidden rounded-xl border border-border/70 bg-card">
               <div className="flex items-center justify-between gap-2 border-b border-border/50 bg-muted/35 px-2.5 py-1 text-2xs font-semibold text-muted-foreground">
-                <span className="truncate">
-                  {isTransferLeg
-                    ? `Saran berikutnya di ${firstStop.name}`
-                    : "Berikutnya jika penuh / terlewat"}
-                </span>
+                <span className="truncate">Jika terlewat / penuh, kereta selanjutnya</span>
                 {originalDepartTime && onResetBackup && (
                   <button
                     type="button"
@@ -356,7 +371,7 @@ function RouteLegItem({
               </div>
               {Array.isArray(leg.nextDepartures) && leg.nextDepartures.length > 0 && onPickBackup && (
                 <div className="divide-y divide-border/50">
-                  {leg.nextDepartures.slice(0, 2).map((alt) => {
+                  {leg.nextDepartures.slice(0, 3).map((alt) => {
                     const isClose = alt.deltaMinutes <= 6;
                     const shortDest = String(alt.trainDest || "")
                       .replace(/^(?:Stasiun|Halte|Terminal|Term\.)\s+/i, "")
@@ -367,7 +382,7 @@ function RouteLegItem({
                         type="button"
                         aria-label={`Ganti ke keberangkatan ${alt.departTime}${
                           shortDest ? ` arah ${shortDest}` : ""
-                        }, ${alt.deltaMinutes} menit berikutnya`}
+                        }${alt.via ? ` ${alt.via}` : ""}, ${alt.deltaMinutes} menit berikutnya`}
                         onClick={() => onPickBackup(alt)}
                         className="flex min-h-11 w-full cursor-pointer touch-manipulation items-center justify-between gap-2 px-2.5 py-1.5 text-left transition-colors hover:bg-muted/60 active:bg-muted md:min-h-8"
                       >
@@ -375,8 +390,22 @@ function RouteLegItem({
                           <span className="shrink-0 font-extrabold tabular-nums text-primary">
                             {alt.departTime}
                           </span>
-                          <span className="truncate font-medium text-foreground">
-                            {shortDest || "Keberangkatan berikutnya"}
+                          <span className="min-w-0">
+                            <span className="block truncate font-medium text-foreground">
+                              {shortDest || "Keberangkatan berikutnya"}
+                            </span>
+                            {alt.via && (
+                              <span
+                                className={`block truncate text-3xs ${
+                                  alt.crossBranch
+                                    ? "font-semibold text-primary"
+                                    : "font-medium text-muted-foreground"
+                                }`}
+                              >
+                                {alt.via}
+                                {alt.crossBranch ? " · pindah di tengah" : ""}
+                              </span>
+                            )}
                           </span>
                         </span>
                         <span className="flex shrink-0 items-center gap-1">
@@ -402,7 +431,7 @@ function RouteLegItem({
             </div>
           )}
 
-          {/* Daftar Pemberhentian Tengah + Estimasi Jam Tiap Stasiun */}
+          {/* Daftar Pemberhentian Tengah + Estimasi Jam Tiap Stasiun + Opsi Turun & Pindah */}
           {middleStops.length > 0 && (
             <div className="pl-1">
               <button
@@ -423,11 +452,11 @@ function RouteLegItem({
                   {middleStops.map((s, idx) => {
                     const stTime = stopTimes[idx + 1];
                     return (
-                      <li key={s.id} className="break-words">
+                      <li key={s.id} className="flex items-center gap-1.5 break-words">
                         <button
                           type="button"
                           onClick={() => onSelectStation(s.id)}
-                          className="flex min-h-11 w-full cursor-pointer touch-manipulation items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground md:min-h-8 md:py-1"
+                          className="flex min-h-11 min-w-0 flex-1 cursor-pointer touch-manipulation items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground md:min-h-8 md:py-1"
                         >
                           <span className="flex min-w-0 items-center gap-2">
                             <StopRing line={leg.line} stop={s} size="xs" />
@@ -449,6 +478,16 @@ function RouteLegItem({
                             </span>
                           )}
                         </button>
+                        {onSplitAtStop && leg.scheduleSource !== "est" && (
+                          <button
+                            type="button"
+                            aria-label={`Turun dan pindah kereta di ${s.name}`}
+                            onClick={() => onSplitAtStop(idx + 1, s)}
+                            className="inline-flex min-h-10 shrink-0 cursor-pointer touch-manipulation items-center rounded-full border border-border/80 bg-card px-2.5 text-3xs font-bold text-foreground transition-colors hover:border-primary/40 hover:bg-accent/60 hover:text-accent-foreground active:scale-95 md:min-h-7"
+                          >
+                            Pindah
+                          </button>
+                        )}
                       </li>
                     );
                   })}
@@ -945,6 +984,7 @@ export default function RoutePlanner({
   onPickDeparture,
   baseRouteForBackup = null,
   onPickLegBackup,
+  onSplitLegAtStop,
   onResetLegBackup,
   onResetToNow,
   onSwap,
@@ -965,6 +1005,7 @@ export default function RoutePlanner({
   const [depLimit, setDepLimit] = useState(5);
   const [showTrackingDetails, setShowTrackingDetails] = useState(false);
   const [backupNotice, setBackupNotice] = useState("");
+  const [autoExpandLegIdx, setAutoExpandLegIdx] = useState(null);
   const dateInputRef = useRef(null);
   const showTimePicker = activeDrawer === "time";
   const showRoutePrefs = activeDrawer === "prefs";
@@ -976,6 +1017,7 @@ export default function RoutePlanner({
   useEffect(() => {
     setDepPeriod(isSchedulePeriod(scheduleTimeFilter) ? scheduleTimeFilter : "pagi");
     setDepLimit(5);
+    setAutoExpandLegIdx(null);
     setActiveDrawer((prev) => (prev === "prefs" ? null : prev));
   }, [originId, destId, departDate, scheduleTimeFilter]);
   const timeInputRef = useRef(null);
@@ -3014,7 +3056,16 @@ export default function RoutePlanner({
                           isDepartureMissed(leg.departSec, nowSec)
                       );
                       const origLeg = baseRouteForBackup?.legs?.[idx];
+                      const isSplitRoute = Boolean(
+                        baseRouteForBackup && baseRouteForBackup.legs?.length !== route.legs.length
+                      );
+                      const isCustomSameLineTransfer = Boolean(
+                        isSplitRoute &&
+                          showTransferBridge &&
+                          prevLeg.line?.id === leg.line?.id
+                      );
                       const origDepartTime =
+                        !isSplitRoute &&
                         origLeg?.type === "ride" &&
                         origLeg.departTime &&
                         origLeg.departTime !== leg.departTime
@@ -3031,19 +3082,29 @@ export default function RoutePlanner({
                               waitMinutes={transferWaitMin}
                               isContinuation={Boolean(legFare?.isContinuation)}
                               isMissed={isTransferMissed}
+                              onResetSplit={
+                                isCustomSameLineTransfer && onResetLegBackup
+                                  ? () => {
+                                      setAutoExpandLegIdx(null);
+                                      onResetLegBackup();
+                                      setBackupNotice("Pilihan pindah dibatalkan, kembali ke rute semula.");
+                                    }
+                                  : undefined
+                              }
                             />
                           )}
                           <RouteLegItem
                             leg={leg}
                             legFare={legFare}
                             isFirstRide={idx === firstRideIdx}
-                            isTransferLeg={showTransferBridge}
                             showOriginWait={showOriginWait}
                             hideContinuationFare={showTransferBridge}
+                            defaultExpanded={autoExpandLegIdx === idx}
                             originalDepartTime={origDepartTime}
                             onResetBackup={
                               origDepartTime && onResetLegBackup
                                 ? () => {
+                                    setAutoExpandLegIdx(null);
                                     onResetLegBackup();
                                     setBackupNotice(
                                       `Jadwal dikembalikan ke keberangkatan ${origDepartTime}.`
@@ -3054,11 +3115,23 @@ export default function RoutePlanner({
                             onPickBackup={
                               onPickLegBackup
                                 ? (alt) => {
+                                    setAutoExpandLegIdx(alt.crossBranch ? idx : null);
                                     onPickLegBackup(idx, alt);
                                     setBackupNotice(
                                       `Jadwal digeser ke keberangkatan ${alt.departTime}${
                                         alt.trainDest ? ` arah ${alt.trainDest}` : ""
-                                      }.`
+                                      }${alt.via ? ` (${alt.via})` : ""}.`
+                                    );
+                                  }
+                                : undefined
+                            }
+                            onSplitAtStop={
+                              onSplitLegAtStop
+                                ? (stopIndex, st) => {
+                                    setAutoExpandLegIdx(null);
+                                    onSplitLegAtStop(idx, stopIndex);
+                                    setBackupNotice(
+                                      `Turun & pindah kereta di ${st.name}; jadwal lanjutan diperbarui.`
                                     );
                                   }
                                 : undefined

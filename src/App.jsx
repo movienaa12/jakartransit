@@ -136,6 +136,7 @@ import {
   SIM_DWELL_MS,
   softSnapGpsToRouteSegment,
   sortLines,
+  splitRouteAtLegStop,
   ROYALTRANS_LINE_META,
   TJ_LINE_META,
   TJB_LINE_META,
@@ -3497,6 +3498,23 @@ export default function App() {
                         route,
                         legIndex,
                         backup.departSec,
+                        departInfo,
+                        data?.lines,
+                        { trainId: backup.trainId, crossBranch: backup.crossBranch }
+                      );
+                      if (!nextRoute) return;
+                      setPickedDeparture((prev) => ({
+                        departSec: nextRoute.departSec,
+                        arriveSec: nextRoute.arriveSec,
+                        customRoute: nextRoute,
+                        originalRoute: prev?.originalRoute || route,
+                      }));
+                    }}
+                    onSplitLegAtStop={(legIndex, stopIndex) => {
+                      const nextRoute = splitRouteAtLegStop(
+                        route,
+                        legIndex,
+                        stopIndex,
                         departInfo,
                         data?.lines
                       );
