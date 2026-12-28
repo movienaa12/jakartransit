@@ -79,6 +79,7 @@
   --color-line-rt-s14: var(--line-rt-s14);
   --color-line-rt-s31: var(--line-rt-s31);
   --color-ring: var(--ring);
+  --color-scrim: var(--scrim);
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
@@ -98,13 +99,16 @@
   --color-card: var(--card);
   --color-foreground: var(--foreground);
   --color-background: var(--background);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+  --text-3xs: 0.625rem;
+  --text-3xs--line-height: 1.4;
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1.45;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-2xl: 20px;
+  --radius-3xl: 24px;
 }
 
 :root {
@@ -128,6 +132,7 @@
   --border: oklch(0.912 0.007 250);
   --input: oklch(0.90 0.008 250);
   --ring: oklch(0.54 0.17 248);
+  --scrim: oklch(0.145 0.01 255 / 14%);
   /* Token moda transit: 1=MRT (Merah Lin Utara-Selatan), 2=LRT, 3=KRL, 4=TransJakarta */
   --chart-1: oklch(0.50 0.195 16);
   --chart-2: oklch(0.54 0.22 292);
@@ -313,6 +318,7 @@
   --border: oklch(1 0 0 / 11%);
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.64 0.18 248);
+  --scrim: oklch(0.08 0.01 255 / 45%);
   --chart-1: oklch(0.64 0.19 16);
   --chart-2: oklch(0.67 0.20 292);
   --chart-3: oklch(0.66 0.21 25);
@@ -576,7 +582,6 @@
 }
 
 .ptj-hover-tooltip {
-  z-index: 110;
   pointer-events: none;
   z-index: 200;
 }
@@ -765,46 +770,6 @@
   font-weight: 800;
   line-height: 1;
   letter-spacing: -0.02em;
-}
-
-.ptj-popup-lines {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 2px;
-}
-
-.ptj-popup-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  max-width: 100%;
-  padding: 3px 8px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border);
-  background: var(--muted);
-  color: var(--foreground);
-  font: inherit;
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.ptj-popup-tag:hover {
-  background: var(--accent);
-}
-
-.ptj-popup-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  flex: none;
-}
-
-.ptj-popup-tag-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .ptj-popup-route-btns,
@@ -1147,9 +1112,7 @@
 
 .station-marker.is-focused .ptj-stn--coded .ptj-stn-badge,
 .station-marker.is-focused .ptj-stn--regular,
-.station-marker.is-focused .ptj-stn--halte-tj,
-.station-marker.is-focused .ptj-stn--halte-tjb,
-.station-marker.is-focused .ptj-stn--halte-rt {
+.station-marker.is-focused .ptj-stn--halte-tj {
   box-shadow: 0 0 0 3px color-mix(in oklch, var(--primary) 30%, transparent),
     0 2px 8px color-mix(in oklch, var(--foreground) 22%, transparent);
   transform: scale(1.12);
@@ -1229,34 +1192,6 @@
   box-shadow: 0 0 0 1px color-mix(in oklch, var(--foreground) 18%, transparent);
 }
 
-/* Plang / halte TransJabodetabek (Non-BRT): kotak membulat kecil solid warna rute. */
-.ptj-stn--halte-tjb {
-  width: 7.5px;
-  height: 7.5px;
-  border-radius: 2.5px;
-  background: var(--ptj-marker-color, var(--line-tjb-s11));
-  border: 1.5px solid var(--card);
-  box-shadow: 0 0 0 1px color-mix(in oklch, var(--foreground) 18%, transparent);
-}
-
-/* Plang / halte Royaltrans: bulatan kecil solid warna rute dengan cincin ungu brand tipis. */
-.ptj-stn--halte-rt {
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
-  background: var(--ptj-marker-color, var(--line-rt-brand));
-  border: 1.5px solid var(--card);
-  box-shadow: 0 0 0 1px color-mix(in oklch, var(--line-rt-brand) 55%, transparent);
-}
-
-.ptj-stn-core {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background: var(--ptj-marker-color, var(--foreground));
-  display: block;
-}
-
 .ptj-stn--transit {
   gap: 3px;
   padding: 3px 4px;
@@ -1312,17 +1247,10 @@
   display: none;
 }
 
-.map-zoom-compact .ptj-stn--halte-tj,
-.map-zoom-compact .ptj-stn--halte-tjb,
-.map-zoom-compact .ptj-stn--halte-rt {
+.map-zoom-compact .ptj-stn--halte-tj {
   width: 5px;
   height: 5px;
   border-width: 1px;
-}
-
-.map-zoom-compact .ptj-stn--terminus .ptj-stn-core {
-  width: 5px;
-  height: 5px;
 }
 
 .map-zoom-compact .ptj-stn--transit {
@@ -1369,17 +1297,10 @@
   display: none;
 }
 
-.map-zoom-mid .ptj-stn--halte-tj,
-.map-zoom-mid .ptj-stn--halte-tjb,
-.map-zoom-mid .ptj-stn--halte-rt {
+.map-zoom-mid .ptj-stn--halte-tj {
   width: 6.5px;
   height: 6.5px;
   border-width: 1.25px;
-}
-
-.map-zoom-mid .ptj-stn--terminus .ptj-stn-core {
-  width: 6px;
-  height: 6px;
 }
 
 .map-zoom-mid .ptj-stn--transit {
@@ -1540,12 +1461,4 @@
     transform: scale(1.35);
     opacity: 0;
   }
-}
-
-.ptj-legend-brt {
-  background: repeating-linear-gradient(
-    90deg,
-    var(--chart-4) 0 6px,
-    transparent 6px 10px
-  );
 }

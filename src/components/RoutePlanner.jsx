@@ -59,24 +59,24 @@ const SPEED_TAG_META = {
   fastest: {
     label: "Tercepat",
     variant: "default",
-    className: "h-5 rounded-full bg-primary px-2 text-[11px] font-bold text-primary-foreground",
+    className: "h-5 rounded-full bg-primary px-2 text-2xs font-bold text-primary-foreground",
   },
   earliest_arrival: {
     label: "Paling awal",
     variant: "default",
-    className: "h-5 rounded-full bg-primary px-2 text-[11px] font-bold text-primary-foreground",
+    className: "h-5 rounded-full bg-primary px-2 text-2xs font-bold text-primary-foreground",
   },
   shortest_ride: {
     label: "Tersingkat",
     variant: "outline",
     className:
-      "h-5 rounded-full border border-primary/35 bg-accent px-2 text-[11px] font-bold text-accent-foreground",
+      "h-5 rounded-full border border-primary/35 bg-accent px-2 text-2xs font-bold text-accent-foreground",
   },
   slowest: {
     label: "Alternatif",
     variant: "secondary",
     className:
-      "h-5 rounded-full border border-border/80 bg-muted px-2 text-[11px] font-bold text-muted-foreground",
+      "h-5 rounded-full border border-border/80 bg-muted px-2 text-2xs font-bold text-muted-foreground",
   },
 };
 
@@ -127,7 +127,7 @@ function TransferConnector({ stationName, waitMinutes, isContinuation }) {
           <Repeat className="size-3" />
         </span>
       </div>
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 rounded-xl bg-muted/35 px-2.5 py-1.5 text-[11px]">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 rounded-xl bg-muted/35 px-2.5 py-1.5 text-2xs">
         <span className="font-bold text-foreground">Transit di {stationName}</span>
         {waitMinutes > 0 && (
           <span className="font-semibold tabular-nums text-muted-foreground">
@@ -137,7 +137,7 @@ function TransferConnector({ stationName, waitMinutes, isContinuation }) {
         {isContinuation && (
           <Badge
             variant="outline"
-            className="h-5 border-border/80 bg-card px-1.5 text-[10px] font-semibold text-muted-foreground"
+            className="h-5 border-border/80 bg-card px-1.5 text-3xs font-semibold text-muted-foreground"
           >
             Tanpa keluar gate
           </Badge>
@@ -153,6 +153,7 @@ function RouteLegItem({
   isFirstRide = false,
   showOriginWait = false,
   hideContinuationFare = false,
+  onPickBackup,
   onSelectStation,
   onSelectLine,
 }) {
@@ -169,14 +170,14 @@ function RouteLegItem({
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-[13.5px] font-bold text-foreground">Jalan kaki transit</p>
+            <p className="text-sm font-bold text-foreground">Jalan kaki transit</p>
             <div className="flex shrink-0 items-center gap-1.5">
               {leg.departTime && leg.arriveTime && (
-                <span className="text-[11px] font-semibold tabular-nums text-muted-foreground">
+                <span className="text-2xs font-semibold tabular-nums text-muted-foreground">
                   {leg.departTime}–{leg.arriveTime}
                 </span>
               )}
-              <Badge variant="secondary" className="h-5 shrink-0 px-2 text-[11px] font-bold tabular-nums">
+              <Badge variant="secondary" className="h-5 shrink-0 px-2 text-2xs font-bold tabular-nums">
                 {leg.minutes} mnt
               </Badge>
             </div>
@@ -225,18 +226,18 @@ function RouteLegItem({
           <button
             type="button"
             onClick={() => onSelectLine(leg.line.id)}
-            className="min-w-0 cursor-pointer break-words text-left text-[13.5px] font-extrabold text-foreground transition-colors hover:text-primary hover:underline"
+            className="min-w-0 cursor-pointer break-words text-left text-sm font-extrabold text-foreground transition-colors hover:text-primary hover:underline"
           >
             {getLineDisplayName(leg.line)}
           </button>
-          <Badge variant="secondary" className="h-5 shrink-0 px-2 text-[11px] font-extrabold tabular-nums">
+          <Badge variant="secondary" className="h-5 shrink-0 px-2 text-2xs font-extrabold tabular-nums">
             ~{leg.minutes} mnt
           </Badge>
         </div>
 
         {/* Metadata ringkas 1 baris: nomor kereta, arah, & tarif segmen (tanpa ulang jam naik) */}
         {hasMetaRow && (
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-1.5 text-2xs text-muted-foreground">
             {leg.trainId && (
               <span className="rounded-md bg-muted px-1.5 py-0.5 font-bold tabular-nums text-foreground">
                 KA {leg.trainId}
@@ -248,7 +249,7 @@ function RouteLegItem({
               </span>
             )}
             {leg.isFullRacket && (
-              <Badge variant="outline" className="h-5 border-border bg-card px-1.5 text-[10px] font-bold">
+              <Badge variant="outline" className="h-5 border-border bg-card px-1.5 text-3xs font-bold">
                 Full Racket
               </Badge>
             )}
@@ -256,14 +257,14 @@ function RouteLegItem({
               legFare.isContinuation ? (
                 <Badge
                   variant="outline"
-                  className="h-5 border-border/80 bg-muted/40 px-2 text-[10px] font-semibold text-muted-foreground"
+                  className="h-5 border-border/80 bg-muted/40 px-2 text-3xs font-semibold text-muted-foreground"
                 >
                   1 tarif KRL · tanpa keluar gate
                 </Badge>
               ) : (
                 <Badge
                   variant={legFare.info.isFree ? "default" : "secondary"}
-                  className="h-5 gap-1 px-2 text-[10px] font-bold tabular-nums"
+                  className="h-5 gap-1 px-2 text-3xs font-bold tabular-nums"
                 >
                   <Ticket className="size-3" aria-hidden="true" />
                   {legFare.fareLabel}
@@ -305,6 +306,58 @@ function RouteLegItem({
               </span>
             </span>
           </button>
+
+          {/* Daftar Kereta Cadangan (rata penuh mengikuti lebar kartu Naik di ..., tanpa wrap zig-zag) */}
+          {Array.isArray(leg.nextDepartures) && leg.nextDepartures.length > 0 && onPickBackup && (
+            <div className="overflow-hidden rounded-xl border border-border/70 bg-card">
+              <div className="border-b border-border/50 bg-muted/35 px-2.5 py-1 text-2xs font-semibold text-muted-foreground">
+                Berikutnya jika penuh / terlewat
+              </div>
+              <div className="divide-y divide-border/50">
+                {leg.nextDepartures.slice(0, 2).map((alt) => {
+                  const isClose = alt.deltaMinutes <= 6;
+                  const shortDest = String(alt.trainDest || "")
+                    .replace(/^(?:Stasiun|Halte|Terminal|Term\.)\s+/i, "")
+                    .trim();
+                  return (
+                    <button
+                      key={`${alt.departSec}-${alt.trainId || alt.trainDest}`}
+                      type="button"
+                      aria-label={`Ganti ke keberangkatan ${alt.departTime}${
+                        shortDest ? ` arah ${shortDest}` : ""
+                      }, ${alt.deltaMinutes} menit berikutnya`}
+                      onClick={() => onPickBackup(alt)}
+                      className="flex min-h-11 w-full cursor-pointer touch-manipulation items-center justify-between gap-2 px-2.5 py-1.5 text-left transition-colors hover:bg-muted/60 active:bg-muted md:min-h-8"
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span className="shrink-0 font-extrabold tabular-nums text-primary">
+                          {alt.departTime}
+                        </span>
+                        <span className="truncate font-medium text-foreground">
+                          {shortDest || "Keberangkatan berikutnya"}
+                        </span>
+                      </span>
+                      <span className="flex shrink-0 items-center gap-1">
+                        <span
+                          className={`rounded-md px-1.5 py-0.5 text-3xs font-bold tabular-nums ${
+                            isClose
+                              ? "bg-accent text-accent-foreground"
+                              : "bg-muted text-muted-foreground"
+                          }`}
+                        >
+                          +{alt.deltaMinutes} mnt
+                        </span>
+                        <ChevronRight
+                          className="size-3.5 text-muted-foreground/70"
+                          aria-hidden="true"
+                        />
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Daftar Pemberhentian Tengah + Estimasi Jam Tiap Stasiun */}
           {middleStops.length > 0 && (
@@ -348,7 +401,7 @@ function RouteLegItem({
                             </span>
                           </span>
                           {stTime?.time && (
-                            <span className="shrink-0 text-[11px] font-semibold tabular-nums text-muted-foreground">
+                            <span className="shrink-0 text-2xs font-semibold tabular-nums text-muted-foreground">
                               {stTime.exact ? stTime.time : `~${stTime.time}`}
                             </span>
                           )}
@@ -543,7 +596,7 @@ export function MiniPidsRouteStrip({
               {/* Nama pemberhentian rata horizontal (tanpa teks miring) */}
               <span
                 title={item.stationName}
-                className={`mt-1 line-clamp-2 w-full text-center text-[10px] leading-tight break-words ${
+                className={`mt-1 line-clamp-2 w-full text-center text-3xs leading-tight break-words ${
                   isCurrent
                     ? "font-extrabold text-primary"
                     : isNext
@@ -571,7 +624,7 @@ export function MiniPidsRouteStrip({
       </div>
 
       {win.remainingAfterWindow > 0 && (
-        <p className="mt-1.5 border-t border-border/50 pt-1 text-right text-[10px] font-medium tabular-nums text-muted-foreground">
+        <p className="mt-1.5 border-t border-border/50 pt-1 text-right text-3xs font-medium tabular-nums text-muted-foreground">
           +{win.remainingAfterWindow} lagi menuju {win.isTransferEnd ? "transit " : ""}
           {shortPidsStopName(win.destinationName)}
         </p>
@@ -644,7 +697,7 @@ export function HubTransitSwipeCard({
         <span
           className={`flex min-w-0 flex-1 flex-wrap items-center gap-x-1 gap-y-0.5 leading-snug tabular-nums ${
             compact
-              ? "text-[11px] font-semibold text-muted-foreground"
+              ? "text-2xs font-semibold text-muted-foreground"
               : "font-semibold text-foreground"
           }`}
         >
@@ -669,7 +722,7 @@ export function HubTransitSwipeCard({
         <button
           type="button"
           onClick={() => onOpenMore?.(moreStation)}
-          className="-my-2 inline-flex min-h-10 shrink-0 cursor-pointer touch-manipulation items-center gap-0.5 rounded-lg px-1.5 text-[11px] font-semibold text-primary hover:underline md:my-0 md:min-h-8"
+          className="-my-2 inline-flex min-h-10 shrink-0 cursor-pointer touch-manipulation items-center gap-0.5 rounded-lg px-1.5 text-2xs font-semibold text-primary hover:underline md:my-0 md:min-h-8"
         >
           Lainnya
           <ChevronRight className={compact ? "size-3" : "size-3.5"} aria-hidden="true" />
@@ -693,7 +746,7 @@ export function HubTransitSwipeCard({
                     role="tab"
                     aria-selected={selected}
                     onClick={() => handleSelectTab(idx)}
-                    className={`inline-flex min-h-10 shrink-0 cursor-pointer touch-manipulation items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition-colors md:min-h-7 md:px-2 ${
+                    className={`inline-flex min-h-10 shrink-0 cursor-pointer touch-manipulation items-center gap-1 rounded-full px-2.5 py-0.5 text-2xs font-semibold transition-colors md:min-h-7 md:px-2 ${
                       selected
                         ? "bg-primary text-primary-foreground shadow-2xs"
                         : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -750,7 +803,7 @@ export function HubTransitSwipeCard({
                         {opt.terminusName || opt.dest}
                       </span>
                       {opt.trainId && (
-                        <span className="shrink-0 text-[11px] font-medium tabular-nums text-muted-foreground">
+                        <span className="shrink-0 text-2xs font-medium tabular-nums text-muted-foreground">
                           KA {opt.trainId}
                         </span>
                       )}
@@ -758,7 +811,7 @@ export function HubTransitSwipeCard({
                     <span className="flex shrink-0 items-center gap-1.5 tabular-nums">
                       {showCatchStatus && Number.isFinite(opt.deltaMinutes) && opt.deltaMinutes >= 0 && (
                         <span
-                          className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                          className={`rounded-md px-1.5 py-0.5 text-3xs font-bold ${
                             opt.deltaMinutes <= 4
                               ? "bg-status-warn/15 text-status-warn"
                               : "bg-status-live/15 text-status-live"
@@ -781,7 +834,7 @@ export function HubTransitSwipeCard({
         <button
           type="button"
           onClick={() => onOpenMore?.(station)}
-          className={`flex min-h-10 w-full cursor-pointer touch-manipulation items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-[11px] font-semibold transition-colors md:min-h-9 ${
+          className={`flex min-h-10 w-full cursor-pointer touch-manipulation items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-2xs font-semibold transition-colors md:min-h-9 ${
             compact
               ? "bg-muted/40 text-foreground hover:bg-muted"
               : "bg-card/80 text-muted-foreground hover:bg-muted/60 hover:text-foreground"
@@ -846,6 +899,7 @@ export default function RoutePlanner({
   onChangeScheduleTimeFilter,
   onChangeTransferBuffer,
   onPickDeparture,
+  onPickLegBackup,
   onSwap,
   onClear,
   onLocateOrigin,
@@ -863,6 +917,7 @@ export default function RoutePlanner({
   const [depPeriod, setDepPeriod] = useState("pagi");
   const [depLimit, setDepLimit] = useState(5);
   const [showTrackingDetails, setShowTrackingDetails] = useState(false);
+  const [backupNotice, setBackupNotice] = useState("");
   const dateInputRef = useRef(null);
   const showTimePicker = activeDrawer === "time";
   const showRoutePrefs = activeDrawer === "prefs";
@@ -1034,7 +1089,7 @@ export default function RoutePlanner({
             Pilih jam berangkat · {dateMeta.label}
           </p>
           {!isToday && dateMeta.dayType && (
-            <p className="text-[11px] font-medium text-muted-foreground">
+            <p className="text-2xs font-medium text-muted-foreground">
               Jadwal {dateMeta.dayType.toLowerCase()}
             </p>
           )}
@@ -1066,7 +1121,7 @@ export default function RoutePlanner({
             if (isPeriodFilter) onChangeScheduleTimeFilter?.(id);
           }}
           className="grid grid-cols-4 gap-1.5 border-b border-border/60 bg-muted/25 p-1.5 sm:gap-2"
-          itemClassName="px-1.5 text-[11px] tabular-nums"
+          itemClassName="px-1.5 text-2xs tabular-nums"
           inactiveClassName="hover:bg-muted/60 hover:text-foreground"
         />
       )}
@@ -1094,17 +1149,17 @@ export default function RoutePlanner({
             >
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
-                  <span className="text-[13px] font-extrabold tabular-nums text-foreground">
+                  <span className="text-sm font-extrabold tabular-nums text-foreground">
                     {slot.departTime} → {slot.arriveTime}
                   </span>
                   {isPicked && (
-                    <Badge className="h-5 rounded-full bg-primary px-2 text-[10px] font-bold text-primary-foreground">
+                    <Badge className="h-5 rounded-full bg-primary px-2 text-3xs font-bold text-primary-foreground">
                       Dipilih
                     </Badge>
                   )}
                 </div>
                 {keyLeg && (
-                  <p className="mt-0.5 truncate text-[11px] text-muted-foreground tabular-nums">
+                  <p className="mt-0.5 truncate text-2xs text-muted-foreground tabular-nums">
                     {isMulti
                       ? `${keyName} ${keyLeg.departTime} dari ${keyLeg.stops[0]?.name}`
                       : `${keyName}${keyLeg.trainId ? ` · KA ${keyLeg.trainId}` : ""}`}
@@ -1135,6 +1190,9 @@ export default function RoutePlanner({
 
   return (
     <div className="flex flex-col gap-4">
+      <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {backupNotice}
+      </p>
       {/* Banner Ringkasan Auto-Stop saat Tiba di Tujuan */}
       {!activeTrackingSession && trackingCompletedSummary && (
         <Card
@@ -1146,12 +1204,12 @@ export default function RoutePlanner({
           <div className="flex items-start justify-between gap-2 bg-primary/10 px-4 py-3">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
-                <Badge className="h-5 gap-1 rounded-full bg-primary px-2 text-[11px] font-bold text-primary-foreground">
+                <Badge className="h-5 gap-1 rounded-full bg-primary px-2 text-2xs font-bold text-primary-foreground">
                   <CheckCircle2 className="size-3" aria-hidden="true" />
                   Tiba di tujuan
                 </Badge>
                 {trackingCompletedSummary.arrivedTime && (
-                  <span className="text-[11px] font-bold tabular-nums text-muted-foreground">
+                  <span className="text-2xs font-bold tabular-nums text-muted-foreground">
                     {trackingCompletedSummary.arrivedTime} WIB
                   </span>
                 )}
@@ -1160,7 +1218,7 @@ export default function RoutePlanner({
                 Pelacakan GPS otomatis berhenti karena sudah tiba di{" "}
                 {trackingCompletedSummary.stationName}.
               </p>
-              <p className="mt-0.5 text-[11px] text-muted-foreground">
+              <p className="mt-0.5 text-2xs text-muted-foreground">
                 Filter jadwal terakhir tetap dipertahankan.
               </p>
             </div>
@@ -1255,7 +1313,7 @@ export default function RoutePlanner({
                           : `Status Live, GPS akurat, arah ${activeTerminus}. Ketuk untuk detail.`
                     }
                     onClick={() => setShowTrackingDetails((v) => !v)}
-                    className="-ml-1.5 flex min-h-10 max-w-full cursor-pointer items-center gap-1.5 rounded-xl px-1.5 py-1 text-left text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-muted/70 md:min-h-7"
+                    className="-ml-1.5 flex min-h-10 max-w-full cursor-pointer items-center gap-1.5 rounded-xl px-1.5 py-1 text-left text-2xs font-semibold text-muted-foreground transition-colors hover:bg-muted/70 md:min-h-7"
                   >
                     <span
                       className={`size-2 shrink-0 rounded-full ${
@@ -1292,12 +1350,12 @@ export default function RoutePlanner({
                   {!activeTrackingSession.isSimulation &&
                   isStalled &&
                   trackingProgress.stallStatusLabel ? (
-                    <p className="mt-0.5 text-[11px] font-semibold tabular-nums text-status-warn">
+                    <p className="mt-0.5 text-2xs font-semibold tabular-nums text-status-warn">
                       {trackingProgress.stallStatusLabel} · ETA diperbarui otomatis
                     </p>
                   ) : trackingProgress.delayStatusLabel ? (
                     <p
-                      className={`mt-0.5 text-[11px] font-semibold tabular-nums ${
+                      className={`mt-0.5 text-2xs font-semibold tabular-nums ${
                         trackingProgress.delayOffsetMinutes > 0
                           ? "text-status-warn"
                           : "text-status-live"
@@ -1306,12 +1364,12 @@ export default function RoutePlanner({
                       {trackingProgress.delayStatusLabel}
                     </p>
                   ) : activeTrackingSession.trainAdjustment?.summaryText ? (
-                    <p className="mt-0.5 truncate text-[11px] font-semibold text-primary">
+                    <p className="mt-0.5 truncate text-2xs font-semibold text-primary">
                       {activeTrackingSession.trainAdjustment.summaryText}
                     </p>
                   ) : null}
                   {trackingProgress.shortTurnWarning && (
-                    <p className="mt-1 flex items-center gap-1 text-[11px] font-semibold text-status-warn">
+                    <p className="mt-1 flex items-center gap-1 text-2xs font-semibold text-status-warn">
                       <AlertTriangle className="size-3 shrink-0" aria-hidden="true" />
                       <span>{trackingProgress.shortTurnWarning}</span>
                     </p>
@@ -1370,11 +1428,11 @@ export default function RoutePlanner({
                         )}
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-[10px] font-bold tracking-wide text-primary uppercase">
+                            <span className="text-3xs font-bold tracking-wide text-primary uppercase">
                               {simState.guidance.badge}
                             </span>
                             {simState.dwelling && (
-                              <span className="rounded-full bg-primary/12 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                              <span className="rounded-full bg-primary/12 px-1.5 py-0.5 text-3xs font-semibold text-primary">
                                 Jeda baca
                               </span>
                             )}
@@ -1382,11 +1440,11 @@ export default function RoutePlanner({
                           <p className="text-xs font-extrabold leading-snug text-foreground">
                             {simState.guidance.title}
                           </p>
-                          <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+                          <p className="mt-0.5 text-2xs leading-relaxed text-muted-foreground">
                             {simState.guidance.instruction}
                           </p>
                           {simState.guidance.tips?.[0] && (
-                            <p className="mt-1 text-[11px] font-medium text-foreground/85">
+                            <p className="mt-1 text-2xs font-medium text-foreground/85">
                               {simState.guidance.tips[0]}
                             </p>
                           )}
@@ -1441,7 +1499,7 @@ export default function RoutePlanner({
                           type="button"
                           aria-pressed={simState.speed === spd}
                           onClick={() => onChangeSimSpeed?.(spd)}
-                          className={`h-10 min-w-10 cursor-pointer touch-manipulation rounded-full px-2 text-[11px] font-bold tabular-nums transition-colors md:h-7 md:min-w-0 ${
+                          className={`h-10 min-w-10 cursor-pointer touch-manipulation rounded-full px-2 text-2xs font-bold tabular-nums transition-colors md:h-7 md:min-w-0 ${
                             simState.speed === spd
                               ? "bg-card text-foreground shadow-2xs"
                               : "text-muted-foreground hover:text-foreground"
@@ -1456,7 +1514,7 @@ export default function RoutePlanner({
               )}
 
               {showTrackingDetails && (
-                <div className="mt-2 space-y-1.5 rounded-2xl bg-card/80 px-3 py-2 text-[11px] text-muted-foreground">
+                <div className="mt-2 space-y-1.5 rounded-2xl bg-card/80 px-3 py-2 text-2xs text-muted-foreground">
                   <p className="flex min-w-0 items-center gap-1.5 font-medium tabular-nums text-foreground">
                     <span
                       className={`size-1.5 shrink-0 rounded-full ${
@@ -1509,7 +1567,7 @@ export default function RoutePlanner({
                         <div className="flex items-baseline justify-between gap-3">
                           <div className="min-w-0">
                             <span
-                              className={`block text-[11px] ${
+                              className={`block text-2xs ${
                                 isStoppedHere
                                   ? "font-bold text-primary"
                                   : "font-medium text-muted-foreground"
@@ -1541,7 +1599,7 @@ export default function RoutePlanner({
                                   ? `Tiba ~${trackingProgress.nextStopEtaTime}`
                                   : `Tiba ~${trackingProgress.etaTime}`}
                             </span>
-                            <span className="mt-0.5 block text-[11px] font-semibold text-muted-foreground">
+                            <span className="mt-0.5 block text-2xs font-semibold text-muted-foreground">
                               {trackingProgress.isArrived
                                 ? "Selesai"
                                 : Number.isFinite(trackingProgress.nextStopRemainingMinutes)
@@ -1554,7 +1612,7 @@ export default function RoutePlanner({
                           !isStoppedHere &&
                           currentName &&
                           currentName !== nextStop?.stationName && (
-                            <span className="mt-1 block truncate text-[11px] text-muted-foreground">
+                            <span className="mt-1 block truncate text-2xs text-muted-foreground">
                               Terakhir di {currentName}
                             </span>
                           )}
@@ -1608,7 +1666,7 @@ export default function RoutePlanner({
                         </span>
                       </span>
                       {Number.isFinite(handoff?.distanceMeters) && isAtTransitStation && (
-                        <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
+                        <span className="shrink-0 text-2xs tabular-nums text-muted-foreground">
                           ~{handoff.distanceMeters} m
                         </span>
                       )}
@@ -1643,7 +1701,7 @@ export default function RoutePlanner({
                                   {dep.dest || preview?.dest || preview?.shortLineName}
                                 </span>
                                 {dep.trainId && (
-                                  <span className="shrink-0 text-[11px] font-medium tabular-nums text-muted-foreground">
+                                  <span className="shrink-0 text-2xs font-medium tabular-nums text-muted-foreground">
                                     KA {dep.trainId}
                                   </span>
                                 )}
@@ -1913,7 +1971,7 @@ export default function RoutePlanner({
                 <SlidersHorizontal className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
                 <span>Opsi</span>
                 {hasCustomRoutePrefs && (
-                  <span className="inline-flex size-4 items-center justify-center rounded-full bg-primary text-[10px] font-extrabold tabular-nums text-primary-foreground">
+                  <span className="inline-flex size-4 items-center justify-center rounded-full bg-primary text-3xs font-extrabold tabular-nums text-primary-foreground">
                     {customPrefsCount}
                   </span>
                 )}
@@ -1928,7 +1986,7 @@ export default function RoutePlanner({
 
           {/* Ringkasan halus saat opsi rute dikustomisasi & panel tertutup */}
           {hasRoutePrefs && hasCustomRoutePrefs && !showRoutePrefs && (
-            <div className="flex items-center justify-between gap-2 rounded-xl bg-accent/40 px-3 py-1.5 text-[11px] font-semibold text-accent-foreground">
+            <div className="flex items-center justify-between gap-2 rounded-xl bg-accent/40 px-3 py-1.5 text-2xs font-semibold text-accent-foreground">
               <span className="truncate">Opsi aktif: {routePrefsSummary}</span>
               <button
                 type="button"
@@ -1946,7 +2004,7 @@ export default function RoutePlanner({
               {/* Bagian 1: Tanggal */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2 px-0.5">
-                  <span className="text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
+                  <span className="text-2xs font-bold tracking-wider text-muted-foreground uppercase">
                     Tanggal
                   </span>
                   {dateMeta.shortDate && (
@@ -2034,7 +2092,7 @@ export default function RoutePlanner({
               {/* Bagian 2: Jam berangkat */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2 px-0.5">
-                  <span className="text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
+                  <span className="text-2xs font-bold tracking-wider text-muted-foreground uppercase">
                     Jam berangkat
                   </span>
                   <span className="text-xs font-semibold text-muted-foreground">WIB</span>
@@ -2129,11 +2187,11 @@ export default function RoutePlanner({
                           ? ` di ${activeBufferStation.name}`
                           : ""}
                       </span>
-                      <p className="mt-0.5 text-[11px] text-muted-foreground">
+                      <p className="mt-0.5 text-2xs text-muted-foreground">
                         Minimal waktu pindah jalur sebelum naik kereta berikutnya
                       </p>
                     </div>
-                    <span className="shrink-0 text-[11px] font-semibold tabular-nums text-primary">
+                    <span className="shrink-0 text-2xs font-semibold tabular-nums text-primary">
                       {customBufferCount === 0
                         ? "Normal (3 mnt)"
                         : transferStations.length === 1
@@ -2166,7 +2224,7 @@ export default function RoutePlanner({
                             <span>{st.name}</span>
                             {stMin > 3 && (
                               <span
-                                className={`text-[11px] font-semibold tabular-nums ${
+                                className={`text-2xs font-semibold tabular-nums ${
                                   picked ? "opacity-90" : "text-primary"
                                 }`}
                               >
@@ -2195,7 +2253,7 @@ export default function RoutePlanner({
                             onClick={() =>
                               onChangeTransferBuffer?.(activeBufferStation.id, b.min)
                             }
-                            className={`min-h-10 min-w-0 cursor-pointer touch-manipulation rounded-lg px-1 text-[11px] font-bold transition-all md:h-9 md:min-h-0 ${
+                            className={`min-h-10 min-w-0 cursor-pointer touch-manipulation rounded-lg px-1 text-2xs font-bold transition-all md:h-9 md:min-h-0 ${
                               active
                                 ? "bg-card text-foreground shadow-2xs"
                                 : "text-muted-foreground hover:text-foreground"
@@ -2216,7 +2274,7 @@ export default function RoutePlanner({
                     <span className="block text-xs font-bold text-foreground">
                       Pilihan jalur lingkar
                     </span>
-                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                    <p className="mt-0.5 text-2xs text-muted-foreground">
                       Pilih lintasan yang ingin dilewati pada koridor lingkar
                     </p>
                   </div>
@@ -2253,13 +2311,13 @@ export default function RoutePlanner({
                               : "text-muted-foreground hover:text-foreground"
                           }`}
                         >
-                          <span className="text-[10px] font-bold tracking-wide text-muted-foreground uppercase">
+                          <span className="text-3xs font-bold tracking-wide text-muted-foreground uppercase">
                             {tag}
                           </span>
                           <span className="mt-0.5 line-clamp-1 text-xs font-extrabold text-foreground">
                             {title}
                           </span>
-                          <span className="mt-0.5 text-[11px] font-medium tabular-nums text-muted-foreground">
+                          <span className="mt-0.5 text-2xs font-medium tabular-nums text-muted-foreground">
                             {formatDuration(opt.totalMinutes)}
                             {opt.transfers > 0 ? ` · ${opt.transfers}× transit` : " · langsung"}
                           </span>
@@ -2313,10 +2371,10 @@ export default function RoutePlanner({
                   className="gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card py-0 shadow-xs ring-0"
                 >
                   <div className="flex items-center justify-between border-b border-border/60 bg-muted/35 px-4 py-2">
-                    <span className="text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
+                    <span className="text-2xs font-bold tracking-wide text-muted-foreground uppercase">
                       {routeOptions.length} rute tersedia
                     </span>
-                    <span className="text-[11px] font-medium text-muted-foreground">
+                    <span className="text-2xs font-medium text-muted-foreground">
                       Pilih untuk lihat detail
                     </span>
                   </div>
@@ -2353,7 +2411,7 @@ export default function RoutePlanner({
                             {/* Baris 1: Jam berangkat – tiba + label Tercepat / Paling lambat + durasi */}
                             <div className="flex items-baseline justify-between gap-2">
                               <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                                <span className="text-[13.5px] font-extrabold tabular-nums text-foreground">
+                                <span className="text-sm font-extrabold tabular-nums text-foreground">
                                   {opt.departTime}–{opt.arriveTime}
                                 </span>
                                 {opt.speedTag && SPEED_TAG_META[opt.speedTag] && (
@@ -2371,11 +2429,11 @@ export default function RoutePlanner({
                             </div>
 
                             {/* Baris 2: Rantai segmen jalur (chevron menempel di kanan pil agar baris baru tidak diawali '>') */}
-                            <div className="flex flex-wrap items-center gap-1 text-[11px]">
+                            <div className="flex flex-wrap items-center gap-1 text-2xs">
                               {opt.legs.map((leg, li) => (
                                 <span key={li} className="inline-flex items-center gap-1">
                                   {leg.type === "walk" ? (
-                                    <span className="inline-flex items-center gap-0.5 rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-semibold text-muted-foreground">
+                                    <span className="inline-flex items-center gap-0.5 rounded-md bg-muted px-1.5 py-0.5 text-2xs font-semibold text-muted-foreground">
                                       <Footprints className="size-3" aria-hidden="true" />
                                       {leg.minutes} mnt
                                     </span>
@@ -2404,7 +2462,7 @@ export default function RoutePlanner({
                             </div>
 
                             {/* Baris 3: Ringkasan via, transit, jalan kaki & estimasi tarif */}
-                            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-muted-foreground">
+                            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-2xs text-muted-foreground">
                               {opt.viaLabel && opt.viaLabel !== "Langsung" && (
                                 <>
                                   <span className="font-semibold text-foreground/80">
@@ -2457,7 +2515,7 @@ export default function RoutePlanner({
                   <div className="space-y-3">
                     <div className="min-w-0">
                       <div className="flex items-center justify-between gap-2">
-                        <p className="truncate text-[11px] font-bold tracking-wider text-primary-foreground/90 uppercase dark:text-muted-foreground">
+                        <p className="truncate text-2xs font-bold tracking-wider text-primary-foreground/90 uppercase dark:text-muted-foreground">
                           {route.viaLabel && route.viaLabel !== "Langsung"
                             ? route.viaLabel
                             : "Detail perjalanan"}
@@ -2466,7 +2524,7 @@ export default function RoutePlanner({
                             : ""}
                           {route.nextDay ? " · Besok" : ""}
                         </p>
-                        <span className="shrink-0 rounded-full bg-primary-foreground/18 px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums dark:bg-primary/20 dark:text-accent-foreground">
+                        <span className="shrink-0 rounded-full bg-primary-foreground/18 px-2.5 py-0.5 text-2xs font-extrabold tabular-nums dark:bg-primary/20 dark:text-accent-foreground">
                           {formatDuration(route.totalMinutes)}
                         </span>
                       </div>
@@ -2481,7 +2539,7 @@ export default function RoutePlanner({
                           </span>
                         )}
                       </div>
-                      <p className="mt-1.5 text-[11px] font-medium text-primary-foreground/90 tabular-nums dark:text-muted-foreground">
+                      <p className="mt-1.5 text-2xs font-medium text-primary-foreground/90 tabular-nums dark:text-muted-foreground">
                         {route.transfers === 0 ? "Langsung" : `${route.transfers}× transit`} ·{" "}
                         {route.totalStops} pemberhentian
                         {showOriginWait && route.waitMinutes > 0
@@ -2490,7 +2548,7 @@ export default function RoutePlanner({
                       </p>
 
                       {/* Rantai Jalur Ringkas 1 Baris (menggantikan kotak Dari/Tujuan duplikat) */}
-                      <div className="mt-2.5 flex flex-wrap items-center gap-1 text-[11px]">
+                      <div className="mt-2.5 flex flex-wrap items-center gap-1 text-2xs">
                         {route.legs
                           .filter((l) => l.type === "ride")
                           .map((leg, li, arr) => (
@@ -2517,13 +2575,13 @@ export default function RoutePlanner({
                       </div>
 
                       {isTrackingThisTrip ? (
-                        <p className="mt-2 inline-flex items-center gap-1 rounded-full bg-primary-foreground/20 px-2 py-0.5 text-[11px] font-bold text-primary-foreground dark:bg-primary/25 dark:text-foreground">
+                        <p className="mt-2 inline-flex items-center gap-1 rounded-full bg-primary-foreground/20 px-2 py-0.5 text-2xs font-bold text-primary-foreground dark:bg-primary/25 dark:text-foreground">
                           <Radio className="size-3" aria-hidden="true" />
                           Sedang dilacak · {activeTrackingSession.departureTime}
                         </p>
                       ) : trackingEligibility?.resolvedFromAnytime &&
                         trackingEligibility?.targetRoute?.departTime ? (
-                        <p className="mt-2 text-[11px] font-medium text-primary-foreground/85 tabular-nums dark:text-muted-foreground">
+                        <p className="mt-2 text-2xs font-medium text-primary-foreground/85 tabular-nums dark:text-muted-foreground">
                           Lacak GPS mengunci jadwal terdekat ({trackingEligibility.targetRoute.departTime})
                         </p>
                       ) : null}
@@ -2600,7 +2658,7 @@ export default function RoutePlanner({
                     </div>
                   </div>
                   {!isTrackingThisTrip && !canTrackRoute && trackingEligibility?.reason && (
-                    <p className="mt-2 text-[11px] font-medium text-primary-foreground/85 dark:text-muted-foreground">
+                    <p className="mt-2 text-2xs font-medium text-primary-foreground/85 dark:text-muted-foreground">
                       {trackingEligibility.reason}
                     </p>
                   )}
@@ -2638,7 +2696,7 @@ export default function RoutePlanner({
                           </span>
                         </span>
                       </span>
-                      <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-primary">
+                      <span className="inline-flex shrink-0 items-center gap-1 text-2xs font-semibold text-primary">
                         {showFareDetail ? "Tutup" : "Detail & PP"}
                         {showFareDetail ? (
                           <ChevronUp className="size-3.5" aria-hidden="true" />
@@ -2686,7 +2744,7 @@ export default function RoutePlanner({
 
                         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                           <div className="rounded-2xl bg-card px-3 py-2.5">
-                            <p className="text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
+                            <p className="text-2xs font-bold tracking-wide text-muted-foreground uppercase">
                               {isRoundTrip ? "Estimasi tarif PP" : "Estimasi tarif"}
                             </p>
                             <p className="mt-0.5 text-sm font-extrabold tabular-nums text-foreground">
@@ -2711,7 +2769,7 @@ export default function RoutePlanner({
                           </div>
 
                           <div className="rounded-2xl bg-card px-3 py-2.5">
-                            <p className="inline-flex items-center gap-1 text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
+                            <p className="inline-flex items-center gap-1 text-2xs font-bold tracking-wide text-muted-foreground uppercase">
                               <CreditCard className="size-3" aria-hidden="true" />
                               {isRoundTrip ? "Saldo aman di kartu (PP)" : "Saldo aman di kartu"}
                             </p>
@@ -2823,7 +2881,7 @@ export default function RoutePlanner({
                                       <div className="flex items-center gap-1.5">
                                         <Badge
                                           variant={st.phase === "Pulang" ? "secondary" : "outline"}
-                                          className="h-5 px-1.5 text-[11px] font-bold"
+                                          className="h-5 px-1.5 text-2xs font-bold"
                                         >
                                           {st.phase}
                                         </Badge>
@@ -2840,7 +2898,7 @@ export default function RoutePlanner({
                                       <p className="font-extrabold text-foreground">
                                         {formatRupiah(st.balanceBefore)} → {formatRupiah(st.balanceAfter)}
                                       </p>
-                                      <p className="text-[11px] font-semibold text-muted-foreground">
+                                      <p className="text-2xs font-semibold text-muted-foreground">
                                         Tap-in lolos
                                       </p>
                                     </div>
@@ -2888,6 +2946,18 @@ export default function RoutePlanner({
                             isFirstRide={idx === firstRideIdx}
                             showOriginWait={showOriginWait}
                             hideContinuationFare={showTransferBridge}
+                            onPickBackup={
+                              onPickLegBackup
+                                ? (alt) => {
+                                    onPickLegBackup(idx, alt);
+                                    setBackupNotice(
+                                      `Jadwal digeser ke keberangkatan ${alt.departTime}${
+                                        alt.trainDest ? ` arah ${alt.trainDest}` : ""
+                                      }.`
+                                    );
+                                  }
+                                : undefined
+                            }
                             onSelectStation={onSelectStation}
                             onSelectLine={onSelectLine}
                           />
@@ -2897,7 +2967,7 @@ export default function RoutePlanner({
                   })()}
                 </CardContent>
 
-                <div className="flex items-start gap-2 border-t border-dashed border-border bg-muted/35 px-4 py-3 text-[11px] leading-relaxed text-muted-foreground">
+                <div className="flex items-start gap-2 border-t border-dashed border-border bg-muted/35 px-4 py-3 text-2xs leading-relaxed text-muted-foreground">
                   <Clock className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
                   <p>
                     {route.hasRealSchedule
@@ -2935,10 +3005,10 @@ export default function RoutePlanner({
           {quickRoutes.length > 0 && (
             <>
               <div className="flex items-center justify-between px-1">
-                <h2 className="text-[13px] font-extrabold tracking-tight text-foreground">
+                <h2 className="text-sm font-extrabold tracking-tight text-foreground">
                   Rute populer
                 </h2>
-                <span className="text-[11px] font-medium text-muted-foreground">
+                <span className="text-2xs font-medium text-muted-foreground">
                   Ketuk untuk coba
                 </span>
               </div>
@@ -2962,20 +3032,20 @@ export default function RoutePlanner({
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex min-w-0 items-center gap-2">
                             <ModeRingBadge mode={q.mode} lineId={q.lineId} size="xs" />
-                            <span className="truncate text-[11.5px] font-semibold text-muted-foreground">
+                            <span className="truncate text-xs font-semibold text-muted-foreground">
                               {q.sub}
                             </span>
                           </div>
                           <Badge
                             variant="secondary"
-                            className="h-5 shrink-0 px-2 text-[11px] font-bold text-foreground"
+                            className="h-5 shrink-0 px-2 text-2xs font-bold text-foreground"
                           >
                             {q.est}
                           </Badge>
                         </div>
 
                         <div className="flex items-center gap-2">
-                          <span className="truncate text-[13.5px] font-extrabold text-foreground">
+                          <span className="truncate text-sm font-extrabold text-foreground">
                             {q.fromLabel}
                           </span>
                           <span
@@ -2988,7 +3058,7 @@ export default function RoutePlanner({
                             <span className="h-px flex-1 border-t border-dashed border-border" />
                             <ArrowRight className="size-3 text-primary" />
                           </span>
-                          <span className="truncate text-[13.5px] font-extrabold text-foreground">
+                          <span className="truncate text-sm font-extrabold text-foreground">
                             {q.toLabel}
                           </span>
                         </div>
@@ -3000,7 +3070,7 @@ export default function RoutePlanner({
             </>
           )}
 
-          <p className="px-1 pt-1 text-[11.5px] leading-relaxed text-muted-foreground">
+          <p className="px-1 pt-1 text-xs leading-relaxed text-muted-foreground">
             Tips: Ketuk langsung stasiun di peta untuk melihat jadwal keberangkatan atau
             menjadikannya titik asal &amp; tujuan.
           </p>

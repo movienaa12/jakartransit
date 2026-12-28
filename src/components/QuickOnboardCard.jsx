@@ -22,20 +22,13 @@ import {
 } from "@/components/DetailPanels.jsx";
 import {
   getLineVisual,
+  formatDistanceLabel,
   getStationCodes,
   groupQuickOnboardByCorridor,
   normalize,
   runSearch,
   shortOnboardModeLabel,
 } from "@/lib/transit.js";
-
-function formatDistanceLabel(meters) {
-  if (!Number.isFinite(meters)) return "";
-  if (meters >= 1000) {
-    return `~${(meters / 1000).toFixed(1).replace(".", ",")} km`;
-  }
-  return `~${meters} m`;
-}
 
 export function formatQuickOnboardDirection(rawLabel) {
   const cleaned = String(rawLabel || "")
@@ -298,18 +291,18 @@ export default function QuickOnboardCard({
               </span>
             )}
             <div className="min-w-0">
-              <CardTitle className="truncate text-[13px] font-extrabold text-foreground">
+              <CardTitle className="truncate text-sm font-extrabold text-foreground">
                 {activeStation ? activeStation.name : "Sudah di transportasi"}
               </CardTitle>
-              <p className="mt-0.5 flex min-w-0 items-center gap-1 text-[11px] font-medium tabular-nums text-muted-foreground">
-                <span className="inline-flex h-4 shrink-0 items-center gap-0.5 rounded-full bg-primary/12 px-1.5 text-[10px] font-bold text-primary">
+              <p className="mt-0.5 flex min-w-0 items-center gap-1 text-2xs font-medium tabular-nums text-muted-foreground">
+                <span className="inline-flex h-4 shrink-0 items-center gap-0.5 rounded-full bg-primary/12 px-1.5 text-3xs font-bold text-primary">
                   <Navigation className="size-2.5 fill-current" aria-hidden="true" />
                   Onboard
                 </span>
                 {currentSlide?.corridorBadge && (
                   <Badge
                     variant="secondary"
-                    className="h-4 shrink-0 px-1.5 text-[10px] font-bold text-primary"
+                    className="h-4 shrink-0 px-1.5 text-3xs font-bold text-primary"
                   >
                     {currentSlide.corridorBadge}
                   </Badge>
@@ -409,7 +402,7 @@ export default function QuickOnboardCard({
                       type="button"
                       aria-pressed={active}
                       onClick={() => setModeFilter(mf.id)}
-                      className={`h-7 shrink-0 cursor-pointer touch-manipulation rounded-full border px-2.5 text-[11px] font-semibold transition-colors ${
+                      className={`h-7 shrink-0 cursor-pointer touch-manipulation rounded-full border px-2.5 text-2xs font-semibold transition-colors ${
                         active
                           ? "border-primary bg-primary text-primary-foreground"
                           : "border-border/70 bg-background/80 text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -515,7 +508,7 @@ export default function QuickOnboardCard({
                             <span className="block truncate font-bold text-foreground">
                               {item.name}
                             </span>
-                            <span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                            <span className="mt-0.5 flex items-center gap-1.5 text-2xs text-muted-foreground">
                               {item.codes?.length > 0 && (
                                 <StationExtraCodePills
                                   codes={item.codes}
@@ -556,7 +549,7 @@ export default function QuickOnboardCard({
                 variant="outline"
                 size="xs"
                 onClick={() => setModeFilter("all")}
-                className="mt-2 h-8 cursor-pointer touch-manipulation rounded-full px-3 text-[11px] font-semibold"
+                className="mt-2 h-8 cursor-pointer touch-manipulation rounded-full px-3 text-2xs font-semibold"
               >
                 Tampilkan semua moda
               </Button>
@@ -592,7 +585,7 @@ export default function QuickOnboardCard({
                             <p className="line-clamp-2 text-xs font-bold leading-snug text-foreground">
                               {formatQuickOnboardDirection(grp.corridorLabel)}
                             </p>
-                            <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
+                            <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-2xs text-muted-foreground">
                               <span className="flex min-w-0 items-center gap-1">
                                 {grp.nextStopName && (
                                   <>
@@ -610,7 +603,7 @@ export default function QuickOnboardCard({
                               {grp.movedTowardNextStop && (
                                 <Badge
                                   variant="secondary"
-                                  className="h-4 shrink-0 whitespace-nowrap px-1.5 text-[10px] font-bold text-primary"
+                                  className="h-4 shrink-0 whitespace-nowrap px-1.5 text-3xs font-bold text-primary"
                                 >
                                   Searah GPS
                                 </Badge>
@@ -618,7 +611,7 @@ export default function QuickOnboardCard({
                               {grp.scheduleMatchBadge && (
                                 <Badge
                                   variant="secondary"
-                                  className="h-4 shrink-0 whitespace-nowrap bg-primary/10 px-1.5 text-[10px] font-bold text-primary"
+                                  className="h-4 shrink-0 whitespace-nowrap bg-primary/10 px-1.5 text-3xs font-bold text-primary"
                                 >
                                   {grp.scheduleMatchBadge}
                                 </Badge>
@@ -626,14 +619,14 @@ export default function QuickOnboardCard({
                             </div>
                           </div>
                         </div>
-                        <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-primary">
+                        <span className="inline-flex shrink-0 items-center gap-1 text-2xs font-semibold text-primary">
                           <Navigation className="size-3.5 fill-current" aria-hidden="true" />
                           GPS
                         </span>
                       </div>
 
                       {grp.shortTurnWarning && (
-                        <p className="flex items-center gap-1 text-[11px] font-semibold leading-snug text-status-warn">
+                        <p className="flex items-center gap-1 text-2xs font-semibold leading-snug text-status-warn">
                           <AlertTriangle className="size-3 shrink-0" aria-hidden="true" />
                           <span>{grp.shortTurnWarning}</span>
                         </p>
@@ -677,7 +670,7 @@ export default function QuickOnboardCard({
                     )}
                     <span
                       aria-live="polite"
-                      className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-bold tabular-nums text-muted-foreground"
+                      className="rounded-full bg-muted px-2 py-0.5 text-2xs font-bold tabular-nums text-muted-foreground"
                     >
                       {safeIdx + 1}/{slides.length}
                     </span>
@@ -717,7 +710,7 @@ export default function QuickOnboardCard({
                   <button
                     type="button"
                     onClick={() => goToSlide(targetIdx)}
-                    className="inline-flex min-h-10 min-w-0 cursor-pointer touch-manipulation items-center gap-1.5 rounded-lg px-1.5 py-1 text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground md:min-h-8"
+                    className="inline-flex min-h-10 min-w-0 cursor-pointer touch-manipulation items-center gap-1.5 rounded-lg px-1.5 py-1 text-2xs font-semibold text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground md:min-h-8"
                   >
                     {!hasNext && (
                       <ChevronLeft className="size-3.5 shrink-0" aria-hidden="true" />

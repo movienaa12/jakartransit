@@ -82,7 +82,7 @@ export function PlatformBadge({ platform, size = "md", className = "" }) {
       <span
         title={title}
         aria-label={`Berangkat dari ${platform}`}
-        className={`inline-flex h-5 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-primary/30 bg-accent px-1.5 text-[11px] font-bold leading-none tabular-nums text-accent-foreground select-none ${className}`}
+        className={`inline-flex h-5 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-primary/30 bg-accent px-1.5 text-2xs font-bold leading-none tabular-nums text-accent-foreground select-none ${className}`}
       >
         <span className="font-semibold opacity-80">{kind}</span>
         <span className="font-extrabold">{text}</span>
@@ -107,7 +107,7 @@ export function AirportCodeBadge({ className = "" }) {
     <span
       title="Bandara Internasional Soekarno-Hatta (CGK)"
       aria-label="Bandara Soekarno-Hatta CGK"
-      className={`inline-flex h-5 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-primary/30 bg-accent px-1.5 text-[10.5px] font-extrabold leading-none tracking-wide text-accent-foreground select-none ${className}`}
+      className={`inline-flex h-5 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-primary/30 bg-accent px-1.5 text-2xs font-extrabold leading-none tracking-wide text-accent-foreground select-none ${className}`}
     >
       <Plane className="size-3 shrink-0" aria-hidden="true" />
       CGK
@@ -161,14 +161,14 @@ export function PeriodFilterTabs({
                 : `cursor-pointer text-muted-foreground ${inactiveClassName}`
             }`}
           >
-            <span className="inline-flex items-center gap-0.5 whitespace-nowrap text-[11px] font-bold leading-none tabular-nums sm:gap-1 sm:text-xs">
+            <span className="inline-flex items-center gap-0.5 whitespace-nowrap text-2xs font-bold leading-none tabular-nums sm:gap-1 sm:text-xs">
               <PeriodIcon
                 className={`size-3 shrink-0 sm:size-3.5 ${active ? "text-primary" : ""}`}
                 aria-hidden="true"
               />
               <span>{p.label}</span>
             </span>
-            <span className="whitespace-nowrap text-[10px] font-medium leading-none tabular-nums text-muted-foreground sm:text-[11px]">
+            <span className="whitespace-nowrap text-3xs font-medium leading-none tabular-nums text-muted-foreground sm:text-2xs">
               {p.range}
             </span>
           </button>
@@ -252,7 +252,7 @@ export function FareInfoCard({ fareInfo, className = "" }) {
       <CardContent className="space-y-3 px-4 pb-4">
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <div className="rounded-2xl bg-muted/40 px-3 py-2.5">
-            <p className="text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
+            <p className="text-2xs font-bold tracking-wide text-muted-foreground uppercase">
               {isRoundTrip ? "Tarif pulang-pergi" : "Tarif"}
             </p>
             <p className="mt-0.5 text-sm font-extrabold tabular-nums text-foreground">
@@ -260,7 +260,7 @@ export function FareInfoCard({ fareInfo, className = "" }) {
             </p>
           </div>
           <div className="rounded-2xl bg-muted/40 px-3 py-2.5">
-            <p className="text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
+            <p className="text-2xs font-bold tracking-wide text-muted-foreground uppercase">
               {isRoundTrip ? "Saldo aman kartu (PP)" : "Saldo min. tap-in"}
             </p>
             <p className="mt-0.5 text-sm font-extrabold tabular-nums text-foreground">
@@ -276,7 +276,7 @@ export function FareInfoCard({ fareInfo, className = "" }) {
 
         {fareInfo.cards.length > 0 && (
           <div className="space-y-1.5">
-            <p className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
+            <p className="inline-flex items-center gap-1.5 text-2xs font-bold tracking-wide text-muted-foreground uppercase">
               <CreditCard className="size-3" aria-hidden="true" />
               Kartu / metode bayar
             </p>
@@ -285,7 +285,7 @@ export function FareInfoCard({ fareInfo, className = "" }) {
                 <Badge
                   key={card}
                   variant="outline"
-                  className="h-5 rounded-full border-border/80 bg-card px-2 text-[11px] font-semibold text-foreground"
+                  className="h-5 rounded-full border-border/80 bg-card px-2 text-2xs font-semibold text-foreground"
                 >
                   {card}
                 </Badge>
@@ -295,7 +295,7 @@ export function FareInfoCard({ fareInfo, className = "" }) {
         )}
 
         {fareInfo.note && (
-          <p className="break-words border-t border-dashed border-border pt-2.5 text-[11px] leading-relaxed text-muted-foreground">
+          <p className="break-words border-t border-dashed border-border pt-2.5 text-2xs leading-relaxed text-muted-foreground">
             {fareInfo.note}
           </p>
         )}
@@ -321,9 +321,9 @@ export function OneWayStationNotice({ info, className = "" }) {
         </span>
         <div className="min-w-0 space-y-1">
           <p className="font-bold text-foreground">Stasiun satu arah ({info.directionLabel})</p>
-          <p className="text-[11.5px] leading-relaxed text-muted-foreground">{info.detail}</p>
+          <p className="text-xs leading-relaxed text-muted-foreground">{info.detail}</p>
           {info.alternative && (
-            <p className="text-[11.5px] font-medium leading-relaxed text-foreground/85">
+            <p className="text-xs font-medium leading-relaxed text-foreground/85">
               {info.alternative}
             </p>
           )}
@@ -338,7 +338,7 @@ export function BsdLinkNotice({ compact = false, className = "" }) {
     return (
       <div
         role="note"
-        className={`flex items-start gap-2 rounded-2xl border border-border/80 bg-muted/55 px-3 py-2 text-[11px] leading-relaxed text-muted-foreground ${className}`}
+        className={`flex items-start gap-2 rounded-2xl border border-border/80 bg-muted/55 px-3 py-2 text-2xs leading-relaxed text-muted-foreground ${className}`}
       >
         <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-foreground/75" aria-hidden="true" />
         <p className="min-w-0">
@@ -362,7 +362,7 @@ export function BsdLinkNotice({ compact = false, className = "" }) {
         </span>
         <div className="min-w-0 space-y-0.5">
           <p className="font-bold text-foreground">Jadwal BSD Link berbasis interval (Gratis)</p>
-          <p className="text-[11.5px] leading-relaxed text-muted-foreground">
+          <p className="text-xs leading-relaxed text-muted-foreground">
             Rute &amp; jam operasional mengacu pada papan informasi Terminal Intermoda BSD dan dapat
             berubah sewaktu-waktu. Cek estimasi kedatangan &amp; live tracking di aplikasi OneSmile.
           </p>
@@ -422,9 +422,9 @@ export function ModeRingBadge({
       : size === "xs"
       ? "rounded-[6px]"
       : size === "sm"
-      ? "rounded-[8px]"
+      ? "rounded-md"
       : size === "lg"
-      ? "rounded-[12px]"
+      ? "rounded-lg"
       : "rounded-[10px]"
     : "rounded-full";
 
@@ -569,7 +569,7 @@ export function TransitLineRings({
   return (
     <span className={`inline-flex flex-wrap items-center gap-1 ${className}`}>
       {showLabel && (
-        <span className="mr-0.5 text-[11px] font-medium text-muted-foreground">Transit</span>
+        <span className="mr-0.5 text-2xs font-medium text-muted-foreground">Transit</span>
       )}
       {shown.map((c) => (
         <span
@@ -587,7 +587,7 @@ export function TransitLineRings({
         </span>
       ))}
       {rest > 0 && (
-        <span className="inline-flex h-5 items-center rounded-full bg-muted px-1.5 text-[11px] font-bold tabular-nums text-muted-foreground">
+        <span className="inline-flex h-5 items-center rounded-full bg-muted px-1.5 text-2xs font-bold tabular-nums text-muted-foreground">
           +{rest}
         </span>
       )}
@@ -755,7 +755,7 @@ export function LineDetailPanel({
 
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
+                <span className="inline-flex items-center gap-1.5 text-2xs font-bold tracking-wide text-muted-foreground uppercase">
                   <span
                     aria-hidden="true"
                     style={vis.varName ? { backgroundColor: `var(${vis.varName})` } : undefined}
@@ -764,11 +764,11 @@ export function LineDetailPanel({
                   {meta.label}
                 </span>
                 {vis.colorName && (
-                  <Badge variant="secondary" className="h-5 px-2 text-[11px] font-semibold">
+                  <Badge variant="secondary" className="h-5 px-2 text-2xs font-semibold">
                     {vis.colorName}
                   </Badge>
                 )}
-                <span className="text-[11px] font-medium text-muted-foreground tabular-nums">
+                <span className="text-2xs font-medium text-muted-foreground tabular-nums">
                   · {stations.length} {meta.kind === "halte" ? "halte" : "stasiun"}
                 </span>
               </div>
@@ -808,7 +808,7 @@ export function LineDetailPanel({
       ) : sched && (
         <Card size="sm" className="gap-0 rounded-3xl border border-border/80 bg-card py-0 shadow-xs ring-0">
           <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pt-4 pb-2.5">
-            <CardTitle className="inline-flex items-center gap-2 text-[13.5px] font-bold text-foreground">
+            <CardTitle className="inline-flex items-center gap-2 text-sm font-bold text-foreground">
               <span className="flex size-7 items-center justify-center rounded-full bg-accent text-accent-foreground">
                 <Clock className="size-3.5" aria-hidden="true" />
               </span>
@@ -817,7 +817,7 @@ export function LineDetailPanel({
             <Badge
               variant="secondary"
               title={sched.disclaimer}
-              className="h-5 px-2 text-[11px] font-semibold text-muted-foreground"
+              className="h-5 px-2 text-2xs font-semibold text-muted-foreground"
             >
               Menurut jadwal
             </Badge>
@@ -831,7 +831,7 @@ export function LineDetailPanel({
                 const shownDirs = collapsedCount > 0 ? dirs.slice(0, 2) : dirs;
                 return (
                   <div key={gi} className="space-y-2 py-3 first:pt-1 last:pb-1">
-                    <p className="text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
+                    <p className="text-2xs font-bold tracking-wide text-muted-foreground uppercase">
                       {g.day}
                     </p>
                     {dirs.length > 0 && (
@@ -854,15 +854,15 @@ export function LineDetailPanel({
                               <div className="min-w-0 flex-1">
                                 <p className="line-clamp-2 font-bold text-foreground">{dirLabel}</p>
                                 {(freqText || d.peak || d.noDep || canToggle) && (
-                                  <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                                  <div className="mt-1 flex flex-wrap items-center gap-1.5 text-2xs text-muted-foreground">
                                     {freqText && <span>{freqText}</span>}
                                     {d.peak && (
-                                      <span className="rounded-md bg-accent px-1.5 py-0.5 text-[11px] font-semibold text-accent-foreground">
+                                      <span className="rounded-md bg-accent px-1.5 py-0.5 text-2xs font-semibold text-accent-foreground">
                                         Sibuk {d.peak}
                                       </span>
                                     )}
                                     {d.noDep && (
-                                      <span className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-semibold text-muted-foreground">
+                                      <span className="rounded-md bg-muted px-1.5 py-0.5 text-2xs font-semibold text-muted-foreground">
                                         Jeda {d.noDep}
                                       </span>
                                     )}
@@ -914,7 +914,7 @@ export function LineDetailPanel({
                                     {times.map((t, ti) => (
                                       <span
                                         key={`${t}-${ti}`}
-                                        className="rounded-lg border border-border/75 bg-card px-2 py-0.5 text-[11px] font-bold tabular-nums text-foreground"
+                                        className="rounded-lg border border-border/75 bg-card px-2 py-0.5 text-2xs font-bold tabular-nums text-foreground"
                                       >
                                         {formatDotClock(t)}
                                       </span>
@@ -961,7 +961,7 @@ export function LineDetailPanel({
             </div>
 
             {sched.note && (
-              <p className="break-words border-t border-dashed border-border pt-2.5 text-[11px] leading-relaxed text-muted-foreground">
+              <p className="break-words border-t border-dashed border-border pt-2.5 text-2xs leading-relaxed text-muted-foreground">
                 {sched.note}
               </p>
             )}
@@ -1026,10 +1026,10 @@ export function LineDetailPanel({
       {/* Kartu Timeline Pemberhentian dengan Kode Stasiun Resmi */}
       <Card size="sm" className="gap-0 rounded-3xl border border-border/80 bg-card py-0 shadow-xs ring-0">
         <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pt-4 pb-2">
-          <CardTitle className="text-[13.5px] font-bold text-foreground">
+          <CardTitle className="text-sm font-bold text-foreground">
             Daftar {meta.kind === "halte" ? "halte" : "stasiun"}
           </CardTitle>
-          <Badge variant="secondary" className="h-5 px-2 text-[11px] font-semibold tabular-nums">
+          <Badge variant="secondary" className="h-5 px-2 text-2xs font-semibold tabular-nums">
             {stations.length} titik
           </Badge>
         </CardHeader>
@@ -1109,7 +1109,7 @@ export function LineDetailPanel({
 
                       <span className="min-w-0 flex-1">
                         <span
-                          className={`block break-words text-[13.5px] font-bold ${
+                          className={`block break-words text-sm font-bold ${
                             isOperational ? "text-foreground" : "text-muted-foreground"
                           }`}
                         >
@@ -1127,14 +1127,14 @@ export function LineDetailPanel({
                       {!isOperational ? (
                         <Badge
                           variant="secondary"
-                          className="h-5 shrink-0 px-2 text-[11px] font-semibold text-muted-foreground"
+                          className="h-5 shrink-0 px-2 text-2xs font-semibold text-muted-foreground"
                         >
                           Belum beroperasi
                         </Badge>
                       ) : isFirst || isLast ? (
                         <Badge
                           variant={isFirst ? "default" : "secondary"}
-                          className="h-5 shrink-0 px-2 text-[11px] font-bold"
+                          className="h-5 shrink-0 px-2 text-2xs font-bold"
                         >
                           {isFirst ? "Awal" : "Akhir"}
                         </Badge>
@@ -1159,14 +1159,14 @@ export function LineDetailPanel({
 function TripStopTimeline({ trip, group, lineObj, lineById = {}, vis, onSelectStation }) {
   if (!trip || trip.stops.length < 2) {
     return (
-      <p className="text-[11px] text-muted-foreground">
+      <p className="text-2xs text-muted-foreground">
         Rincian jam per stasiun belum tersedia untuk perjalanan ini.
       </p>
     );
   }
   return (
     <>
-      <div className="mb-2 flex items-center justify-between gap-2 text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
+      <div className="mb-2 flex items-center justify-between gap-2 text-2xs font-bold tracking-wide text-muted-foreground uppercase">
         <span>Rute hingga {trip.stops[trip.stops.length - 1].station.name}</span>
         <span className="tabular-nums">{trip.stops.length - 1} perhentian lagi</span>
       </div>
@@ -1244,14 +1244,14 @@ function TripStopTimeline({ trip, group, lineObj, lineById = {}, vis, onSelectSt
                 {isLast && (
                   <Badge
                     variant="secondary"
-                    className="h-5 shrink-0 px-1.5 text-[11px] font-bold text-muted-foreground"
+                    className="h-5 shrink-0 px-1.5 text-2xs font-bold text-muted-foreground"
                   >
                     {stop.continuationStop ? "Lanjut · Akhir" : "Akhir"}
                   </Badge>
                 )}
 
                 <span
-                  className={`shrink-0 text-[11.5px] tabular-nums ${
+                  className={`shrink-0 text-xs tabular-nums ${
                     isFirst || isLast
                       ? "font-extrabold text-foreground"
                       : "font-semibold text-muted-foreground"
@@ -1266,7 +1266,7 @@ function TripStopTimeline({ trip, group, lineObj, lineById = {}, vis, onSelectSt
         })}
       </ol>
       {trip.continuation && (
-        <div className="mt-2 rounded-xl border border-dashed border-border bg-card/80 px-2.5 py-2 text-[11px] leading-snug text-muted-foreground">
+        <div className="mt-2 rounded-xl border border-dashed border-border bg-card/80 px-2.5 py-2 text-2xs leading-snug text-muted-foreground">
           <span className="font-bold text-foreground">
             Lanjut sebagai KA {trip.continuation.tid}
           </span>
@@ -1372,14 +1372,14 @@ export function StationDetailPanel({
 
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] font-medium text-muted-foreground">
+                <span className="text-2xs font-medium text-muted-foreground">
                   {isPlang ? "Bus stop" : meta.kind === "halte" ? "Halte" : "Stasiun"}
                   {lines.length ? ` · ${lines.length} jalur` : ""}
                 </span>
                 {!isOperational && (
                   <Badge
                     variant="secondary"
-                    className="h-5 px-2 text-[11px] font-semibold text-muted-foreground"
+                    className="h-5 px-2 text-2xs font-semibold text-muted-foreground"
                   >
                     Belum beroperasi
                   </Badge>
@@ -1387,7 +1387,7 @@ export function StationDetailPanel({
                 {oneWayInfo && (
                   <Badge
                     variant="outline"
-                    className="h-5 gap-1 whitespace-nowrap border-border bg-muted/70 px-2 text-[11px] font-bold text-foreground"
+                    className="h-5 gap-1 whitespace-nowrap border-border bg-muted/70 px-2 text-2xs font-bold text-foreground"
                   >
                     <ArrowRight className="size-3 shrink-0" aria-hidden="true" />
                     <span>{oneWayInfo.shortTag || "1 arah"}</span>
@@ -1504,7 +1504,7 @@ export function StationDetailPanel({
             <div className="space-y-2.5 rounded-2xl bg-muted/45 p-2.5">
               {extraLintasLines.length > 0 && (
                 <div className="space-y-1.5">
-                  <p className="px-1 text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
+                  <p className="px-1 text-2xs font-bold tracking-wide text-muted-foreground uppercase">
                     Lintas Koridor ({extraLintasLines.length})
                   </p>
                   <div className="flex flex-wrap gap-1.5">
@@ -1525,7 +1525,7 @@ export function StationDetailPanel({
               )}
               {extraNonBrtLines.length > 0 && (
                 <div className="space-y-1.5">
-                  <p className="px-1 text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
+                  <p className="px-1 text-2xs font-bold tracking-wide text-muted-foreground uppercase">
                     Non-BRT Reguler ({extraNonBrtLines.length})
                   </p>
                   <div className="flex flex-wrap gap-1.5">
@@ -1550,7 +1550,7 @@ export function StationDetailPanel({
           {/* Daftar koridor untuk halte/plang tanpa nomor stasiun */}
           {stationCodes.length === 0 && lines.length > 0 && (
             <div className="space-y-1.5 rounded-2xl bg-muted/45 p-2.5">
-              <p className="px-1 text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
+              <p className="px-1 text-2xs font-bold tracking-wide text-muted-foreground uppercase">
                 {station.mode === "bsd" ? "Koridor yang melintas" : "Rute yang melintas"}
               </p>
               <div className="space-y-1">
@@ -1574,7 +1574,7 @@ export function StationDetailPanel({
                           {getLineDisplayName(l)}
                         </span>
                         {dirText && (
-                          <span className="block truncate text-[11px] font-medium text-muted-foreground">
+                          <span className="block truncate text-2xs font-medium text-muted-foreground">
                             {dirText}
                           </span>
                         )}
@@ -1601,7 +1601,7 @@ export function StationDetailPanel({
                   <span className="block truncate text-xs font-bold text-foreground">
                     Arah {oppositePlang.headsign || "sebaliknya"}
                   </span>
-                  <span className="block truncate text-[11px] font-medium text-muted-foreground">
+                  <span className="block truncate text-2xs font-medium text-muted-foreground">
                     Bus stop {oppositePlang.station.name} · ±{oppositePlang.meters} m
                   </span>
                 </span>
@@ -1685,15 +1685,15 @@ export function StationDetailPanel({
                 className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 bg-muted/45 px-4 py-2.5 text-left transition-colors hover:bg-muted/70 md:min-h-10"
               >
                 <span className="flex min-w-0 items-center gap-2">
-                  <span className="text-[13px] font-extrabold text-foreground">Panduan peron</span>
+                  <span className="text-sm font-extrabold text-foreground">Panduan peron</span>
                   <Badge
                     variant="secondary"
-                    className="h-5 shrink-0 px-2 text-[11px] font-semibold tabular-nums text-muted-foreground"
+                    className="h-5 shrink-0 px-2 text-2xs font-semibold tabular-nums text-muted-foreground"
                   >
                     {platformGuide.length} peron
                   </Badge>
                 </span>
-                <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-primary">
+                <span className="inline-flex shrink-0 items-center gap-1 text-2xs font-semibold text-primary">
                   {showPlatformGuide ? "Sembunyikan" : "Tampilkan"}
                   {showPlatformGuide ? (
                     <ChevronUp className="size-3.5" aria-hidden="true" />
@@ -1751,14 +1751,14 @@ export function StationDetailPanel({
                                       {entry.viaGroup && (
                                         <Badge
                                           variant="outline"
-                                          className="h-4.5 border-border bg-muted/40 px-1.5 text-[10.5px] font-semibold text-muted-foreground"
+                                          className="h-4.5 border-border bg-muted/40 px-1.5 text-2xs font-semibold text-muted-foreground"
                                         >
                                           {entry.viaGroup}
                                         </Badge>
                                       )}
                                     </div>
                                     {entry.nextStops.length > 0 && (
-                                      <p className="mt-0.5 break-words text-[11.5px] font-medium leading-snug text-muted-foreground">
+                                      <p className="mt-0.5 break-words text-xs font-medium leading-snug text-muted-foreground">
                                         Lewat {entry.nextStops.join(" · ")}
                                       </p>
                                     )}
@@ -1952,7 +1952,7 @@ export function StationDetailPanel({
 
                                 <div className="min-w-0 flex-1">
                                   <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                                    <span className="truncate text-[13.5px] font-extrabold text-foreground">
+                                    <span className="truncate text-sm font-extrabold text-foreground">
                                       {r.dest || g.dest || g.lineName}
                                     </span>
                                     {isAirportDestination(r.dest || g.dest, g.lineId) && (
@@ -1962,7 +1962,7 @@ export function StationDetailPanel({
                                       <Badge
                                         variant="outline"
                                         title="Full Racket"
-                                        className="h-5 px-1.5 text-[11px] font-bold"
+                                        className="h-5 px-1.5 text-2xs font-bold"
                                       >
                                         R
                                       </Badge>
@@ -1972,7 +1972,7 @@ export function StationDetailPanel({
                                   {(r.tid || (subText && subText !== (r.dest || g.dest))) && (
                                     <div className="mt-1 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
                                       {r.tid && (
-                                        <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-bold leading-none tabular-nums text-foreground/85">
+                                        <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-2xs font-bold leading-none tabular-nums text-foreground/85">
                                           KA {r.tid}
                                         </span>
                                       )}
@@ -2010,7 +2010,7 @@ export function StationDetailPanel({
                                       {r.mins <= 90 ? `${r.mins} mnt` : formatDotClock(r.time)}
                                     </div>
                                   )}
-                                  <div className="mt-1 flex items-center justify-end gap-1 text-[11px] font-semibold text-muted-foreground">
+                                  <div className="mt-1 flex items-center justify-end gap-1 text-2xs font-semibold text-muted-foreground">
                                     <span>{formatDotClock(r.time)}</span>
                                     {isExpanded ? (
                                       <ChevronUp className="size-3 text-primary" aria-hidden="true" />
@@ -2039,7 +2039,7 @@ export function StationDetailPanel({
                       </CardContent>
 
                       {/* Footer tiket keberangkatan terakhir */}
-                      <div className="flex items-center justify-between gap-2 border-t border-dashed border-border bg-muted/30 pr-4 pl-5 py-2.5 text-[11.5px]">
+                      <div className="flex items-center justify-between gap-2 border-t border-dashed border-border bg-muted/30 pr-4 pl-5 py-2.5 text-xs">
                         <span className="truncate text-muted-foreground">
                           {vehicleWord} ke {g.lastDest || g.dest}
                           {g.lastTid ? ` · KA ${g.lastTid}` : ""}
@@ -2231,7 +2231,7 @@ export function StationDetailPanel({
                                     </span>
                                     {r.tid && (
                                       <span
-                                        className={`text-[11px] leading-none font-semibold ${
+                                        className={`text-2xs leading-none font-semibold ${
                                           isPicked ? "opacity-90" : "text-muted-foreground"
                                         }`}
                                       >
@@ -2240,7 +2240,7 @@ export function StationDetailPanel({
                                     )}
                                     {g.dests?.length > 1 && r.dest && (
                                       <span
-                                        className={`max-w-full truncate text-[10.5px] leading-tight font-medium ${
+                                        className={`max-w-full truncate text-2xs leading-tight font-medium ${
                                           isPicked ? "opacity-90" : "text-muted-foreground"
                                         }`}
                                       >
@@ -2259,7 +2259,7 @@ export function StationDetailPanel({
                                 <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-foreground">
                                   <span>Berakhir di {activeRow.dest || g.dest}</span>
                                   {activeRow.tid && (
-                                    <span className="rounded-md bg-card px-1.5 py-0.5 text-[11px] font-bold tabular-nums text-foreground">
+                                    <span className="rounded-md bg-card px-1.5 py-0.5 text-2xs font-bold tabular-nums text-foreground">
                                       KA {activeRow.tid}
                                     </span>
                                   )}
@@ -2267,7 +2267,7 @@ export function StationDetailPanel({
                                     <Badge
                                       variant="outline"
                                       title="Full Racket"
-                                      className="h-5 px-1.5 text-[11px] font-bold"
+                                      className="h-5 px-1.5 text-2xs font-bold"
                                     >
                                       Full Racket
                                     </Badge>
@@ -2312,13 +2312,13 @@ export function StationDetailPanel({
           className="gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card py-0 shadow-xs ring-0"
         >
           <CardHeader className="flex flex-row items-center justify-between gap-2 px-4 pt-3.5 pb-2">
-            <CardTitle className="inline-flex items-center gap-2 text-[13px] font-bold text-foreground">
+            <CardTitle className="inline-flex items-center gap-2 text-sm font-bold text-foreground">
               <span className="flex size-6 items-center justify-center rounded-full bg-accent text-accent-foreground">
                 <Ticket className="size-3.5" aria-hidden="true" />
               </span>
               Tarif &amp; saldo tap
             </CardTitle>
-            <span className="text-[11px] font-semibold text-muted-foreground">
+            <span className="text-2xs font-semibold text-muted-foreground">
               Kartu prepaid / tiket
             </span>
           </CardHeader>
@@ -2329,7 +2329,7 @@ export function StationDetailPanel({
                   <span className="text-xs font-bold text-foreground">{fg.label}</span>
                   <Badge
                     variant={fg.isFree ? "default" : "secondary"}
-                    className="h-5 px-2 text-[11px] font-bold tabular-nums"
+                    className="h-5 px-2 text-2xs font-bold tabular-nums"
                   >
                     {fg.fareSummary}
                   </Badge>

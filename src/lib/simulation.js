@@ -1,5 +1,5 @@
 // Modul simulasi perjalanan & panduan naik transportasi umum.
-import { haversineMeters } from "./geo.js";
+import { computeBearingDeg, haversineMeters } from "./geo.js";
 import {
   estimateRouteFare,
   extractLegPath,
@@ -338,14 +338,6 @@ export function buildSimulationTrack(route, fareEstimate = null) {
 
 export const SIM_DEFAULT_DURATION_SEC = 38;
 export const SIM_DWELL_MS = 2500;
-
-function computeBearingDeg(a, b) {
-  if (!a || !b) return null;
-  const dLat = b.lat - a.lat;
-  const dLng = (b.lng - a.lng) * Math.cos((((a.lat + b.lat) / 2) * Math.PI) / 180);
-  if (Math.hypot(dLat, dLng) < 1e-7) return null;
-  return ((Math.atan2(dLng, dLat) * 180) / Math.PI + 360) % 360;
-}
 
 export function sampleSimulationTrack(track, rawProgress) {
   if (!track || !track.points?.length) return null;

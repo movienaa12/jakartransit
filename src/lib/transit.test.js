@@ -12,6 +12,7 @@ import {
   buildRideSimulationSteps,
   buildSearchIndex,
   buildSimulationTrack,
+  computeBearingDeg,
   confirmTransitHandoff,
   createTrackingSession,
   detectQuickOnboardCorridor,
@@ -29,6 +30,7 @@ import {
   findQuickOnboardStation,
   findRoute,
   findRouteOptions,
+  formatDistanceLabel,
   formatGpsSpeedLabel,
   formatQuickOnboardTimeStatus,
   formatRupiah,
@@ -85,6 +87,7 @@ import {
   MODE_ORDER,
   pickNearestTransitDeparture,
   reconcileTrackingTrainSwitch,
+  rescheduleRouteFromLeg,
   resolveRelativeTripSec,
   resolveRouteBoardingAnchor,
   resolveScheduleFilterSec,
@@ -6926,4 +6929,98 @@ test("Quick Onboard 4-signal fusion (Tanah Abang-Duri rail bracket, speed/bearin
   } finally {
     globalThis.window = prevWindow;
   }
+});
+
+test("scheduleRoute exposes nextDepartures backup trains and rescheduleRouteFromLeg shifts single and multi-leg trips", () => {
+  const loadWin = (rel, marker) => {
+    const txt = fs.readFileSync(new URL(rel, import.meta.url), "utf8");
+    const i = txt.lastIndexOf(marker);
+    const b = txt.indexOf("{", i);
+    return JSON.parse(txt.slice(b, txt.lastIndexOf("}") + 1));
+  };
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    TRANSIT_DATA: data,
+    TRANSIT_TIMETABLES: loadWin("../../js/timetables.js", "window.TRANSIT_TIMETABLES"),
+    TRANSIT_GAPEKA: loadWin("../../js/gapeka.js", "window.TRANSIT_GAPEKA"),
+    TRANSIT_RELASI: loadWin("../../js/relasi.js", "window.TRANSIT_RELASI"),
+    TRANSIT_PLATFORMS: loadWin("../../js/platforms.js", "window.TRANSIT_PLATFORMS"),
+  };
+
+  try {
+    // 1. Kranji -> Tanah Abang saat jam sibuk pagi harus memunculkan kereta cadangan berdekatan (<= 45 mnt)
+    const kranji = byName("Kranji");
+    const thb = byName("Tanah Abang");
+    const departInfo = { y: 2026, m: 12, d: 28, dow: 1, sec: 6 * 3600 + 50 * 60 };
+    const options = findRouteOptions(data, kranji.id, thb.id, departInfo);
+    const direct = options.find((o) => !o.isLoopAlt);
+    assert.ok(direct, "expected direct Kranji -> Tanah Abang route");
+    const leg0 = direct.legs[0];
+    assert.ok(Array.isArray(leg0.nextDepartures) && leg0.nextDepartures.length >= 1);
+    const firstBackup = leg0.nextDepartures[0];
+    assert.ok(firstBackup.departSec > leg0.departSec);
+    assert.ok(firstBackup.deltaMinutes >= 1 && firstBackup.deltaMinutes <= 45);
+    assert.ok(firstBackup.trainId);
+
+    // Geser leg 0 ke kereta cadangan -> jadwal berubah ke kereta cadangan & tetap menyertakan cadangan berikutnya
+    const shiftedSingle = rescheduleRouteFromLeg(direct, 0, firstBackup.departSec, departInfo, data.lines);
+    assert.equal(shiftedSingle.legs[0].departSec, firstBackup.departSec);
+    assert.equal(shiftedSingle.legs[0].trainId, firstBackup.trainId);
+    assert.equal(shiftedSingle.departSec, firstBackup.departSec);
+    assert.ok(shiftedSingle.arriveSec > direct.arriveSec);
+    assert.ok(Array.isArray(shiftedSingle.legs[0].nextDepartures));
+
+    // 2. Multi-leg Karawang -> Tanah Abang: geser leg ke-2 (KRL Cikarang) tanpa mengubah leg ke-1 (KA Lokal)
+    const karawang = byName("Karawang");
+    const multiOpts = findRouteOptions(data, karawang.id, thb.id, {
+      y: 2026,
+      m: 12,
+      d: 28,
+      dow: 1,
+      sec: 5 * 3600 + 30 * 60,
+    });
+    const multi = multiOpts.find((o) => !o.isLoopAlt && o.legs.filter((l) => l.type === "ride").length >= 2);
+    assert.ok(multi, "expected multi-leg Karawang -> Tanah Abang route");
+    const krlLegIdx = multi.legs.findIndex((l) => l.type === "ride" && l.line.id === "krl-C");
+    assert.ok(krlLegIdx > 0, "expected krl-C as second ride leg");
+    const krlBackup = multi.legs[krlLegIdx].nextDepartures?.[0];
+    assert.ok(krlBackup, "expected backup train on Cikarang KRL leg");
+
+    const shiftedMulti = rescheduleRouteFromLeg(
+      multi,
+      krlLegIdx,
+      krlBackup.departSec,
+      { y: 2026, m: 12, d: 28, dow: 1, sec: 5 * 3600 + 30 * 60 },
+      data.lines
+    );
+    assert.equal(shiftedMulti.legs[0].departSec, multi.legs[0].departSec, "first leg must stay unchanged");
+    assert.equal(shiftedMulti.legs[0].trainId, multi.legs[0].trainId, "first leg trainId must stay unchanged");
+    assert.equal(shiftedMulti.legs[krlLegIdx].departSec, krlBackup.departSec);
+    assert.equal(shiftedMulti.departSec, multi.departSec);
+    assert.ok(shiftedMulti.arriveSec > multi.arriveSec);
+  } finally {
+    globalThis.window = prevWindow;
+  }
+});
+
+test("computeBearingDeg spherical and formatDistanceLabel shared geo helpers handle edge cases", () => {
+  const origin = { lat: -6.2, lng: 106.8 };
+  const north = computeBearingDeg(origin, { lat: -6.1, lng: 106.8 });
+  const east = computeBearingDeg(origin, { lat: -6.2, lng: 106.9 });
+  const south = computeBearingDeg(origin, { lat: -6.3, lng: 106.8 });
+  const west = computeBearingDeg(origin, { lat: -6.2, lng: 106.7 });
+  assert.ok(north < 0.5 || north > 359.5);
+  assert.ok(Math.abs(east - 90) < 0.5);
+  assert.ok(Math.abs(south - 180) < 0.5);
+  assert.ok(Math.abs(west - 270) < 0.5);
+  assert.equal(computeBearingDeg(origin, origin), null);
+  assert.equal(computeBearingDeg(origin, { lat: -6.2 + 1e-9, lng: 106.8 }), null);
+  assert.equal(computeBearingDeg(null, origin), null);
+  assert.equal(computeBearingDeg({ lat: NaN, lng: 106.8 }, origin), null);
+
+  assert.equal(formatDistanceLabel(350), "~350 m");
+  assert.equal(formatDistanceLabel(1000), "~1,0 km");
+  assert.equal(formatDistanceLabel(1500), "~1,5 km");
+  assert.equal(formatDistanceLabel(NaN), "");
+  assert.equal(formatDistanceLabel(null), "");
 });

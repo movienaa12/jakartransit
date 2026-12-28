@@ -1,4 +1,4 @@
-import { haversineMeters, snapPointToPolylines } from "./geo.js";
+import { computeBearingDeg, haversineMeters, snapPointToPolylines } from "./geo.js";
 // Utilitas data transit, pencarian, papan jadwal (Gapeka 2026 / GTFS TJ / KCI / MRT-LRT),
 // dan perencana rute Dari -> Tujuan (Dijkstra lintas moda + jalan kaki transfer).
 
@@ -2471,23 +2471,6 @@ function getGraph(data) {
   return g;
 }
 
-/**
- * Hitung sudut kompas (0–360° searah jarum jam dari Utara) dari titik `a` ke titik `b`.
- * Sesuai konvensi `icon-rotate` MapLibre ketika ikon kanvas mengarah ke Utara (atas).
- */
-export function computeBearingDeg(a, b) {
-  if (!a || !b || !Number.isFinite(a.lat) || !Number.isFinite(a.lng) || !Number.isFinite(b.lat) || !Number.isFinite(b.lng)) {
-    return null;
-  }
-  const lat1 = (a.lat * Math.PI) / 180;
-  const lat2 = (b.lat * Math.PI) / 180;
-  const dLng = ((b.lng - a.lng) * Math.PI) / 180;
-  const y = Math.sin(dLng) * Math.cos(lat2);
-  const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng);
-  if (x === 0 && y === 0) return null;
-  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
-}
-
 const serviceInfoCache = new WeakMap();
 
 /**
@@ -3321,7 +3304,25 @@ function matchGapekaSubLeg(line, stops, earliestSec, dow) {
   pool.sort((a, b) => a.depSec - b.depSec);
   const best = pool[0];
 
-  return buildGapekaMatch(line, stops, best);
+  const nextDepartures = [];
+  const seenBackup = new Set([`${best.depSec}|${best.ka}`]);
+  for (let i = 1; i < pool.length && nextDepartures.length < 2; i++) {
+    const c = pool[i];
+    const deltaSec = c.depSec - best.depSec;
+    if (deltaSec <= 0 || deltaSec > 45 * 60) continue;
+    const key = `${c.depSec}|${c.ka}`;
+    if (seenBackup.has(key)) continue;
+    seenBackup.add(key);
+    nextDepartures.push({
+      departSec: c.depSec,
+      departTime: formatDotTime(c.depSec),
+      deltaMinutes: Math.max(1, Math.round(deltaSec / 60)),
+      trainId: c.ka,
+      trainDest: c.dest,
+    });
+  }
+
+  return { ...buildGapekaMatch(line, stops, best), nextDepartures };
 }
 
 function buildGapekaMatch(line, stops, best) {
@@ -3387,7 +3388,7 @@ function matchSynthLeg(line, stops, earliestSec, dow) {
   const dir = S.lines[line.id]?.dirs?.[chosenDir];
   if (!dir) return null;
 
-  let depSec = null;
+  const candSecs = [];
   for (const dayOff of [0, 1]) {
     const effDow = (dow + dayOff) % 7;
     const weekend = effDow === 0 || effDow === 6;
@@ -3396,24 +3397,39 @@ function matchSynthLeg(line, stops, earliestSec, dow) {
       for (const t0 of deps) {
         const cand = t0 + off0 + dayOff * 86400;
         if (cand >= earliestSec - 30) {
-          depSec = cand;
-          break;
+          candSecs.push(cand);
+          if (candSecs.length >= 3) break;
         }
       }
     } else if (dir.win) {
       const win = dir.win.all || (weekend ? dir.win.weekend : dir.win.weekday) || [];
       for (const [s, e, hw] of win) {
         const n0 = Math.max(0, Math.ceil((earliestSec - 30 - dayOff * 86400 - off0 - s) / hw));
-        const t0 = s + n0 * hw;
-        if (t0 <= e) {
-          const cand = t0 + off0 + dayOff * 86400;
-          if (depSec === null || cand < depSec) depSec = cand;
+        for (let k = 0; k < 3; k++) {
+          const t0 = s + (n0 + k) * hw;
+          if (t0 > e) break;
+          candSecs.push(t0 + off0 + dayOff * 86400);
         }
       }
     }
-    if (depSec !== null) break;
+    if (candSecs.length >= 3) break;
   }
-  if (depSec === null) return null;
+  if (!candSecs.length) return null;
+  candSecs.sort((a, b) => a - b);
+  const depSec = candSecs[0];
+  const nextDepartures = [];
+  for (let i = 1; i < candSecs.length && nextDepartures.length < 2; i++) {
+    const deltaSec = candSecs[i] - depSec;
+    if (deltaSec <= 0 || deltaSec > 45 * 60) continue;
+    if (nextDepartures.some((x) => x.departSec === candSecs[i])) continue;
+    nextDepartures.push({
+      departSec: candSecs[i],
+      departTime: formatDotTime(candSecs[i]),
+      deltaMinutes: Math.max(1, Math.round(deltaSec / 60)),
+      trainId: "",
+      trainDest: dir.to || "",
+    });
+  }
 
   const stopTimes = [{ sec: depSec, time: formatDotTime(depSec), exact: Boolean(dir.deps) }];
   let prevSec = depSec;
@@ -3438,6 +3454,7 @@ function matchSynthLeg(line, stops, earliestSec, dow) {
     isFullRacket: false,
     reachesEnd: true,
     stopTimes,
+    nextDepartures,
     scheduleSource: dir.deps ? "timetable" : "synth",
   };
 }
@@ -3476,6 +3493,7 @@ function scheduleRideLeg(leg, earliestSec, dow) {
             trainDest: sub2.trainDest || sub1.trainDest,
             isFullRacket: true,
             stopTimes: [...sub1.stopTimes.slice(0, -1), ...sub2.stopTimes],
+            nextDepartures: sub1.nextDepartures || [],
             scheduleSource: "gapeka",
           };
         }
@@ -3496,6 +3514,7 @@ function scheduleRideLeg(leg, earliestSec, dow) {
     trainDest: stops[stops.length - 1]?.name || "",
     isFullRacket: false,
     stopTimes,
+    nextDepartures: [],
     scheduleSource: "est",
   };
 }
@@ -3642,6 +3661,7 @@ export function scheduleRoute(route, departInfo = null, allLines = null) {
       ),
       isFullRacket: res.isFullRacket,
       stopTimes: res.stopTimes,
+      nextDepartures: res.nextDepartures || [],
       scheduleSource: res.scheduleSource,
     };
   });
@@ -3668,6 +3688,45 @@ export function scheduleRoute(route, departInfo = null, allLines = null) {
     viaLabel,
     isFullRacket: isFullRacket || scheduledLegs.some((l) => l.isFullRacket),
     hasRealSchedule,
+  };
+}
+
+// Jadwalkan ulang rute mulai dari segmen tertentu (mis. saat kereta pertama penuh/terlewat)
+// tanpa mengubah segmen sebelumnya.
+export function rescheduleRouteFromLeg(route, legIndex, departSec, departInfo = null, allLines = null) {
+  if (
+    !route ||
+    route.sameStation ||
+    !Array.isArray(route.legs) ||
+    !Number.isInteger(legIndex) ||
+    legIndex < 0 ||
+    legIndex >= route.legs.length ||
+    !Number.isFinite(departSec)
+  ) {
+    return route;
+  }
+  const tailScheduled = scheduleRoute(
+    { ...route, legs: route.legs.slice(legIndex) },
+    { ...(departInfo || {}), sec: departSec },
+    allLines
+  );
+  if (!tailScheduled) return route;
+  const mergedLegs = [...route.legs.slice(0, legIndex), ...tailScheduled.legs];
+  const firstRide = mergedLegs.find((l) => l.type === "ride");
+  const finalDepartSec = firstRide?.departSec ?? tailScheduled.departSec;
+  const finalArriveSec = tailScheduled.arriveSec;
+  const baseSec = departInfo?.sec ?? finalDepartSec;
+  return {
+    ...route,
+    legs: mergedLegs,
+    departSec: finalDepartSec,
+    arriveSec: finalArriveSec,
+    departTime: formatDotTime(finalDepartSec),
+    arriveTime: formatDotTime(finalArriveSec),
+    totalMinutes: Math.max(1, Math.round((finalArriveSec - finalDepartSec) / 60)),
+    waitMinutes:
+      legIndex === 0 ? Math.max(0, Math.round((finalDepartSec - baseSec) / 60)) : route.waitMinutes,
+    nextDay: finalDepartSec >= 86400,
   };
 }
 

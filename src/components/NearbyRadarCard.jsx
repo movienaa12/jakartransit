@@ -22,6 +22,7 @@ import {
   StationRingCluster,
 } from "@/components/DetailPanels.jsx";
 import {
+  formatDistanceLabel,
   getLineVisual,
   getStationCodes,
   isAirportDestination,
@@ -29,14 +30,6 @@ import {
   isPlangMode,
   MODE_META,
 } from "@/lib/transit.js";
-
-function formatDistanceLabel(meters) {
-  if (!Number.isFinite(meters)) return "";
-  if (meters >= 1000) {
-    return `~${(meters / 1000).toFixed(1).replace(".", ",")} km`;
-  }
-  return `~${meters} m`;
-}
 
 function formatWalkLabel(meters) {
   if (!Number.isFinite(meters)) return "";
@@ -117,13 +110,13 @@ function NearbyStationSlide({
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-xs font-bold text-foreground">{r.name}</p>
                       {r.routeLabel && (
-                        <p className="truncate text-[11px] text-muted-foreground">{r.routeLabel}</p>
+                        <p className="truncate text-2xs text-muted-foreground">{r.routeLabel}</p>
                       )}
                     </div>
                     {r.fareSummary && (
                       <Badge
                         variant="secondary"
-                        className="h-5 shrink-0 px-1.5 text-[10px] font-bold tabular-nums"
+                        className="h-5 shrink-0 px-1.5 text-3xs font-bold tabular-nums"
                       >
                         {r.mode === "mikrotrans"
                           ? "Gratis"
@@ -143,7 +136,7 @@ function NearbyStationSlide({
             </div>
           )}
 
-          <p className="px-0.5 text-[11px] text-muted-foreground">
+          <p className="px-0.5 text-2xs text-muted-foreground">
             Berjalan berkala tanpa jadwal jam tetap
             {extraRoutes > 0 ? ` · +${extraRoutes} rute lainnya` : ""}
           </p>
@@ -172,7 +165,7 @@ function NearbyStationSlide({
                 role="tab"
                 aria-selected={selected}
                 onClick={() => setSelectedDirKey(grp.key)}
-                className={`inline-flex min-h-10 flex-1 shrink-0 cursor-pointer touch-manipulation items-center justify-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors md:min-h-8 ${
+                className={`inline-flex min-h-10 flex-1 shrink-0 cursor-pointer touch-manipulation items-center justify-center gap-1.5 rounded-lg px-2.5 py-1 text-2xs font-bold transition-colors md:min-h-8 ${
                   selected
                     ? "bg-card text-foreground shadow-2xs"
                     : "text-muted-foreground hover:text-foreground"
@@ -206,13 +199,13 @@ function NearbyStationSlide({
                       {dep.trainId && (
                         <Badge
                           variant="secondary"
-                          className="h-4 shrink-0 px-1.5 text-[10px] font-bold tabular-nums text-muted-foreground"
+                          className="h-4 shrink-0 px-1.5 text-3xs font-bold tabular-nums text-muted-foreground"
                         >
                           KA {dep.trainId}
                         </Badge>
                       )}
                     </div>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-2xs text-muted-foreground">
                       {dep.platform && <PlatformBadge platform={dep.platform} size="sm" />}
                       <span className="min-w-0 truncate">
                         {[
@@ -229,7 +222,7 @@ function NearbyStationSlide({
                       {dep.time}
                     </p>
                     <p
-                      className={`text-[11px] font-bold tabular-nums ${
+                      className={`text-2xs font-bold tabular-nums ${
                         dep.isNow ? "text-primary" : "text-muted-foreground"
                       }`}
                     >
@@ -407,10 +400,10 @@ export default function NearbyRadarCard({
             </span>
           )}
           <div className="min-w-0">
-            <CardTitle className="truncate text-[13px] font-extrabold text-foreground">
+            <CardTitle className="truncate text-sm font-extrabold text-foreground">
               {activeStation ? activeStation.name : "Transportasi Terdekat"}
             </CardTitle>
-            <p className="mt-0.5 flex min-w-0 items-center gap-1 text-[11px] font-medium tabular-nums text-muted-foreground">
+            <p className="mt-0.5 flex min-w-0 items-center gap-1 text-2xs font-medium tabular-nums text-muted-foreground">
               {radar.locating ? (
                 <span className="truncate">Mengunci lokasi GPS…</span>
               ) : currentSlide ? (
@@ -605,7 +598,7 @@ export default function NearbyRadarCard({
                   <button
                     type="button"
                     onClick={() => scrollToSlide(targetIdx)}
-                    className="inline-flex min-h-10 min-w-0 cursor-pointer touch-manipulation items-center gap-1.5 rounded-lg px-1.5 py-1 text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground md:min-h-8"
+                    className="inline-flex min-h-10 min-w-0 cursor-pointer touch-manipulation items-center gap-1.5 rounded-lg px-1.5 py-1 text-2xs font-semibold text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground md:min-h-8"
                   >
                     {!hasNext && <ChevronLeft className="size-3.5 shrink-0" aria-hidden="true" />}
                     <ModeRingBadge

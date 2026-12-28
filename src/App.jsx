@@ -120,6 +120,7 @@ import {
   normalize,
   nowWIB,
   pickNearestTransitDeparture,
+  rescheduleRouteFromLeg,
   resolveRouteBoardingAnchor,
   resolveScheduleFilterSec,
   resolveTrackableRoute,
@@ -695,6 +696,8 @@ export default function App() {
   useEffect(() => {
     return () => {
       clearTimeout(toastTimerRef.current);
+      clearTimeout(mapResizeTimerRef.current);
+      clearTimeout(focusTimerRef.current);
       if (watchIdRef.current !== null && navigator.geolocation) {
         navigator.geolocation.clearWatch(watchIdRef.current);
         watchIdRef.current = null;
@@ -746,6 +749,13 @@ export default function App() {
   const lineSearchRef = useRef(null);
   const scrollAreaRef = useRef(null);
   const sheetDragStartRef = useRef(null);
+  const mapResizeTimerRef = useRef(null);
+  const focusTimerRef = useRef(null);
+
+  const scheduleMapResize = useCallback(() => {
+    clearTimeout(mapResizeTimerRef.current);
+    mapResizeTimerRef.current = setTimeout(() => mapApiRef.current?.invalidateSize(), 300);
+  }, []);
 
   const handleSheetTouchStart = (e) => {
     if (!isMobile || !sheetOpen) return;
@@ -763,7 +773,7 @@ export default function App() {
     sheetDragStartRef.current = null;
     if (sheetDragY > 70) {
       setSheetOpen(false);
-      setTimeout(() => mapApiRef.current?.invalidateSize(), 300);
+      scheduleMapResize();
     }
     setSheetDragY(0);
   };
@@ -856,6 +866,7 @@ export default function App() {
       }
       return baseRoute;
     }
+    if (pickedDeparture.customRoute) return pickedDeparture.customRoute;
     return (
       dayDepartures.find(
         (s) =>
@@ -1020,6 +1031,8 @@ export default function App() {
 
   const didInitThemeRef = useRef(false);
   const didInitDataRef = useRef(false);
+  const dataRef = useRef(data);
+  dataRef.current = data;
   const basemapRef = useRef(basemap);
   basemapRef.current = basemap;
 
@@ -2509,10 +2522,15 @@ export default function App() {
         }
         api = created;
         mapApiRef.current = api;
+        // Sinkronkan chunk lazy bila sudah selesai dimuat sebelum peta siap
+        if (dataRef.current && dataRef.current !== baseData) {
+          api.updateData(dataRef.current);
+        }
         api.setBasemap(basemapRef.current);
         setMapReady(true);
 
-        const parsedHash = parseMapHash(location.hash);
+        const bootHash = location.hash;
+        const parsedHash = parseMapHash(bootHash);
         if (parsedHash) {
           const { key, val } = parsedHash;
           if (key === "lin") {
@@ -2544,11 +2562,28 @@ export default function App() {
               setSheetOpen(true);
               api.highlightLine(val, { fit: true });
             }
-          } else if (key === "stasiun" && baseData.stations.some((s) => s.id === val)) {
-            setTab("stasiun");
-            setSelectedStationId(val);
-            setSheetOpen(true);
-            api.focusStation(val, { openPopup: false });
+          } else if (key === "stasiun") {
+            if (val.startsWith("nbrt-") || val.startsWith("mikro-")) {
+              const lazyMode = val.startsWith("nbrt-") ? "nonbrt" : "mikrotrans";
+              ensureLazyMode(lazyMode).then((chunk) => {
+                if (cancelled || location.hash !== bootHash) return;
+                if (!chunk?.stations?.some((s) => s.id === val)) return;
+                setTab("stasiun");
+                setSelectedStationId(val);
+                setSheetOpen(true);
+                clearTimeout(highlightTimer);
+                highlightTimer = setTimeout(() => {
+                  if (!cancelled && location.hash === bootHash) {
+                    api.focusStation(val, { openPopup: false });
+                  }
+                }, 0);
+              });
+            } else if (baseData.stations.some((s) => s.id === val)) {
+              setTab("stasiun");
+              setSelectedStationId(val);
+              setSheetOpen(true);
+              api.focusStation(val, { openPopup: false });
+            }
           } else if (key === "tab") {
             if (val === "rute") {
               setTab("rute");
@@ -3024,12 +3059,12 @@ export default function App() {
   const handleMobileNavClick = (navId) => {
     if (navId === "peta") {
       setSheetOpen(false);
-      setTimeout(() => mapApiRef.current?.invalidateSize(), 300);
+      scheduleMapResize();
       return;
     }
     if (sheetOpen && tab === navId && !selectedLineId && !selectedStationId) {
       setSheetOpen(false);
-      setTimeout(() => mapApiRef.current?.invalidateSize(), 300);
+      scheduleMapResize();
       return;
     }
     handleTabChange(navId);
@@ -3040,7 +3075,8 @@ export default function App() {
     setSelectedStationId(null);
     setTab("stasiun");
     setSheetOpen(true);
-    setTimeout(() => stationSearchRef.current?.focus(), 220);
+    clearTimeout(focusTimerRef.current);
+    focusTimerRef.current = setTimeout(() => stationSearchRef.current?.focus(), 220);
   };
 
   const selectedLine = selectedLineId ? lineById[selectedLineId] : null;
@@ -3107,7 +3143,7 @@ export default function App() {
             aria-label={sheetOpen ? "Tutup panel ke peta" : "Buka panel"}
             onClick={() => {
               setSheetOpen(false);
-              setTimeout(() => mapApiRef.current?.invalidateSize(), 300);
+              scheduleMapResize();
             }}
             className="flex w-full shrink-0 cursor-pointer items-center justify-center pt-2.5 pb-1 md:hidden"
           >
@@ -3409,6 +3445,21 @@ export default function App() {
                       setPickedDeparture(next.pickedDeparture);
                       setSelectedRouteVia(routeOptionKey(slot) || routeOptionKey(route) || null);
                     }}
+                    onPickLegBackup={(legIndex, backup) => {
+                      const nextRoute = rescheduleRouteFromLeg(
+                        route,
+                        legIndex,
+                        backup.departSec,
+                        departInfo,
+                        data?.lines
+                      );
+                      if (!nextRoute) return;
+                      setPickedDeparture({
+                        departSec: nextRoute.departSec,
+                        arriveSec: nextRoute.arriveSec,
+                        customRoute: nextRoute,
+                      });
+                    }}
                     onSwap={() => {
                       setOriginId(destId);
                       setDestId(originId);
@@ -3496,7 +3547,7 @@ export default function App() {
                           className="gap-0 overflow-hidden rounded-2xl border border-border/80 bg-card py-0 shadow-2xs ring-0"
                         >
                           <CardHeader className="flex flex-row items-center justify-between gap-2 bg-muted/40 px-4 py-3">
-                            <CardTitle className="flex items-center gap-2 text-[13.5px] font-extrabold text-foreground">
+                            <CardTitle className="flex items-center gap-2 text-sm font-extrabold text-foreground">
                               <span
                                 className={`flex size-6 shrink-0 items-center justify-center rounded-md text-primary-foreground shadow-2xs ${meta.bgClass}`}
                                 aria-hidden="true"
@@ -3507,7 +3558,7 @@ export default function App() {
                             </CardTitle>
                             <Badge
                               variant="secondary"
-                              className="h-5 px-2 text-[11px] font-semibold tabular-nums text-muted-foreground"
+                              className="h-5 px-2 text-2xs font-semibold tabular-nums text-muted-foreground"
                             >
                               {items.length} jalur
                             </Badge>
@@ -3537,22 +3588,22 @@ export default function App() {
                                   <ModeRingBadge mode={l.mode} line={l} size="sm" />
                                   <span className="min-w-0 flex-1">
                                     <span className="flex items-center gap-1.5">
-                                      <span className="truncate text-[13.5px] font-bold text-foreground">
+                                      <span className="truncate text-sm font-bold text-foreground">
                                         {displayName}
                                       </span>
                                       {vis.colorName && (
-                                        <span className="shrink-0 text-[11px] font-semibold text-muted-foreground">
+                                        <span className="shrink-0 text-2xs font-semibold text-muted-foreground">
                                           · {vis.colorName}
                                         </span>
                                       )}
                                     </span>
-                                    <span className="mt-0.5 block truncate text-[11.5px] text-muted-foreground">
+                                    <span className="mt-0.5 block truncate text-xs text-muted-foreground">
                                       {routeLabel ||
                                         `${(l.stations || []).length} ${meta.kind === "halte" ? "halte" : "stasiun"
                                         }`}
                                     </span>
                                     {fareInfo && (
-                                      <span className="mt-1 inline-flex items-center rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-semibold text-foreground tabular-nums">
+                                      <span className="mt-1 inline-flex items-center rounded-md bg-muted px-1.5 py-0.5 text-2xs font-semibold text-foreground tabular-nums">
                                         {fareInfo.fareSummary}
                                       </span>
                                     )}
@@ -3632,12 +3683,12 @@ export default function App() {
                       className="gap-0 overflow-hidden rounded-2xl border border-border/80 bg-card py-0 shadow-2xs ring-0"
                     >
                       <CardHeader className="flex flex-row items-center justify-between gap-2 bg-muted/40 px-4 py-3">
-                        <CardTitle className="text-[13.5px] font-extrabold text-foreground">
+                        <CardTitle className="text-sm font-extrabold text-foreground">
                           {stationQuery ? "Hasil pencarian" : "Daftar stasiun"}
                         </CardTitle>
                         <Badge
                           variant="secondary"
-                          className="h-5 px-2 text-[11px] font-semibold tabular-nums text-muted-foreground"
+                          className="h-5 px-2 text-2xs font-semibold tabular-nums text-muted-foreground"
                         >
                           {filteredStations.length} stasiun
                         </Badge>
@@ -3710,7 +3761,7 @@ export default function App() {
                               <span className="min-w-0 flex-1">
                                 <span className="flex items-center gap-1.5">
                                   <span
-                                    className={`truncate text-[13.5px] font-bold ${isOperational ? "text-foreground" : "text-muted-foreground"
+                                    className={`truncate text-sm font-bold ${isOperational ? "text-foreground" : "text-muted-foreground"
                                       }`}
                                   >
                                     {s.name}
@@ -3718,13 +3769,13 @@ export default function App() {
                                   {!isOperational && (
                                     <Badge
                                       variant="secondary"
-                                      className="h-5 shrink-0 px-1.5 text-[11px] font-semibold text-muted-foreground"
+                                      className="h-5 shrink-0 px-1.5 text-2xs font-semibold text-muted-foreground"
                                     >
                                       Belum beroperasi
                                     </Badge>
                                   )}
                                 </span>
-                                <span className="mt-0.5 flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
+                                <span className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
                                   {codes.length > 0 && (
                                     <StationExtraCodePills
                                       codes={codes}
@@ -3766,7 +3817,7 @@ export default function App() {
         </Tabs>
 
         {/* Footer Desktop */}
-        <footer className="hidden shrink-0 border-t border-border/70 bg-card px-4 py-2.5 text-[11px] leading-relaxed text-muted-foreground md:block">
+        <footer className="hidden shrink-0 border-t border-border/70 bg-card px-4 py-2.5 text-2xs leading-relaxed text-muted-foreground md:block">
           <p className="break-words">
             Jadwal dihitung dari data rencana · Peta{" "}
             <a
@@ -3831,7 +3882,7 @@ export default function App() {
                     <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-2xs">
                       <ModeIcon mode="all" className="size-3.5" />
                     </span>
-                    <span className="min-w-0 flex-1 truncate text-[13px] font-bold text-foreground">
+                    <span className="min-w-0 flex-1 truncate text-sm font-bold text-foreground">
                       {mobileSearchLabel}
                     </span>
                     <Search className="mr-1 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -3971,7 +4022,7 @@ export default function App() {
                     )}
                     <div className="min-w-0 flex-1">
                       <span
-                        className={`block text-[10px] leading-none ${
+                        className={`block text-3xs leading-none ${
                           isStoppedAtStation
                             ? "font-bold text-primary"
                             : "font-semibold text-muted-foreground"
@@ -3980,7 +4031,7 @@ export default function App() {
                         {topRowLabel}
                       </span>
                       <p
-                        className={`mt-0.5 truncate text-[13px] leading-snug ${
+                        className={`mt-0.5 truncate text-sm leading-snug ${
                           isStoppedAtStation
                             ? "font-extrabold text-primary"
                             : "font-bold text-foreground"
@@ -4004,10 +4055,10 @@ export default function App() {
                       <circle cx="8" cy="8" r="3" className="fill-card" />
                     </svg>
                     <div className="min-w-0 flex-1">
-                      <span className="block text-[10px] font-semibold leading-none text-muted-foreground">
+                      <span className="block text-3xs font-semibold leading-none text-muted-foreground">
                         Tujuan
                       </span>
-                      <p className="mt-0.5 truncate text-[13px] font-semibold leading-snug text-muted-foreground">
+                      <p className="mt-0.5 truncate text-sm font-semibold leading-snug text-muted-foreground">
                         {destName}
                       </p>
                     </div>
@@ -4077,11 +4128,11 @@ export default function App() {
                 )}
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[10px] font-bold tracking-wide text-primary uppercase">
+                    <span className="text-3xs font-bold tracking-wide text-primary uppercase">
                       {simState.guidance.badge}
                     </span>
                     {simState.dwelling && (
-                      <span className="rounded-full bg-primary/12 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                      <span className="rounded-full bg-primary/12 px-1.5 py-0.5 text-3xs font-semibold text-primary">
                         Jeda baca
                       </span>
                     )}
@@ -4089,7 +4140,7 @@ export default function App() {
                   <p className="text-xs font-extrabold leading-snug text-foreground">
                     {simState.guidance.title}
                   </p>
-                  <p className="mt-0.5 line-clamp-1 text-[11px] leading-snug text-muted-foreground">
+                  <p className="mt-0.5 line-clamp-1 text-2xs leading-snug text-muted-foreground">
                     {simState.guidance.kind === "ride"
                       ? simState.guidance.tips?.[0] || simState.guidance.instruction
                       : simState.guidance.instruction}
@@ -4197,7 +4248,7 @@ export default function App() {
                         </>
                       )}
                     </span>
-                    <span className="flex shrink-0 items-center gap-1 text-[11px] font-semibold tabular-nums text-muted-foreground">
+                    <span className="flex shrink-0 items-center gap-1 text-2xs font-semibold tabular-nums text-muted-foreground">
                       <span>
                         {remCount !== null && remCount > 0 ? `${remCount} ${stopUnitLabel} · ` : ""}
                         {trackingProgress.etaTime ? `~${trackingProgress.etaTime}` : activeTrackingSession.arriveTime}
@@ -4211,7 +4262,7 @@ export default function App() {
                   </button>
 
                   {showHudDetails && (
-                    <div className="space-y-1.5 rounded-xl bg-muted/50 px-2.5 py-2 text-[11px] text-muted-foreground">
+                    <div className="space-y-1.5 rounded-xl bg-muted/50 px-2.5 py-2 text-2xs text-muted-foreground">
                       {scheduleIdentity && (
                         <p className="truncate font-semibold tabular-nums text-foreground">
                           {scheduleIdentity}
@@ -4304,7 +4355,7 @@ export default function App() {
                           : `Status Live, GPS akurat, arah ${hudTerminus}. Ketuk untuk detail.`
                     }
                     onClick={() => setShowHudDetails((v) => !v)}
-                    className="-ml-1.5 flex min-h-10 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-xl px-1.5 py-1 text-left text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-muted/60 md:min-h-8"
+                    className="-ml-1.5 flex min-h-10 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-xl px-1.5 py-1 text-left text-2xs font-semibold text-muted-foreground transition-colors hover:bg-muted/60 md:min-h-8"
                   >
                     <span
                       className={`size-2 shrink-0 rounded-full ${isLowGps || isStalled
@@ -4334,7 +4385,7 @@ export default function App() {
                         aria-label="Ubah tujuan atau arah"
                         title="Ubah tujuan atau arah"
                         onClick={() => setTrainSwitchOpen(true)}
-                        className="hidden shrink-0 cursor-pointer touch-manipulation rounded-full px-2.5 text-[11px] font-semibold md:inline-flex md:h-7"
+                        className="hidden shrink-0 cursor-pointer touch-manipulation rounded-full px-2.5 text-2xs font-semibold md:inline-flex md:h-7"
                       >
                         <ArrowLeftRight className="size-3" aria-hidden="true" />
                         <span>Ubah</span>
@@ -4345,7 +4396,7 @@ export default function App() {
                       variant="secondary"
                       size="xs"
                       onClick={handleStopTracking}
-                      className="min-h-10 shrink-0 cursor-pointer touch-manipulation rounded-full px-3 text-[11px] font-semibold md:h-7 md:min-h-0 md:px-2.5"
+                      className="min-h-10 shrink-0 cursor-pointer touch-manipulation rounded-full px-3 text-2xs font-semibold md:h-7 md:min-h-0 md:px-2.5"
                     >
                       Selesai
                     </Button>
@@ -4353,12 +4404,12 @@ export default function App() {
                 </div>
 
                 {isStalled && trackingProgress.stallStatusLabel ? (
-                  <p className="mt-1 text-[11px] font-semibold tabular-nums text-status-warn">
+                  <p className="mt-1 text-2xs font-semibold tabular-nums text-status-warn">
                     {trackingProgress.stallStatusLabel} · ETA diperbarui otomatis
                   </p>
                 ) : trackingProgress.delayStatusLabel ? (
                   <p
-                    className={`mt-1 text-[11px] font-semibold tabular-nums ${trackingProgress.delayOffsetMinutes > 0
+                    className={`mt-1 text-2xs font-semibold tabular-nums ${trackingProgress.delayOffsetMinutes > 0
                         ? "text-status-warn"
                         : "text-status-live"
                       }`}
@@ -4366,19 +4417,19 @@ export default function App() {
                     {trackingProgress.delayStatusLabel}
                   </p>
                 ) : activeTrackingSession.trainAdjustment?.summaryText ? (
-                  <p className="mt-1 truncate text-[11px] font-semibold text-primary">
+                  <p className="mt-1 truncate text-2xs font-semibold text-primary">
                     {activeTrackingSession.trainAdjustment.summaryText}
                   </p>
                 ) : null}
 
                 {trackingProgress.shortTurnWarning && (
-                  <p className="mt-1 text-[11px] font-semibold leading-snug text-status-warn">
+                  <p className="mt-1 text-2xs font-semibold leading-snug text-status-warn">
                     {trackingProgress.shortTurnWarning}
                   </p>
                 )}
 
                 {showHudDetails && (
-                  <div className="mt-2 space-y-2 rounded-2xl bg-muted/50 px-3 py-2 text-[11px] text-muted-foreground">
+                  <div className="mt-2 space-y-2 rounded-2xl bg-muted/50 px-3 py-2 text-2xs text-muted-foreground">
                     <div className="space-y-1">
                       <p className="flex min-w-0 items-center gap-1.5 font-medium tabular-nums text-foreground">
                         <span
@@ -4450,12 +4501,12 @@ export default function App() {
                             {trackingProgress.nextStopEtaTime || trackingProgress.etaTime}
                           </span>
                           {Number.isFinite(trackingProgress.nextStopRemainingMinutes) && (
-                            <span className="shrink-0 text-[11px] font-semibold text-muted-foreground">
+                            <span className="shrink-0 text-2xs font-semibold text-muted-foreground">
                               · {trackingProgress.nextStopRemainingMinutes} mnt
                             </span>
                           )}
                         </span>
-                        <span className="shrink-0 text-[11px] font-semibold text-muted-foreground">
+                        <span className="shrink-0 text-2xs font-semibold text-muted-foreground">
                           {trackingProgress.remainingStops} {stopUnitLabel} ·{" "}
                           <span className="text-foreground">Tiba ~{trackingProgress.etaTime}</span>
                         </span>
@@ -4470,7 +4521,7 @@ export default function App() {
                   hudTransferIdx !== null &&
                   transitHandoffDepartures.length > 0 && (
                     <div className="mt-2.5 border-t border-border/60 pt-2">
-                      <span className="mb-1.5 flex min-w-0 items-center gap-1 text-[11px] font-semibold leading-snug text-muted-foreground tabular-nums">
+                      <span className="mb-1.5 flex min-w-0 items-center gap-1 text-2xs font-semibold leading-snug text-muted-foreground tabular-nums">
                         <Repeat className="size-3 shrink-0 text-primary" aria-label="Lanjutan" />
                         <span className="truncate">
                           {shortTransitHubName(hudTransitName)}
@@ -4502,7 +4553,7 @@ export default function App() {
                                   {dep.dest || hudPreview?.dest || "Lanjutan"}
                                 </span>
                                 {dep.trainId && (
-                                  <span className="shrink-0 text-[11px] font-medium tabular-nums text-muted-foreground">
+                                  <span className="shrink-0 text-2xs font-medium tabular-nums text-muted-foreground">
                                     KA {dep.trainId}
                                   </span>
                                 )}
@@ -4519,7 +4570,7 @@ export default function App() {
 
                 {/* Status konfirmasi leg lanjutan */}
                 {!trackingProgress.isArrived && hudTransitConfirmed && hudHandoff?.statusText && (
-                  <p className="mt-2 border-t border-border/60 pt-2 text-[11px] font-semibold text-primary">
+                  <p className="mt-2 border-t border-border/60 pt-2 text-2xs font-semibold text-primary">
                     {hudHandoff.statusText}
                   </p>
                 )}
@@ -4609,13 +4660,13 @@ export default function App() {
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <Badge className="h-5 rounded-full bg-primary px-2 text-[11px] font-bold text-primary-foreground">
+                  <Badge className="h-5 rounded-full bg-primary px-2 text-2xs font-bold text-primary-foreground">
                     Tiba di tujuan · {trackingCompletedSummary.arrivedTime}
                   </Badge>
                   <p className="mt-1 text-xs font-extrabold text-foreground">
                     Pelacakan GPS otomatis berhenti
                   </p>
-                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  <p className="mt-0.5 text-2xs text-muted-foreground">
                     Tiba di {trackingCompletedSummary.stationName}.
                   </p>
                 </div>
@@ -4680,7 +4731,7 @@ export default function App() {
 
               {/* Bagian 2: Simbol Peta & Stasiun Transit */}
               <div>
-                <p className="mb-2.5 text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
+                <p className="mb-2.5 text-2xs font-bold tracking-wider text-muted-foreground uppercase">
                   Legenda Stasiun &amp; Transfer
                 </p>
                 <ul className="space-y-2.5 text-xs">
@@ -4741,19 +4792,6 @@ export default function App() {
                       </span>
                     </span>
                   </li>
-
-                  {MODE_ORDER.includes("bsd") && (
-                    <li className="flex items-center gap-3">
-                      <span aria-hidden="true" className="flex w-10 shrink-0 items-center justify-center">
-                        <span className="flex size-4.5 items-center justify-center rounded-[5px] bg-chart-4 text-primary-foreground">
-                          <ModeIcon mode="bsd" className="size-3" />
-                        </span>
-                      </span>
-                      <span className="min-w-0">
-                        <span className="block font-bold text-foreground">Halte BSD Link</span>
-                      </span>
-                    </li>
-                  )}
                 </ul>
               </div>
 
@@ -4767,10 +4805,10 @@ export default function App() {
                   onClick={() => setShowLegendLines((v) => !v)}
                   className="flex min-h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-1.5 py-1 text-left transition-colors hover:bg-muted/70"
                 >
-                  <span className="text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
+                  <span className="text-2xs font-bold tracking-wider text-muted-foreground uppercase">
                     Jalur Transit ({(data?.lines || []).length})
                   </span>
-                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary">
+                  <span className="inline-flex items-center gap-1 text-2xs font-semibold text-primary">
                     {showLegendLines ? "Tutup" : "Lihat"}
                     {showLegendLines ? (
                       <ChevronUp className="size-3.5" aria-hidden="true" />
@@ -5093,7 +5131,7 @@ export default function App() {
           <div className="ptj-scroll min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
             {activeLegBranchOptions.length > 0 && (
               <div className="space-y-1.5">
-                <p className="text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
+                <p className="text-2xs font-bold tracking-wide text-muted-foreground uppercase">
                   Arah / cabang kereta
                 </p>
                 <div className="divide-y divide-border/60 overflow-hidden rounded-2xl border border-border/80 bg-card">
@@ -5121,14 +5159,14 @@ export default function App() {
                             {opt.isActive && (
                               <Badge
                                 variant="secondary"
-                                className="h-4.5 px-1.5 text-[10px] font-bold"
+                                className="h-4.5 px-1.5 text-3xs font-bold"
                               >
                                 Aktif
                               </Badge>
                             )}
                           </span>
                           {(opt.via || opt.isShortTurn) && (
-                            <span className="mt-0.5 block truncate text-[11px] leading-snug text-muted-foreground">
+                            <span className="mt-0.5 block truncate text-2xs leading-snug text-muted-foreground">
                               {opt.via ? opt.via : ""}
                               {opt.via && opt.isShortTurn ? " · " : ""}
                               {opt.isShortTurn ? `Berakhir di ${opt.terminusStopName}` : ""}
@@ -5150,7 +5188,7 @@ export default function App() {
               const lineId = editModalTimeline.activeLine?.id || null;
               return (
                 <div className="space-y-1.5">
-                  <p className="text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
+                  <p className="text-2xs font-bold tracking-wide text-muted-foreground uppercase">
                     {editModalTimeline.canChangeDest
                       ? `Pilih ${editModalTimeline.stopUnitLabel} turun`
                       : `Daftar ${editModalTimeline.stopUnitLabel}`}
@@ -5240,7 +5278,7 @@ export default function App() {
                             {item.isCurrentPosition && (
                               <Badge
                                 variant="secondary"
-                                className="h-5 shrink-0 px-1.5 text-[10px] font-bold"
+                                className="h-5 shrink-0 px-1.5 text-3xs font-bold"
                               >
                                 Saat ini
                               </Badge>
@@ -5248,14 +5286,14 @@ export default function App() {
                             {item.isCurrentDest && (
                               <Badge
                                 variant="default"
-                                className="h-5 shrink-0 px-1.5 text-[10px] font-bold"
+                                className="h-5 shrink-0 px-1.5 text-3xs font-bold"
                               >
                                 Tujuan
                               </Badge>
                             )}
 
                             <span
-                              className={`shrink-0 text-[11.5px] tabular-nums ${
+                              className={`shrink-0 text-xs tabular-nums ${
                                 item.isPassed
                                   ? "text-muted-foreground"
                                   : item.isCurrentDest
@@ -5329,7 +5367,7 @@ export default function App() {
           </DialogHeader>
 
           <div className="ptj-scroll min-h-0 flex-1 overflow-y-auto px-5 py-3.5">
-            <p className="mb-2 text-[11px] font-bold tracking-wide text-muted-foreground uppercase">
+            <p className="mb-2 text-2xs font-bold tracking-wide text-muted-foreground uppercase">
               Daftar perhentian
             </p>
             <ol className="divide-y divide-border/50 overflow-hidden rounded-2xl border border-border/80 bg-card">
@@ -5514,7 +5552,7 @@ export default function App() {
                 <div key={src.title} className="space-y-1 p-3">
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <span className="font-semibold text-foreground">{src.title}</span>
-                    <Badge variant="secondary" className="text-[11px] font-medium">
+                    <Badge variant="secondary" className="text-2xs font-medium">
                       {src.badge}
                     </Badge>
                   </div>

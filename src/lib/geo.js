@@ -100,3 +100,36 @@ export function snapPointToPolylines(
     rawLng,
   };
 }
+
+/**
+ * Hitung sudut kompas (0–360° searah jarum jam dari Utara) dari titik `a` ke titik `b`.
+ * Sesuai konvensi `icon-rotate` MapLibre ketika ikon kanvas mengarah ke Utara (atas).
+ */
+export function computeBearingDeg(a, b) {
+  if (
+    !a ||
+    !b ||
+    !Number.isFinite(a.lat) ||
+    !Number.isFinite(a.lng) ||
+    !Number.isFinite(b.lat) ||
+    !Number.isFinite(b.lng)
+  ) {
+    return null;
+  }
+  if (Math.hypot(b.lat - a.lat, b.lng - a.lng) < 1e-7) return null;
+  const lat1 = (a.lat * Math.PI) / 180;
+  const lat2 = (b.lat * Math.PI) / 180;
+  const dLng = ((b.lng - a.lng) * Math.PI) / 180;
+  const y = Math.sin(dLng) * Math.cos(lat2);
+  const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng);
+  if (x === 0 && y === 0) return null;
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+}
+
+export function formatDistanceLabel(meters) {
+  if (!Number.isFinite(meters)) return "";
+  if (meters >= 1000) {
+    return `~${(meters / 1000).toFixed(1).replace(".", ",")} km`;
+  }
+  return `~${meters} m`;
+}
