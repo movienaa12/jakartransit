@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { createTransitMap, find3DBuildingBeforeId, parseMapHash } from "./map.js";
+import { createTransitMap, find3DBuildingBeforeId, parseMapHash, unwrapAngleDeg } from "./map.js";
 import { filterTransitData } from "./transit.js";
 
 const rawData = JSON.parse(
@@ -485,18 +485,25 @@ test("find3DBuildingBeforeId inserts 3D buildings after flat buildings and roads
   assert.equal(find3DBuildingBeforeId(minimalLayers), "plang-lines-casing");
 });
 
-test("set3D zooms to >=15 in one easeTo, preserves target pitch during GPS follow, respects reduced motion, and dragstart ignores programmatic moves", async () => {
+test("set3D zooms to >=15 in one easeTo, preserves target pitch during GPS follow, respects reactive reduced motion, and dragstart ignores programmatic moves", async () => {
   const prevWindow = globalThis.window;
   const prevDocument = globalThis.document;
   const prevGetComputedStyle = globalThis.getComputedStyle;
   const prevRaf = globalThis.requestAnimationFrame;
   const prevCancelRaf = globalThis.cancelAnimationFrame;
 
-  let reducedMotion = false;
+  const rmListeners = new Set();
+  const rmMq = {
+    matches: false,
+    addEventListener(type, fn) {
+      if (type === "change") rmListeners.add(fn);
+    },
+    removeEventListener(type, fn) {
+      if (type === "change") rmListeners.delete(fn);
+    },
+  };
   globalThis.window = {
-    matchMedia: (q) => ({
-      matches: q.includes("prefers-reduced-motion") ? reducedMotion : false,
-    }),
+    matchMedia: (q) => (q.includes("prefers-reduced-motion") ? rmMq : { matches: false }),
   };
   globalThis.document = {
     documentElement: makeElement(),
@@ -522,6 +529,7 @@ test("set3D zooms to >=15 in one easeTo, preserves target pitch during GPS follo
       },
     });
     for (const fn of stats.handlers.get("style.load") || []) fn();
+    assert.equal(rmListeners.size, 1);
 
     // Zoom awal 11 -> set3D(true) menaikkan zoom ke 15 dalam satu easeTo bersama pitch 52
     api.set3D(true);
@@ -531,8 +539,9 @@ test("set3D zooms to >=15 in one easeTo, preserves target pitch during GPS follo
     api.showUserLocation(-6.2, 106.82, 15, { follow: true, trackingActive: true });
     assert.equal(stats.easeToCalls.at(-1).pitch, 52);
 
-    // prefers-reduced-motion aktif -> durasi 0ms; set3D(false) tidak memaksa zoom keluar
-    reducedMotion = true;
+    // prefers-reduced-motion berubah reaktif -> durasi 0ms; set3D(false) tidak memaksa zoom keluar
+    rmMq.matches = true;
+    for (const fn of rmListeners) fn({ matches: true });
     api.set3D(false);
     assert.deepEqual(stats.easeToCalls.at(-1), { pitch: 0, bearing: 0, duration: 0 });
     assert.equal("zoom" in stats.easeToCalls.at(-1), false);
@@ -542,6 +551,120 @@ test("set3D zooms to >=15 in one easeTo, preserves target pitch during GPS follo
     assert.equal(dragStarts, 0);
     for (const fn of stats.handlers.get("dragstart") || []) fn({ originalEvent: { type: "mousedown" } });
     assert.equal(dragStarts, 1);
+
+    api.destroy();
+    assert.equal(rmListeners.size, 0, "destroy must detach reduced-motion change listener");
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+    globalThis.getComputedStyle = prevGetComputedStyle;
+    globalThis.requestAnimationFrame = prevRaf;
+    globalThis.cancelAnimationFrame = prevCancelRaf;
+  }
+});
+
+test("unwrapAngleDeg unwraps shortest rotation across 0/360 and route markers + GPS heading cone work across rotate and basemap change", async () => {
+  assert.equal(unwrapAngleDeg(359, 1), 361);
+  assert.equal(unwrapAngleDeg(1, 359), -1);
+  assert.equal(unwrapAngleDeg(-179, 179), -181);
+
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  const prevGetComputedStyle = globalThis.getComputedStyle;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevCancelRaf = globalThis.cancelAnimationFrame;
+
+  const headingEl = { style: {} };
+  const makeTestEl = () => {
+    const el = makeElement();
+    const listeners = new Map();
+    el.addEventListener = (type, fn) => {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    };
+    el.dispatch = (type, ev = {}) => {
+      for (const fn of listeners.get(type) || []) fn({ stopPropagation() {}, preventDefault() {}, ...ev });
+    };
+    el.querySelector = (sel) => (sel === ".ptj-gps-heading" ? headingEl : null);
+    return el;
+  };
+
+  globalThis.window = { matchMedia: () => ({ matches: false }) };
+  globalThis.document = {
+    documentElement: makeTestEl(),
+    createElement: () => makeTestEl(),
+  };
+  globalThis.getComputedStyle = () => ({ getPropertyValue: () => "rgb(15, 23, 42)" });
+  globalThis.requestAnimationFrame = (fn) => {
+    fn();
+    return 1;
+  };
+  globalThis.cancelAnimationFrame = () => {};
+
+  const { mock, stats } = createMockMapLibre();
+  let mapInstance = null;
+  const OrigMap = mock.Map;
+  mock.Map = class extends OrigMap {
+    constructor(opts) {
+      super(opts);
+      mapInstance = this;
+    }
+  };
+  const container = makeTestEl();
+  const selectedStations = [];
+
+  try {
+    const api = await createTransitMap(container, prodData, {
+      initialBasemap: "light",
+      maplibregl: mock,
+      onSelectStation: (id) => selectedStations.push(id),
+    });
+    for (const fn of stats.handlers.get("style.load") || []) fn();
+
+    // GPS heading relatif terhadap bearing peta + unwrap melintasi utara + tetap 1 marker setelah ganti basemap
+    mapInstance._bearing = 90;
+    api.showUserLocation(-6.2, 106.82, 15, { follow: false, heading: 90 });
+    assert.equal(headingEl.style.transform, "rotate(0deg)");
+
+    api.showUserLocation(-6.2, 106.82, 15, { follow: false, heading: 89 });
+    assert.equal(headingEl.style.transform, "rotate(-1deg)");
+
+    mapInstance._bearing = 0;
+    for (const fn of stats.handlers.get("rotate") || []) fn();
+    assert.equal(headingEl.style.transform, "rotate(89deg)");
+
+    api.setBasemap("dark");
+    stats.sources.clear();
+    stats.layers.clear();
+    for (const fn of stats.handlers.get("style.load") || []) fn();
+    const gpsMarkers = [...stats.mountedMarkers].filter((m) => m.element?.className === "ptj-gps-marker");
+    assert.equal(gpsMarkers.length, 1, "must keep exactly one .ptj-gps-marker after basemap switch");
+
+    // Marker asal & tujuan rute harus bisa diakses lewat keyboard (role=button, tabindex=0, Enter/Space)
+    const mrtLine = prodData.lines.find((l) => l.id === "mrt-ns" || l.mode === "mrt");
+    const stById = Object.fromEntries(prodData.stations.map((s) => [s.id, s]));
+    const stops = (mrtLine.stations || []).slice(0, 4).map((id) => stById[id]).filter(Boolean);
+    api.highlightRoute(
+      {
+        from: stops[0],
+        to: stops[stops.length - 1],
+        departTime: "08:00",
+        arriveTime: "08:12",
+        legs: [{ type: "ride", line: mrtLine, stops }],
+      },
+      { fit: false }
+    );
+    const originMarker = [...stats.mountedMarkers].find((m) => m.element?.className === "ptj-route-origin-wrap");
+    const destMarker = [...stats.mountedMarkers].find((m) => m.element?.className === "ptj-route-dest-wrap");
+    assert.equal(originMarker.element.attributes.role, "button");
+    assert.equal(originMarker.element.attributes.tabindex, "0");
+    assert.ok(originMarker.element.attributes["aria-label"]?.includes(stops[0].name));
+    assert.equal(destMarker.element.attributes.role, "button");
+    assert.equal(destMarker.element.attributes.tabindex, "0");
+
+    originMarker.element.dispatch("keydown", { key: "Enter" });
+    destMarker.element.dispatch("keydown", { key: " " });
+    assert.deepEqual(selectedStations, [stops[0].id, stops[stops.length - 1].id]);
 
     api.destroy();
   } finally {

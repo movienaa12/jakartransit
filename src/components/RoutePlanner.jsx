@@ -781,14 +781,32 @@ export function HubTransitSwipeCard({
 }) {
   const [activeIdx, setActiveIdx] = useState(0);
   const trackRef = useRef(null);
+  const scrollLockRef = useRef({ locked: false, timer: null, onEnd: null });
+
+  const releaseScrollLock = () => {
+    const lock = scrollLockRef.current;
+    if (lock.timer !== null) {
+      clearTimeout(lock.timer);
+      lock.timer = null;
+    }
+    if (lock.onEnd && trackRef.current) {
+      trackRef.current.removeEventListener("scrollend", lock.onEnd);
+    }
+    lock.onEnd = null;
+    lock.locked = false;
+  };
+
+  useEffect(() => releaseScrollLock, []);
 
   useEffect(() => {
+    releaseScrollLock();
     setActiveIdx(0);
     if (trackRef.current) trackRef.current.scrollLeft = 0;
   }, [station?.id]);
 
   useEffect(() => {
     if (activeIdx >= groups.length && groups.length > 0) {
+      releaseScrollLock();
       setActiveIdx(0);
       if (trackRef.current) trackRef.current.scrollLeft = 0;
     }
@@ -807,6 +825,14 @@ export function HubTransitSwipeCard({
     const reduceMotion =
       typeof window !== "undefined" &&
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    releaseScrollLock();
+    if (!reduceMotion) {
+      const onEnd = () => releaseScrollLock();
+      scrollLockRef.current.locked = true;
+      scrollLockRef.current.onEnd = onEnd;
+      el.addEventListener("scrollend", onEnd, { once: true });
+      scrollLockRef.current.timer = setTimeout(releaseScrollLock, 450);
+    }
     el.scrollTo({
       left: idx * el.clientWidth,
       behavior: reduceMotion ? "auto" : "smooth",
@@ -814,6 +840,7 @@ export function HubTransitSwipeCard({
   };
 
   const handleTrackScroll = () => {
+    if (scrollLockRef.current.locked) return;
     const el = trackRef.current;
     if (!el || el.clientWidth <= 0) return;
     const nextIdx = Math.max(0, Math.min(groups.length - 1, Math.round(el.scrollLeft / el.clientWidth)));

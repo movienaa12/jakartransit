@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -1308,6 +1308,17 @@ export function StationDetailPanel({
   const [allPeriod, setAllPeriod] = useState("all"); // "all" | "pagi" | "siang" | "sore" | "malam"
   const [expandedRowKey, setExpandedRowKey] = useState(null);
   const [showPlatformGuide, setShowPlatformGuide] = useState(false);
+  const selectedAllTripRef = useRef(null);
+
+  useEffect(() => {
+    if (boardTab !== "all" || !expandedRowKey?.startsWith("all-")) return;
+    const el = selectedAllTripRef.current;
+    if (!el || typeof el.scrollIntoView !== "function") return;
+    const reduced =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    el.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "nearest" });
+  }, [boardTab, expandedRowKey]);
 
   useEffect(() => {
     setShowAllCodes(false);
@@ -2254,7 +2265,10 @@ export function StationDetailPanel({
                           )}
 
                           {activeRow && (
-                            <div className="rounded-2xl bg-muted/40 px-3 py-2.5">
+                            <div
+                              ref={selectedAllTripRef}
+                              className="rounded-2xl bg-muted/40 px-3 py-2.5"
+                            >
                               <div className="mb-1.5 space-y-1">
                                 <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-foreground">
                                   <span>Berakhir di {activeRow.dest || g.dest}</span>

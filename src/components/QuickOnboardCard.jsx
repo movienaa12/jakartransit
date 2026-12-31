@@ -132,15 +132,32 @@ export default function QuickOnboardCard({
   const [filterQuery, setFilterQuery] = useState("");
   const listRef = useRef(null);
   const chromeSwipeRef = useRef(null);
+  const snapTimerRef = useRef(null);
   const wheelLockRef = useRef(0);
   const firstSlideId = slides[0]?.station?.id || "";
 
+  const clearDragStyle = () => {
+    if (snapTimerRef.current !== null) {
+      clearTimeout(snapTimerRef.current);
+      snapTimerRef.current = null;
+    }
+    const el = listRef.current;
+    if (el) {
+      el.style.transform = "";
+      el.style.transition = "";
+    }
+  };
+
+  useEffect(() => clearDragStyle, []);
+
   useEffect(() => {
+    clearDragStyle();
     setSlideIdx(0);
   }, [firstSlideId, slides.length, modeFilter]);
 
   useEffect(() => {
     if (!quickOnboard?.open) {
+      clearDragStyle();
       setShowManualStation(false);
       setManualQuery("");
       setFilterQuery("");
@@ -213,24 +230,78 @@ export default function QuickOnboardCard({
     if (listRef.current) listRef.current.scrollTop = 0;
   };
 
-  // Pointer Events: jalan untuk sentuhan, mouse (DevTools Responsive), dan pen.
+  // Pointer Events: jalan untuk sentuhan, mouse (DevTools Responsive), dan pen dengan geseran visual real-time.
+  const snapBackDragStyle = () => {
+    const el = listRef.current;
+    if (!el || !el.style.transform) {
+      clearDragStyle();
+      return;
+    }
+    const reduced =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (reduced) {
+      clearDragStyle();
+      return;
+    }
+    el.style.transition = "transform 160ms ease-out";
+    el.style.transform = "translate3d(0px, 0, 0)";
+    if (snapTimerRef.current !== null) clearTimeout(snapTimerRef.current);
+    snapTimerRef.current = setTimeout(clearDragStyle, 170);
+  };
+
   const handleSwipePointerDown = (e) => {
+    if (slides.length <= 1 || isManualMode) return;
     if (e.pointerType === "mouse" && e.button !== 0) return;
-    chromeSwipeRef.current = { x: e.clientX, y: e.clientY, swiped: false };
+    clearDragStyle();
+    chromeSwipeRef.current = {
+      id: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      axis: null,
+      swiped: false,
+    };
+  };
+
+  const handleSwipePointerMove = (e) => {
+    const start = chromeSwipeRef.current;
+    if (!start || start.id !== e.pointerId || slides.length <= 1 || isManualMode) return;
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+    if (!start.axis) {
+      if (Math.hypot(dx, dy) < 8) return;
+      start.axis = Math.abs(dx) > Math.abs(dy) * 1.25 ? "h" : "v";
+    }
+    if (start.axis !== "h") return;
+    const el = listRef.current;
+    if (!el) return;
+    const atEdge = (safeIdx === 0 && dx > 0) || (safeIdx === slides.length - 1 && dx < 0);
+    const visualDx = atEdge ? dx * 0.28 : Math.max(-110, Math.min(110, dx));
+    el.style.transition = "none";
+    el.style.transform = `translate3d(${Math.round(visualDx)}px, 0, 0)`;
   };
 
   const handleSwipePointerUp = (e) => {
     const start = chromeSwipeRef.current;
-    if (!start || slides.length <= 1) return;
+    if (!start || start.id !== e.pointerId || slides.length <= 1) return;
     const dx = e.clientX - start.x;
     const dy = e.clientY - start.y;
-    if (Math.abs(dx) < 36 || Math.abs(dx) <= Math.abs(dy) * 1.3) {
-      chromeSwipeRef.current = null;
+    const targetIdx = dx < 0 ? safeIdx + 1 : safeIdx - 1;
+    const canSwitch = targetIdx >= 0 && targetIdx < slides.length;
+    if (Math.abs(dx) < 36 || Math.abs(dx) <= Math.abs(dy) * 1.3 || !canSwitch) {
+      snapBackDragStyle();
+      chromeSwipeRef.current = start.axis === "h" ? { ...start, swiped: true } : null;
       return;
     }
     // Tandai swipe agar klik di baris koridor tidak ikut memulai tracking.
     chromeSwipeRef.current = { ...start, swiped: true };
-    goToSlide(dx < 0 ? safeIdx + 1 : safeIdx - 1);
+    clearDragStyle();
+    goToSlide(targetIdx);
+  };
+
+  const handleSwipePointerCancel = () => {
+    snapBackDragStyle();
+    chromeSwipeRef.current = null;
   };
 
   const handleSwipeClickCapture = (e) => {
@@ -258,10 +329,9 @@ export default function QuickOnboardCard({
       role="region"
       aria-label="Sudah di transportasi"
       onPointerDown={handleSwipePointerDown}
+      onPointerMove={handleSwipePointerMove}
       onPointerUp={handleSwipePointerUp}
-      onPointerCancel={() => {
-        chromeSwipeRef.current = null;
-      }}
+      onPointerCancel={handleSwipePointerCancel}
       onClickCapture={handleSwipeClickCapture}
       onWheel={handleSwipeWheel}
       className="flex max-h-[min(46dvh,370px)] flex-col gap-0 overflow-hidden rounded-3xl border border-border/80 bg-card/95 py-0 shadow-lg ring-0 backdrop-blur-md"

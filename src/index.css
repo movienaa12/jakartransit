@@ -990,11 +990,17 @@
   color: var(--muted-foreground);
 }
 
-.station-marker:focus:not(:focus-visible) {
+.station-marker:focus:not(:focus-visible),
+.ptj-route-transfer-wrap:focus:not(:focus-visible),
+.ptj-route-origin-wrap:focus:not(:focus-visible),
+.ptj-route-dest-wrap:focus:not(:focus-visible) {
   outline: none;
 }
 
-.station-marker:focus-visible {
+.station-marker:focus-visible,
+.ptj-route-transfer-wrap:focus-visible,
+.ptj-route-origin-wrap:focus-visible,
+.ptj-route-dest-wrap:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
   border-radius: 999px;
@@ -1369,12 +1375,17 @@
   .station-marker,
   .ptj-stn,
   .ptj-map-icon,
-  .ptj-popup-ring {
+  .ptj-popup-ring,
+  .ptj-route-transfer,
+  .ptj-gps-heading {
     transition: none !important;
   }
 
   .animate-spin,
   .animate-ping,
+  .animate-pulse,
+  .animate-in,
+  .animate-out,
   .ptj-gps-pulse {
     animation: none !important;
   }
@@ -1405,7 +1416,7 @@
   height: 24px;
   margin-left: -12px;
   transform-origin: 50% 22px;
-  transition: transform 0.2s ease, opacity 0.2s ease;
+  transition: opacity 0.2s ease;
   opacity: 0;
 }
 

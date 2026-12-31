@@ -237,7 +237,10 @@ export function buildSimulationTrack(route, fareEstimate = null) {
       if (leg.from) stopDists.push({ station: leg.from, dist: startDist });
       if (leg.to) stopDists.push({ station: leg.to, dist: totalDist });
     } else if (leg.type === "ride" && leg.stops?.length) {
-      const pathPts = extractLegPath(leg.line, leg.stops);
+      const pathPts = extractLegPath(leg.line, leg.stops, {
+        directionId: leg.directionId ?? null,
+        pathIdx: leg.pathIdx ?? null,
+      });
       if (pathPts?.length >= 2) {
         for (const [lat, lng] of pathPts) pushPt(lat, lng);
       } else {

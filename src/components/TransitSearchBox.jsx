@@ -188,10 +188,8 @@ export default function TransitSearchBox({
                       idx === activeIdx ? "bg-accent text-accent-foreground" : "hover:bg-muted/70"
                     }`}
                     onMouseEnter={() => setActiveIdx(idx)}
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      pick(item);
-                    }}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => pick(item)}
                   >
                     {item.type === "station" && item.codes?.length > 0 ? (
                       <StationRingCluster codes={item.codes} size="sm" muted={isInactive} />

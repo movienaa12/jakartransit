@@ -151,6 +151,14 @@ async function loadMapLibre() {
   return maplibregl;
 }
 
+// Buka bungkus sudut rotasi lewat delta terpendek agar ikon kompas/heading tidak berputar balik 358° saat melintasi utara.
+export function unwrapAngleDeg(prevDeg, targetDeg) {
+  if (!Number.isFinite(targetDeg)) return Number.isFinite(prevDeg) ? prevDeg : 0;
+  if (!Number.isFinite(prevDeg)) return targetDeg;
+  const delta = ((((targetDeg - prevDeg) % 360) + 540) % 360) - 180;
+  return prevDeg + delta;
+}
+
 // Pilih titik sisip layer gedung 3D setelah poligon bangunan 2D & jalan, sebelum label tempat/jalan dan layer transit.
 export function find3DBuildingBeforeId(layers = []) {
   if (!Array.isArray(layers) || layers.length === 0) return undefined;
@@ -198,10 +206,18 @@ export async function createTransitMap(container, data, callbacks = {}) {
   const maplibregl = callbacks.maplibregl || (await loadMapLibre());
   if (!maplibregl) return null;
 
-  const isReducedMotion = () =>
-    Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+  const reducedMotionMq = window.matchMedia?.("(prefers-reduced-motion: reduce)") || null;
+  let reduceMotion = Boolean(reducedMotionMq?.matches);
+  const onReducedMotionChange = (e) => {
+    reduceMotion = Boolean(e?.matches);
+  };
+  if (reducedMotionMq?.addEventListener) {
+    reducedMotionMq.addEventListener("change", onReducedMotionChange);
+  } else if (reducedMotionMq?.addListener) {
+    reducedMotionMq.addListener(onReducedMotionChange);
+  }
   const isMobile = () => window.matchMedia("(max-width: 767px)").matches;
-  const animMs = (ms) => (isReducedMotion() ? 0 : ms);
+  const animMs = (ms) => (reduceMotion ? 0 : ms);
 
   const initialBasemap = BASEMAPS[callbacks.initialBasemap] ? callbacks.initialBasemap : "light";
   let currentData = data;
@@ -217,6 +233,8 @@ export async function createTransitMap(container, data, callbacks = {}) {
   let userLocState = null;
   let userLocationMarker = null;
   let userLocationEl = null;
+  let userLocationHeadingEl = null;
+  let unwrappedGpsHeadingDeg = null;
   let lastViewIs3D = false;
   let lastViewBearing = 0;
   let targetPitch = 0;
@@ -1019,12 +1037,27 @@ export async function createTransitMap(container, data, callbacks = {}) {
     return built.derivedHeading;
   }
 
+  function syncUserLocationHeading() {
+    if (!userLocationHeadingEl) return;
+    if (userLocState && Number.isFinite(userLocState.heading)) {
+      const relTarget = userLocState.heading - (map.getBearing?.() || 0);
+      unwrappedGpsHeadingDeg = unwrapAngleDeg(unwrappedGpsHeadingDeg, relTarget);
+      userLocationHeadingEl.style.opacity = "1";
+      userLocationHeadingEl.style.transform = `rotate(${Math.round(unwrappedGpsHeadingDeg)}deg)`;
+    } else {
+      unwrappedGpsHeadingDeg = null;
+      userLocationHeadingEl.style.opacity = "0";
+    }
+  }
+
   function syncUserLocationMarker() {
     if (!userLocState) {
       if (userLocationMarker) {
         userLocationMarker.remove();
         userLocationMarker = null;
         userLocationEl = null;
+        userLocationHeadingEl = null;
+        unwrappedGpsHeadingDeg = null;
       }
       return;
     }
@@ -1039,6 +1072,7 @@ export async function createTransitMap(container, data, callbacks = {}) {
         <span class="ptj-gps-core" aria-hidden="true"></span>
       `;
       userLocationEl = el;
+      userLocationHeadingEl = el.querySelector(".ptj-gps-heading");
       userLocationMarker = new maplibregl.Marker({ element: el, anchor: "center" })
         .setLngLat([userLocState.lng, userLocState.lat])
         .addTo(map);
@@ -1046,15 +1080,7 @@ export async function createTransitMap(container, data, callbacks = {}) {
       userLocationMarker.setLngLat([userLocState.lng, userLocState.lat]);
     }
     userLocationEl.classList.toggle("is-low-accuracy", Boolean(userLocState.lowAccuracy));
-    const headingEl = userLocationEl.querySelector(".ptj-gps-heading");
-    if (headingEl) {
-      if (Number.isFinite(userLocState.heading)) {
-        headingEl.style.opacity = "1";
-        headingEl.style.transform = `rotate(${Math.round(userLocState.heading)}deg)`;
-      } else {
-        headingEl.style.opacity = "0";
-      }
-    }
+    syncUserLocationHeading();
   }
 
   function syncUserLocationSource() {
@@ -1889,7 +1915,10 @@ export async function createTransitMap(container, data, callbacks = {}) {
     if (e?.originalEvent) targetPitch = map.getPitch() >= 15 ? map.getPitch() : 0;
     emitViewChange();
   });
-  map.on("rotate", emitViewChange);
+  map.on("rotate", () => {
+    syncUserLocationHeading();
+    emitViewChange();
+  });
   map.on("moveend", emitViewChange);
   map.on("dragstart", (e) => {
     if (e?.originalEvent) {
@@ -2221,16 +2250,26 @@ export async function createTransitMap(container, data, callbacks = {}) {
       el.className = "ptj-route-transfer-wrap";
       el.style.zIndex = "100";
       el.style.cursor = "pointer";
+      el.setAttribute("role", "button");
+      el.setAttribute("tabindex", "0");
       el.innerHTML = `<div class="ptj-route-transfer"><span class="ptj-route-transfer-dot" style="background:var(${tp.fromVis.varName})"></span><span class="ptj-route-transfer-dot" style="background:var(${tp.toVis.varName})"></span></div>`;
       const walkTxt = tp.walkMeters > 0 ? ` · jalan ~${tp.walkMeters} m` : "";
       const tipText = `Transit: ${tp.station.name} (${tp.fromVis.code || ""} → ${tp.toVis.code || ""})${walkTxt}`;
+      el.setAttribute("aria-label", tipText);
+      const activateTransfer = (ev) => {
+        ev.stopPropagation();
+        callbacks.onSelectStation?.(tp.station.id, { fromMap: true });
+      };
       el.addEventListener("mouseenter", () =>
         showHoverTooltip([tp.station.lng, tp.station.lat], tipText)
       );
       el.addEventListener("mouseleave", hideHoverTooltip);
-      el.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        callbacks.onSelectStation?.(tp.station.id, { fromMap: true });
+      el.addEventListener("click", activateTransfer);
+      el.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          activateTransfer(ev);
+        }
       });
       routeMarkers.push(
         new maplibregl.Marker({ element: el, anchor: "center" })
@@ -2244,6 +2283,12 @@ export async function createTransitMap(container, data, callbacks = {}) {
     startEl.className = "ptj-route-origin-wrap";
     startEl.style.zIndex = "110";
     startEl.style.cursor = "pointer";
+    startEl.setAttribute("role", "button");
+    startEl.setAttribute("tabindex", "0");
+    startEl.setAttribute(
+      "aria-label",
+      `Asal: ${route.from.name}${route.departTime ? `, berangkat ${route.departTime}` : ""}`
+    );
     startEl.innerHTML = `
       <div class="ptj-route-origin">
         <span class="ptj-route-origin-halo"></span>
@@ -2254,9 +2299,16 @@ export async function createTransitMap(container, data, callbacks = {}) {
           route.departTime ? `<span class="ptj-rc-time">${escapeHtml(route.departTime)}</span>` : ""
         }
       </div>`;
-    startEl.addEventListener("click", (ev) => {
+    const activateStart = (ev) => {
       ev.stopPropagation();
       callbacks.onSelectStation?.(route.from.id, { fromMap: true });
+    };
+    startEl.addEventListener("click", activateStart);
+    startEl.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        activateStart(ev);
+      }
     });
     routeMarkers.push(
       new maplibregl.Marker({ element: startEl, anchor: "center" })
@@ -2269,6 +2321,12 @@ export async function createTransitMap(container, data, callbacks = {}) {
     endEl.className = "ptj-route-dest-wrap";
     endEl.style.zIndex = "115";
     endEl.style.cursor = "pointer";
+    endEl.setAttribute("role", "button");
+    endEl.setAttribute("tabindex", "0");
+    endEl.setAttribute(
+      "aria-label",
+      `Tujuan: ${route.to.name}${route.arriveTime ? `, tiba sekitar ${route.arriveTime}` : ""}`
+    );
     endEl.innerHTML = `
       <div class="ptj-route-dest">
         <svg viewBox="0 0 28 36" fill="none" aria-hidden="true">
@@ -2281,9 +2339,16 @@ export async function createTransitMap(container, data, callbacks = {}) {
           route.arriveTime ? `<span class="ptj-rc-time">~${escapeHtml(route.arriveTime)}</span>` : ""
         }
       </div>`;
-    endEl.addEventListener("click", (ev) => {
+    const activateEnd = (ev) => {
       ev.stopPropagation();
       callbacks.onSelectStation?.(route.to.id, { fromMap: true });
+    };
+    endEl.addEventListener("click", activateEnd);
+    endEl.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        activateEnd(ev);
+      }
     });
     routeMarkers.push(
       new maplibregl.Marker({ element: endEl, anchor: "bottom" })
@@ -2417,6 +2482,11 @@ export async function createTransitMap(container, data, callbacks = {}) {
     zoomOut: () => map.zoomOut({ duration: animMs(250) }),
     invalidateSize: () => map.resize(),
     destroy: () => {
+      if (reducedMotionMq?.removeEventListener) {
+        reducedMotionMq.removeEventListener("change", onReducedMotionChange);
+      } else if (reducedMotionMq?.removeListener) {
+        reducedMotionMq.removeListener(onReducedMotionChange);
+      }
       pendingMouseEvent = null;
       if (mouseRafId) {
         cancelAnimationFrame(mouseRafId);

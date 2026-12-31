@@ -70,7 +70,7 @@ import RoutePlanner, {
 } from "@/components/RoutePlanner.jsx";
 import NearbyRadarCard from "@/components/NearbyRadarCard.jsx";
 import QuickOnboardCard from "@/components/QuickOnboardCard.jsx";
-import { createTransitMap, parseMapHash } from "@/lib/map.js";
+import { createTransitMap, parseMapHash, unwrapAngleDeg } from "@/lib/map.js";
 import {
   applyScheduleDepartureClick,
   applyTrackingBranchOption,
@@ -333,15 +333,16 @@ function ModeFilterPills({ mode, onChange, elevated = false }) {
 
 function MapCompassResetControl({ is3D, bearingRef, onReset }) {
   const [rotated, setRotated] = useState(false);
-  const lastBearingRef = useRef(0);
+  const lastAngleRef = useRef(0);
   const iconRef = useRef(null);
 
   useEffect(() => {
     const updateBearing = (nextBearing) => {
       const deg = nextBearing || 0;
-      lastBearingRef.current = deg;
+      const unwrapped = unwrapAngleDeg(lastAngleRef.current, -deg);
+      lastAngleRef.current = unwrapped;
       if (iconRef.current) {
-        iconRef.current.style.transform = `rotate(${-deg}deg)`;
+        iconRef.current.style.transform = `rotate(${Math.round(unwrapped)}deg)`;
       }
       const nextRotated = Math.abs(deg) > 1;
       setRotated((prev) => (prev === nextRotated ? prev : nextRotated));
@@ -355,7 +356,7 @@ function MapCompassResetControl({ is3D, bearingRef, onReset }) {
   const visible = is3D || rotated;
   useEffect(() => {
     if (visible && iconRef.current) {
-      iconRef.current.style.transform = `rotate(${-lastBearingRef.current}deg)`;
+      iconRef.current.style.transform = `rotate(${Math.round(lastAngleRef.current)}deg)`;
     }
   }, [visible]);
 
@@ -375,8 +376,8 @@ function MapCompassResetControl({ is3D, bearingRef, onReset }) {
       >
         <Compass
           ref={iconRef}
-          className="size-4 transition-transform duration-150"
-          style={{ transform: `rotate(${-lastBearingRef.current}deg)` }}
+          className="size-4"
+          style={{ transform: `rotate(${Math.round(lastAngleRef.current)}deg)` }}
           aria-hidden="true"
         />
       </Button>
@@ -764,14 +765,17 @@ export default function App() {
   const [locatingOrigin, setLocatingOrigin] = useState(false);
   const [mapReady, setMapReady] = useState(false);
   const [mapError, setMapError] = useState("");
-  const [sheetDragY, setSheetDragY] = useState(0);
 
   const mapContainerRef = useRef(null);
   const mapApiRef = useRef(null);
   const stationSearchRef = useRef(null);
   const lineSearchRef = useRef(null);
   const scrollAreaRef = useRef(null);
-  const sheetDragStartRef = useRef(null);
+  const sheetRef = useRef(null);
+  const sheetDragRef = useRef(null);
+  const mapStyleDialogRef = useRef(null);
+  const mapStyleTriggerRef = useRef(null);
+  const wasMapStyleOpenRef = useRef(false);
   const mapResizeTimerRef = useRef(null);
   const focusTimerRef = useRef(null);
 
@@ -780,25 +784,80 @@ export default function App() {
     mapResizeTimerRef.current = setTimeout(() => mapApiRef.current?.invalidateSize(), 300);
   }, []);
 
-  const handleSheetTouchStart = (e) => {
+  const clearSheetDragStyle = useCallback(() => {
+    const el = sheetRef.current;
+    if (!el) return;
+    el.style.transform = "";
+    el.style.transition = "";
+  }, []);
+
+  useEffect(() => {
+    sheetDragRef.current = null;
+    clearSheetDragStyle();
+  }, [sheetOpen, isMobile, clearSheetDragStyle]);
+
+  useEffect(() => clearSheetDragStyle, [clearSheetDragStyle]);
+
+  const handleSheetPointerDown = (e) => {
     if (!isMobile || !sheetOpen) return;
-    sheetDragStartRef.current = e.touches[0]?.clientY ?? null;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    // Jangan ganggu klik tombol aksi header selain handle tarik.
+    if (e.target?.closest?.("button:not([data-sheet-handle])")) return;
+    sheetDragRef.current = {
+      id: e.pointerId,
+      startY: e.clientY,
+      lastY: e.clientY,
+      lastTime: performance.now(),
+      velocityY: 0,
+      dy: 0,
+      moved: false,
+      swiped: false,
+    };
+    e.currentTarget.setPointerCapture?.(e.pointerId);
   };
 
-  const handleSheetTouchMove = (e) => {
-    if (sheetDragStartRef.current === null) return;
-    const dy = (e.touches[0]?.clientY ?? sheetDragStartRef.current) - sheetDragStartRef.current;
-    if (dy > 0) setSheetDragY(dy);
+  const handleSheetPointerMove = (e) => {
+    const drag = sheetDragRef.current;
+    if (!drag || drag.id !== e.pointerId) return;
+    const now = performance.now();
+    const dt = now - drag.lastTime;
+    if (dt >= 4) {
+      drag.velocityY = (e.clientY - drag.lastY) / dt;
+      drag.lastY = e.clientY;
+      drag.lastTime = now;
+    }
+    const dy = e.clientY - drag.startY;
+    drag.dy = dy;
+    if (!drag.moved) {
+      if (Math.abs(dy) < 4) return;
+      drag.moved = true;
+    }
+    const el = sheetRef.current;
+    if (!el) return;
+    el.style.transition = "none";
+    el.style.transform = dy > 0 ? `translateY(${Math.round(dy)}px)` : "translateY(0px)";
   };
 
-  const handleSheetTouchEnd = () => {
-    if (sheetDragStartRef.current === null) return;
-    sheetDragStartRef.current = null;
-    if (sheetDragY > 70) {
+  const finishSheetDrag = (e, cancelled = false) => {
+    const drag = sheetDragRef.current;
+    if (!drag || (e && drag.id !== e.pointerId)) return;
+    e?.currentTarget?.releasePointerCapture?.(drag.id);
+    clearSheetDragStyle();
+    const shouldClose =
+      !cancelled && (drag.dy > 70 || (drag.dy > 24 && drag.velocityY > 0.45));
+    sheetDragRef.current = drag.moved ? { ...drag, id: null, swiped: true } : null;
+    if (shouldClose) {
       setSheetOpen(false);
       scheduleMapResize();
     }
-    setSheetDragY(0);
+  };
+
+  const handleSheetClickCapture = (e) => {
+    if (sheetDragRef.current?.swiped) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    sheetDragRef.current = null;
   };
 
   const lineById = useMemo(() => {
@@ -1799,9 +1858,13 @@ export default function App() {
       if (!sample) return null;
       simProgressRef.current = sample.progress;
 
-      // Haluskan rotasi kamera 3D dengan exponential damping shortest-angle
+      const reducedMotion =
+        typeof window !== "undefined" &&
+        Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+
+      // Haluskan rotasi kamera 3D dengan exponential damping shortest-angle (nonaktif saat reduced-motion)
       let camBearing = sample.bearing;
-      if (Number.isFinite(sample.bearing)) {
+      if (!reducedMotion && Number.isFinite(sample.bearing)) {
         if (!Number.isFinite(simBearingRef.current) || !instant) {
           simBearingRef.current = sample.bearing;
         } else {
@@ -1826,12 +1889,12 @@ export default function App() {
         follow: session.isFollowingMap,
         lowAccuracy: false,
         snapped: true,
-        duration: moveDuration,
-        pitch: 56,
-        bearing: camBearing,
-        heading: camBearing,
+        duration: reducedMotion ? 0 : moveDuration,
+        pitch: reducedMotion ? 0 : 56,
+        bearing: reducedMotion ? 0 : camBearing,
+        heading: Number.isFinite(camBearing) ? camBearing : sample.bearing,
         trackingActive: true,
-        instant,
+        instant: reducedMotion ? true : instant,
         ...simStopWin,
       });
 
@@ -1907,8 +1970,14 @@ export default function App() {
       setShowHudDetails(false);
       setTrainSwitchOpen(false);
       setHubTransitPreview(null);
+      const reducedMotion =
+        typeof window !== "undefined" &&
+        Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
       setActiveTrackingSession(session);
-      setIs3D(true);
+      setIs3D(!reducedMotion);
+      if (reducedMotion) {
+        mapApiRef.current?.set3D(false);
+      }
       if (isMobile) setSheetOpen(false);
       mapApiRef.current?.highlightRoute(session.route, { fit: false, trackingActive: true });
 
@@ -1922,7 +1991,12 @@ export default function App() {
         guidance: initialSample?.guidance || null,
       });
       applySimulationSample(0, { moveDuration: 600, forceHud: true });
-      showToast("Simulasi 3D dimulai (~40 dtk) · jeda otomatis di tiap transit", 3200);
+      showToast(
+        reducedMotion
+          ? "Simulasi dimulai (~40 dtk) · tampilan datar (reduced motion)"
+          : "Simulasi 3D dimulai (~40 dtk) · jeda otomatis di tiap transit",
+        3200
+      );
     },
     [is3D, isMobile, showToast, clearTrackingSnapshot, applySimulationSample]
   );
@@ -2891,8 +2965,25 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (e) => {
-      const tag = document.activeElement?.tagName;
-      if (e.key === "/" && tag !== "INPUT" && tag !== "TEXTAREA" && !e.metaKey && !e.ctrlKey) {
+      const activeEl = document.activeElement;
+      const tag = activeEl?.tagName;
+      const anyDialogOpen = aboutOpen || trainSwitchOpen || Boolean(hubTransitPreview);
+      const hasOpenRadixPopper = Boolean(
+        document.querySelector('[data-radix-popper-content-wrapper], [role="listbox"][data-state="open"]')
+      );
+      if (
+        e.key === "/" &&
+        !anyDialogOpen &&
+        !mapStyleOpen &&
+        !hasOpenRadixPopper &&
+        tag !== "INPUT" &&
+        tag !== "TEXTAREA" &&
+        tag !== "SELECT" &&
+        !activeEl?.isContentEditable &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey
+      ) {
         e.preventDefault();
         setSelectedLineId(null);
         setSelectedStationId(null);
@@ -2904,7 +2995,7 @@ export default function App() {
           requestAnimationFrame(() => stationSearchRef.current?.focus());
         }
       }
-      if (e.key === "Escape" && !aboutOpen) {
+      if (e.key === "Escape" && !anyDialogOpen && !hasOpenRadixPopper) {
         if (mapStyleOpen) {
           setMapStyleOpen(false);
         } else if (selectedStationId) {
@@ -2922,7 +3013,38 @@ export default function App() {
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [aboutOpen, mapStyleOpen, selectedLineId, selectedStationId, sheetOpen, tab]);
+  }, [aboutOpen, trainSwitchOpen, hubTransitPreview, mapStyleOpen, selectedLineId, selectedStationId, sheetOpen, tab]);
+
+  // Manajemen fokus & click-outside Overlay Gaya Peta (kecualikan Radix Select Portal agar dropdown tetap bisa dipakai)
+  const mapStyleVisible = mapStyleOpen && (!isMobile || !sheetOpen);
+  useEffect(() => {
+    if (mapStyleVisible) {
+      wasMapStyleOpenRef.current = true;
+      const rafId = requestAnimationFrame(() => {
+        mapStyleDialogRef.current?.focus({ preventScroll: true });
+      });
+      const onPointerDownOutside = (e) => {
+        const target = e.target;
+        if (!(target instanceof Node)) return;
+        if (mapStyleDialogRef.current?.contains(target)) return;
+        if (mapStyleTriggerRef.current?.contains(target)) return;
+        if (target.closest?.('[data-radix-popper-content-wrapper], [role="listbox"]')) return;
+        setMapStyleOpen(false);
+      };
+      document.addEventListener("pointerdown", onPointerDownOutside, true);
+      return () => {
+        cancelAnimationFrame(rafId);
+        document.removeEventListener("pointerdown", onPointerDownOutside, true);
+      };
+    }
+    if (wasMapStyleOpenRef.current) {
+      wasMapStyleOpenRef.current = false;
+      if (!aboutOpen && !trainSwitchOpen && !hubTransitPreview && (!isMobile || !sheetOpen)) {
+        mapStyleTriggerRef.current?.focus({ preventScroll: true });
+      }
+    }
+    return undefined;
+  }, [mapStyleVisible, aboutOpen, trainSwitchOpen, hubTransitPreview, isMobile, sheetOpen]);
 
   const handleModeChange = (nextMode) => {
     setMode(nextMode);
@@ -3287,22 +3409,24 @@ export default function App() {
 
       {/* ══════════ SIDEBAR (Desktop) / BOTTOM SHEET (Mobile) ══════════ */}
       <aside
+        ref={sheetRef}
         aria-label="Panel transit, jalur, dan stasiun"
         inert={isMobile && !sheetOpen}
-        style={isMobile && sheetDragY > 0 ? { transform: `translateY(${sheetDragY}px)` } : undefined}
-        className={`fixed inset-x-0 bottom-0 z-30 flex h-[85dvh] flex-col rounded-t-3xl border-t border-border bg-background shadow-2xl ${sheetDragY > 0 ? "" : "transition-transform duration-300 ease-out"} motion-reduce:transition-none md:static md:z-20 md:h-full md:w-[380px] md:shrink-0 md:translate-y-0 md:rounded-none md:border-t-0 md:border-r md:shadow-none lg:w-[416px] ${sheetOpen ? "translate-y-0" : "pointer-events-none translate-y-full md:pointer-events-auto"
+        className={`fixed inset-x-0 bottom-0 z-30 flex h-[85dvh] flex-col rounded-t-3xl border-t border-border bg-background shadow-2xl transition-transform duration-300 ease-out motion-reduce:transition-none md:static md:z-20 md:h-full md:w-[380px] md:shrink-0 md:translate-y-0 md:rounded-none md:border-t-0 md:border-r md:shadow-none lg:w-[416px] ${sheetOpen ? "translate-y-0" : "pointer-events-none translate-y-full md:pointer-events-auto"
           }`}
       >
-        {/* Handle tarik & header bottom sheet khusus mobile (bisa swipe turun > 70px untuk tutup) */}
+        {/* Handle tarik & header bottom sheet khusus mobile (bisa swipe turun > 70px atau flick cepat untuk tutup) */}
         <div
-          onTouchStart={handleSheetTouchStart}
-          onTouchMove={handleSheetTouchMove}
-          onTouchEnd={handleSheetTouchEnd}
-          onTouchCancel={handleSheetTouchEnd}
+          onPointerDown={handleSheetPointerDown}
+          onPointerMove={handleSheetPointerMove}
+          onPointerUp={(e) => finishSheetDrag(e, false)}
+          onPointerCancel={(e) => finishSheetDrag(e, true)}
+          onClickCapture={handleSheetClickCapture}
           className="flex shrink-0 touch-none flex-col rounded-t-3xl bg-card md:touch-auto md:rounded-none"
         >
           <button
             type="button"
+            data-sheet-handle="true"
             aria-expanded={sheetOpen}
             aria-label={sheetOpen ? "Tutup panel ke peta" : "Buka panel"}
             onClick={() => {
@@ -3449,9 +3573,6 @@ export default function App() {
             <TabsList className="grid h-13 w-full grid-cols-3 gap-1.5 rounded-2xl bg-muted p-1.5 group-data-horizontal/tabs:h-13">
               <TabsTrigger
                 value="rute"
-                onMouseUp={(e) => {
-                  if (e.detail > 0) e.currentTarget.blur();
-                }}
                 className="h-full cursor-pointer gap-2 rounded-xl px-3 text-sm font-bold text-muted-foreground transition-all hover:text-foreground data-active:bg-card data-active:text-primary data-active:shadow-xs dark:data-active:border-transparent dark:data-active:bg-card"
               >
                 <Compass className="size-4.5 shrink-0" aria-hidden="true" />
@@ -3459,9 +3580,6 @@ export default function App() {
               </TabsTrigger>
               <TabsTrigger
                 value="jalur"
-                onMouseUp={(e) => {
-                  if (e.detail > 0) e.currentTarget.blur();
-                }}
                 className="h-full cursor-pointer gap-2 rounded-xl px-3 text-sm font-bold text-muted-foreground transition-all hover:text-foreground data-active:bg-card data-active:text-primary data-active:shadow-xs dark:data-active:border-transparent dark:data-active:bg-card"
               >
                 <Waypoints className="size-4.5 shrink-0" aria-hidden="true" />
@@ -3469,9 +3587,6 @@ export default function App() {
               </TabsTrigger>
               <TabsTrigger
                 value="stasiun"
-                onMouseUp={(e) => {
-                  if (e.detail > 0) e.currentTarget.blur();
-                }}
                 className="h-full cursor-pointer gap-2 rounded-xl px-3 text-sm font-bold text-muted-foreground transition-all hover:text-foreground data-active:bg-card data-active:text-primary data-active:shadow-xs dark:data-active:border-transparent dark:data-active:bg-card"
               >
                 <MapPinned className="size-4.5 shrink-0" aria-hidden="true" />
@@ -3485,7 +3600,7 @@ export default function App() {
           {/* Area konten scroll utama */}
           <div
             ref={scrollAreaRef}
-            className="ptj-scroll min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 pt-4 pb-[calc(5.75rem+env(safe-area-inset-bottom))] md:pb-5"
+            className="ptj-scroll min-h-0 flex-1 overflow-y-auto overflow-x-hidden scroll-pb-24 px-4 pt-4 pb-[calc(5.75rem+env(safe-area-inset-bottom))] md:scroll-pb-6 md:pb-5"
           >
             {selectedStation ? (
               <StationDetailPanel
@@ -4072,6 +4187,7 @@ export default function App() {
         {/* Bar Pencarian / Kartu Origin-Destination & Filter Moda Mengambang Khusus Mobile (saat peta tampil penuh) */}
         <div
           aria-hidden={sheetOpen}
+          inert={sheetOpen}
           className={`pointer-events-none absolute inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-20 space-y-2 transition-all duration-200 motion-reduce:transition-none md:hidden ${sheetOpen ? "-translate-y-4 opacity-0" : "translate-y-0 opacity-100"
             }`}
         >
@@ -4302,7 +4418,7 @@ export default function App() {
               role="status"
               aria-live="polite"
               aria-atomic="true"
-              className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-card/95 px-3 py-1 text-xs font-semibold text-muted-foreground shadow-sm backdrop-blur-md"
+              className={`inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-card/95 px-3 py-1 text-xs font-semibold text-muted-foreground shadow-sm backdrop-blur-md ${sheetOpen ? "pointer-events-none" : "pointer-events-auto"}`}
             >
               <WifiOff className="size-3.5 shrink-0 text-foreground" aria-hidden="true" />
               <span>Offline · Jadwal tetap tersedia</span>
@@ -4930,11 +5046,13 @@ export default function App() {
           )}
 
         {/* Kartu Overlay Gaya Peta & Legenda (offset identik dengan QuickOnboardCard, NearbyRadarCard, dan Live Tracking HUD) */}
-        {mapStyleOpen && (!isMobile || !sheetOpen) && (
+        {mapStyleVisible && (
           <div
+            ref={mapStyleDialogRef}
+            tabIndex={-1}
             role="dialog"
             aria-label="Gaya peta dan legenda"
-            className="ptj-scroll absolute right-16 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-3 z-30 max-h-[min(64dvh,460px)] max-w-sm overflow-y-auto overscroll-contain rounded-3xl border border-border/80 bg-card/95 p-3.5 shadow-lg backdrop-blur-md md:top-3 md:right-16 md:bottom-auto md:left-auto md:w-96"
+            className="ptj-scroll absolute right-16 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-3 z-30 max-h-[min(64dvh,460px)] max-w-sm overflow-y-auto overscroll-contain rounded-3xl border border-border/80 bg-card/95 p-3.5 shadow-lg backdrop-blur-md outline-none focus-visible:ring-2 focus-visible:ring-ring/50 md:top-3 md:right-16 md:bottom-auto md:left-auto md:w-96"
           >
             <div className="space-y-3.5">
               {/* Bagian 1: Gaya Peta (paling sering diubah) */}
@@ -5270,6 +5388,7 @@ export default function App() {
             </Button>
             <Separator />
             <Button
+              ref={mapStyleTriggerRef}
               type="button"
               variant="ghost"
               size="icon"

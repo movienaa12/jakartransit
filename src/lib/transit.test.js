@@ -7457,3 +7457,45 @@ test("requestCurrentPositionWithFallback retries with standard accuracy on timeo
   savedSuccess?.({ coords: { latitude: -6.2, longitude: 106.82, accuracy: 10 } });
   assert.equal(lateOk, null);
 });
+
+test("buildSimulationTrack forwards directionId and pathIdx to extractLegPath for multi-direction bus routes", () => {
+  const stopA = { id: "bus-a", name: "Halte A", mode: "nonbrt", lat: -6.2, lng: 106.8 };
+  const stopB = { id: "bus-b", name: "Halte B", mode: "nonbrt", lat: -6.2, lng: 106.84 };
+  // Jalur 0 berbelok ke utara (-6.18), jalur 1 berbelok ke selatan (-6.22)
+  const twoWayBusLine = {
+    id: "nbrt-test-2way",
+    mode: "nonbrt",
+    ref: "T1",
+    displayName: "T1",
+    paths: [
+      [[-6.2, 106.8], [-6.18, 106.82], [-6.2, 106.84]],
+      [[-6.2, 106.8], [-6.22, 106.82], [-6.2, 106.84]],
+    ],
+    directions: [
+      { id: "dir-north", headsign: "B via Utara", pathIdx: 0, stations: ["bus-a", "bus-b"] },
+      { id: "dir-south", headsign: "B via Selatan", pathIdx: 1, stations: ["bus-a", "bus-b"] },
+    ],
+  };
+
+  const trackSouth = buildSimulationTrack({
+    from: stopA,
+    to: stopB,
+    departSec: 8 * 3600,
+    departTime: "08:00",
+    arriveSec: 8 * 3600 + 600,
+    arriveTime: "08:10",
+    legs: [
+      {
+        type: "ride",
+        line: twoWayBusLine,
+        directionId: "dir-south",
+        pathIdx: 1,
+        stops: [stopA, stopB],
+        minutes: 10,
+      },
+    ],
+  });
+  assert.ok(trackSouth);
+  const mid = sampleSimulationTrack(trackSouth, 0.5);
+  assert.ok(mid && mid.lat < -6.21, `expected south path (lat < -6.21), got ${mid?.lat}`);
+});
