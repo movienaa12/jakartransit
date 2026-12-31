@@ -153,12 +153,12 @@ export function PeriodFilterTabs({
             aria-pressed={active}
             title={`${p.label} (${p.range} WIB) · ${count} jadwal`}
             onClick={() => onSelect(p.id)}
-            className={`flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 py-1.5 transition-all md:min-h-10 ${itemClassName} ${
+            className={`flex min-h-11 min-w-0 touch-manipulation flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 py-1.5 transition-[color,background-color,box-shadow] md:min-h-10 ${itemClassName} ${
               disabled
                 ? "cursor-not-allowed text-muted-foreground opacity-50"
                 : active
                 ? "cursor-pointer bg-card text-foreground shadow-2xs"
-                : `cursor-pointer text-muted-foreground ${inactiveClassName}`
+                : `cursor-pointer text-muted-foreground active:bg-muted/80 ${inactiveClassName}`
             }`}
           >
             <span className="inline-flex items-center gap-0.5 whitespace-nowrap text-2xs font-bold leading-none tabular-nums sm:gap-1 sm:text-xs">
@@ -226,7 +226,7 @@ export function FareInfoCard({ fareInfo, className = "" }) {
             type="button"
             aria-pressed={!isRoundTrip}
             onClick={() => setIsRoundTrip(false)}
-            className={`min-h-11 cursor-pointer rounded-lg px-3 text-xs font-bold transition-colors md:h-9 md:min-h-0 ${
+            className={`min-h-11 cursor-pointer touch-manipulation rounded-lg px-3 text-xs font-bold transition-colors active:bg-muted/80 md:h-9 md:min-h-0 ${
               !isRoundTrip
                 ? "bg-card text-foreground shadow-2xs"
                 : "text-muted-foreground hover:text-foreground"
@@ -238,7 +238,7 @@ export function FareInfoCard({ fareInfo, className = "" }) {
             type="button"
             aria-pressed={isRoundTrip}
             onClick={() => setIsRoundTrip(true)}
-            className={`min-h-11 cursor-pointer rounded-lg px-3 text-xs font-bold transition-colors md:h-9 md:min-h-0 ${
+            className={`min-h-11 cursor-pointer touch-manipulation rounded-lg px-3 text-xs font-bold transition-colors active:bg-muted/80 md:h-9 md:min-h-0 ${
               isRoundTrip
                 ? "bg-card text-foreground shadow-2xs"
                 : "text-muted-foreground hover:text-foreground"
@@ -897,7 +897,7 @@ export function LineDetailPanel({
                                       [dirKey]: !prev[dirKey],
                                     }))
                                   }
-                                  className="block w-full cursor-pointer px-3 py-2.5 text-left transition-colors hover:bg-muted/70"
+                                  className="block w-full cursor-pointer touch-manipulation px-3 py-2.5 text-left transition-colors hover:bg-muted/70 active:bg-muted"
                                 >
                                   {rowHeader}
                                 </button>
@@ -929,7 +929,7 @@ export function LineDetailPanel({
                           <button
                             type="button"
                             onClick={() => setShowAllDirs((v) => !v)}
-                            className="flex min-h-11 w-full cursor-pointer items-center justify-center gap-1.5 bg-card/70 px-3 py-2 text-xs font-bold text-primary transition-colors hover:bg-muted/70 md:min-h-9"
+                            className="flex min-h-11 w-full cursor-pointer touch-manipulation items-center justify-center gap-1.5 bg-card/70 px-3 py-2 text-xs font-bold text-primary transition-colors hover:bg-muted/70 active:bg-muted md:min-h-9"
                           >
                             {showAllDirs ? (
                               <>
@@ -1010,7 +1010,7 @@ export function LineDetailPanel({
                 aria-pressed={active}
                 title={`${d.label} (${(d.stations || []).length} titik)`}
                 onClick={() => handleDirectionChange(idx)}
-                className={`flex min-h-11 min-w-0 cursor-pointer items-center justify-center rounded-xl px-2 py-1.5 text-center text-xs font-bold transition-colors md:min-h-9 ${
+                className={`flex min-h-11 min-w-0 cursor-pointer touch-manipulation items-center justify-center rounded-xl px-2 py-1.5 text-center text-xs font-bold transition-colors active:bg-muted/80 md:min-h-9 ${
                   active
                     ? "bg-card text-foreground shadow-xs"
                     : "text-muted-foreground hover:text-foreground"
@@ -1058,7 +1058,7 @@ export function LineDetailPanel({
                     <button
                       type="button"
                       onClick={() => onSelectStation(s.id)}
-                      className="group flex min-h-13 w-full cursor-pointer items-center gap-3 rounded-2xl px-2 py-2 text-left transition-colors hover:bg-muted/70 active:bg-muted"
+                      className="group flex min-h-13 w-full cursor-pointer touch-manipulation items-center gap-3 rounded-2xl px-2 py-2 text-left transition-colors hover:bg-muted/70 active:bg-muted"
                     >
                       <span className="relative flex w-9 shrink-0 items-center justify-center self-stretch">
                         {!isFirst && (
@@ -1186,10 +1186,10 @@ function TripStopTimeline({ trip, group, lineObj, lineById = {}, vis, onSelectSt
                 type="button"
                 disabled={isFirst || !onSelectStation}
                 onClick={() => !isFirst && onSelectStation?.(stop.station.id)}
-                className={`flex min-h-10 w-full items-center gap-2.5 rounded-xl px-1.5 py-1.5 text-left text-xs transition-colors ${
+                className={`flex min-h-10 w-full touch-manipulation items-center gap-2.5 rounded-xl px-1.5 py-1.5 text-left text-xs transition-colors ${
                   isFirst
                     ? "cursor-default font-bold text-foreground"
-                    : "cursor-pointer hover:bg-card/80"
+                    : "cursor-pointer hover:bg-card/80 active:bg-muted"
                 }`}
               >
                 <span className="relative flex w-8 shrink-0 items-center justify-center self-stretch">
@@ -1465,7 +1465,7 @@ export function StationDetailPanel({
                     title={label}
                     aria-label={`Buka jalur ${label}`}
                     onClick={() => targetLine && onSelectLine(c.lineId)}
-                    className="group flex min-h-12 w-full cursor-pointer items-center gap-3 rounded-xl bg-card/85 px-2.5 py-2 text-left transition-colors hover:bg-card active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    className="group flex min-h-12 w-full cursor-pointer touch-manipulation items-center gap-3 rounded-xl bg-card/85 px-2.5 py-2 text-left transition-[color,background-color,scale] hover:bg-card active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                   >
                     <ModeRingBadge
                       mode={c.mode}
@@ -1525,7 +1525,7 @@ export function StationDetailPanel({
                         type="button"
                         title={`${getLineDisplayName(l)} · ${getLineRouteLabel(l)}`}
                         onClick={() => onSelectLine(l.id)}
-                        className="inline-flex min-h-10 cursor-pointer touch-manipulation items-center gap-1.5 rounded-full border border-border/80 bg-card pr-2.5 pl-1 text-xs font-bold text-foreground transition-colors hover:bg-muted/70 active:scale-95 md:min-h-8"
+                        className="inline-flex min-h-10 cursor-pointer touch-manipulation items-center gap-1.5 rounded-full border border-border/80 bg-card pr-2.5 pl-1 text-xs font-bold text-foreground transition-[color,background-color,border-color,scale] hover:bg-muted/70 active:scale-95 md:min-h-8"
                       >
                         <ModeRingBadge mode={l.mode} line={l} size="xs" />
                         <span className="max-w-[10rem] truncate">{l.to || l.ref}</span>
@@ -1546,7 +1546,7 @@ export function StationDetailPanel({
                         type="button"
                         title={`${getLineDisplayName(l)} · ${getLineRouteLabel(l)}`}
                         onClick={() => onSelectLine(l.id)}
-                        className="inline-flex min-h-10 cursor-pointer touch-manipulation items-center gap-1.5 rounded-xl border border-border/80 bg-card pr-2.5 pl-1 text-xs font-bold text-foreground transition-colors hover:bg-muted/70 active:scale-95 md:min-h-8"
+                        className="inline-flex min-h-10 cursor-pointer touch-manipulation items-center gap-1.5 rounded-xl border border-border/80 bg-card pr-2.5 pl-1 text-xs font-bold text-foreground transition-[color,background-color,border-color,scale] hover:bg-muted/70 active:scale-95 md:min-h-8"
                       >
                         <ModeRingBadge mode={l.mode} line={l} size="xs" />
                         <span className="max-w-[10rem] truncate">{l.to || l.ref}</span>
@@ -1577,7 +1577,7 @@ export function StationDetailPanel({
                       key={l.id}
                       type="button"
                       onClick={() => onSelectLine(l.id)}
-                      className="flex min-h-11 w-full cursor-pointer items-center gap-2.5 rounded-xl bg-card px-2.5 py-2 text-left transition-colors hover:bg-muted/70"
+                      className="flex min-h-11 w-full cursor-pointer touch-manipulation items-center gap-2.5 rounded-xl bg-card px-2.5 py-2 text-left transition-colors hover:bg-muted/70 active:bg-muted"
                     >
                       <ModeRingBadge mode={l.mode} line={l} size="xs" />
                       <span className="min-w-0 flex-1">
@@ -1693,7 +1693,7 @@ export function StationDetailPanel({
                 type="button"
                 aria-expanded={showPlatformGuide}
                 onClick={() => setShowPlatformGuide((v) => !v)}
-                className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 bg-muted/45 px-4 py-2.5 text-left transition-colors hover:bg-muted/70 md:min-h-10"
+                className="flex min-h-11 w-full cursor-pointer touch-manipulation items-center justify-between gap-2 bg-muted/45 px-4 py-2.5 text-left transition-colors hover:bg-muted/70 active:bg-muted md:min-h-10"
               >
                 <span className="flex min-w-0 items-center gap-2">
                   <span className="text-sm font-extrabold text-foreground">Panduan peron</span>
@@ -1802,7 +1802,7 @@ export function StationDetailPanel({
                   setExpandedRowKey(null);
                   onPreviewTrip?.(null);
                 }}
-                className={`min-h-11 cursor-pointer rounded-xl text-xs font-bold transition-all md:h-9 md:min-h-0 ${
+                className={`min-h-11 cursor-pointer touch-manipulation rounded-xl text-xs font-bold transition-[color,background-color,box-shadow] active:bg-muted/80 md:h-9 md:min-h-0 ${
                   boardTab === "upcoming"
                     ? "bg-card text-foreground shadow-2xs"
                     : "text-muted-foreground hover:text-foreground"
@@ -1818,7 +1818,7 @@ export function StationDetailPanel({
                   setExpandedRowKey(null);
                   onPreviewTrip?.(null);
                 }}
-                className={`min-h-11 cursor-pointer rounded-xl text-xs font-bold transition-all md:h-9 md:min-h-0 ${
+                className={`min-h-11 cursor-pointer touch-manipulation rounded-xl text-xs font-bold transition-[color,background-color,box-shadow] active:bg-muted/80 md:h-9 md:min-h-0 ${
                   boardTab === "all"
                     ? "bg-card text-foreground shadow-2xs"
                     : "text-muted-foreground hover:text-foreground"
@@ -1946,7 +1946,7 @@ export function StationDetailPanel({
                                 type="button"
                                 aria-expanded={isExpanded}
                                 onClick={toggleTrip}
-                                className={`flex w-full cursor-pointer items-center gap-3 rounded-2xl px-2.5 py-2.5 text-left transition-colors ${
+                                className={`flex w-full cursor-pointer touch-manipulation items-center gap-3 rounded-2xl px-2.5 py-2.5 text-left transition-colors active:bg-muted ${
                                   isExpanded
                                     ? "bg-accent/45"
                                     : r.isNow
@@ -2221,7 +2221,7 @@ export function StationDetailPanel({
                                         onPreviewTrip?.(nextTrip?.route || null);
                                       }
                                     }}
-                                    className={`flex min-h-11 w-full cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl border px-2 py-1.5 text-xs font-bold tabular-nums transition-colors ${
+                                    className={`flex min-h-11 w-full cursor-pointer touch-manipulation flex-col items-center justify-center gap-0.5 rounded-xl border px-2 py-1.5 text-xs font-bold tabular-nums transition-[color,background-color,border-color,scale] active:scale-95 ${
                                       isPicked
                                         ? "border-primary bg-primary text-primary-foreground shadow-2xs"
                                         : isNextUp

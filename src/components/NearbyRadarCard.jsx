@@ -165,7 +165,7 @@ function NearbyStationSlide({
                 role="tab"
                 aria-selected={selected}
                 onClick={() => setSelectedDirKey(grp.key)}
-                className={`inline-flex min-h-10 flex-1 shrink-0 cursor-pointer touch-manipulation items-center justify-center gap-1.5 rounded-lg px-2.5 py-1 text-2xs font-bold transition-colors md:min-h-8 ${
+                className={`inline-flex min-h-10 flex-1 shrink-0 cursor-pointer touch-manipulation items-center justify-center gap-1.5 rounded-lg px-2.5 py-1 text-2xs font-bold transition-colors active:bg-muted/80 md:min-h-8 ${
                   selected
                     ? "bg-card text-foreground shadow-2xs"
                     : "text-muted-foreground hover:text-foreground"
@@ -534,7 +534,7 @@ export default function NearbyRadarCard({
             ref={trackRef}
             onScroll={handleTrackScroll}
             style={activeSlideHeight ? { height: `${activeSlideHeight}px` } : undefined}
-            className="ptj-no-scrollbar flex min-h-0 shrink snap-x snap-mandatory items-start overflow-x-auto overflow-y-hidden overscroll-x-contain transition-[height] duration-200 ease-out"
+            className="ptj-no-scrollbar flex min-h-0 shrink snap-x snap-mandatory items-start overflow-x-auto overflow-y-hidden overscroll-x-contain"
           >
             {slides.map((item, idx) => (
               <NearbyStationSlide
@@ -606,10 +606,10 @@ export default function NearbyRadarCard({
                         aria-selected={active}
                         aria-label={`${item.station.name} (${formatDistanceLabel(item.meters)})`}
                         onClick={() => scrollToSlide(idx)}
-                        className="group flex min-h-11 min-w-6 cursor-pointer touch-manipulation items-center justify-center md:min-h-8"
+                        className="group relative flex min-h-11 min-w-8 cursor-pointer touch-manipulation items-center justify-center after:absolute after:-inset-x-1.5 after:inset-y-0 after:content-[''] md:min-h-8 md:min-w-6 md:after:inset-0"
                       >
                         <span
-                          className={`block h-1.5 rounded-full transition-all ${
+                          className={`block h-1.5 rounded-full transition-colors duration-150 ${
                             active
                               ? "w-5 bg-primary"
                               : "w-1.5 bg-muted-foreground/35 group-hover:bg-muted-foreground/60"
@@ -624,7 +624,7 @@ export default function NearbyRadarCard({
                   <button
                     type="button"
                     onClick={() => scrollToSlide(targetIdx)}
-                    className="inline-flex min-h-10 min-w-0 cursor-pointer touch-manipulation items-center gap-1.5 rounded-lg px-1.5 py-1 text-2xs font-semibold text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground md:min-h-8"
+                    className="inline-flex min-h-10 min-w-0 cursor-pointer touch-manipulation items-center gap-1.5 rounded-lg px-1.5 py-1 text-2xs font-semibold text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground active:bg-muted md:min-h-8"
                   >
                     {!hasNext && <ChevronLeft className="size-3.5 shrink-0" aria-hidden="true" />}
                     <ModeRingBadge

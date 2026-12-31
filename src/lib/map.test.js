@@ -675,3 +675,256 @@ test("unwrapAngleDeg unwraps shortest rotation across 0/360 and route markers + 
     globalThis.cancelAnimationFrame = prevCancelRaf;
   }
 });
+
+test("Paket 2 map optimizations: padded hit-box, casing widening, .is-related route stations, cached stops/acc setData, dashed lowAccuracy", async () => {
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  const prevGetComputedStyle = globalThis.getComputedStyle;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevCancelRaf = globalThis.cancelAnimationFrame;
+
+  globalThis.window = { matchMedia: () => ({ matches: false }) };
+  globalThis.document = {
+    documentElement: makeElement(),
+    createElement: () => makeElement(),
+  };
+  globalThis.getComputedStyle = () => ({ getPropertyValue: () => "rgb(15, 23, 42)" });
+  globalThis.requestAnimationFrame = (fn) => {
+    fn();
+    return 1;
+  };
+  globalThis.cancelAnimationFrame = () => {};
+
+  const { mock, stats } = createMockMapLibre();
+  const queryBoxes = [];
+  const setDataCounts = new Map();
+  const OrigMap = mock.Map;
+  mock.Map = class extends OrigMap {
+    addSource(id, cfg) {
+      super.addSource(id, cfg);
+      const src = stats.sources.get(id);
+      const origSetData = src.setData.bind(src);
+      src.setData = (next) => {
+        setDataCounts.set(id, (setDataCounts.get(id) || 0) + 1);
+        return origSetData(next);
+      };
+    }
+    queryRenderedFeatures(geom) {
+      queryBoxes.push(geom);
+      return [];
+    }
+  };
+  const container = makeElement();
+
+  try {
+    const api = await createTransitMap(container, prodData, {
+      initialBasemap: "light",
+      maplibregl: mock,
+    });
+    for (const fn of stats.handlers.get("style.load") || []) fn();
+
+    // Hit-box +/-8px untuk mouse/fine pointer dan +/-16px untuk touch
+    for (const fn of stats.handlers.get("click") || []) {
+      fn({ point: { x: 100, y: 200 }, originalEvent: { pointerType: "mouse" } });
+    }
+    assert.deepEqual(queryBoxes[0], [[92, 192], [108, 208]]);
+
+    queryBoxes.length = 0;
+    for (const fn of stats.handlers.get("click") || []) {
+      fn({ point: { x: 100, y: 200 }, originalEvent: { pointerType: "touch" } });
+    }
+    assert.deepEqual(queryBoxes[0], [[84, 184], [116, 216]]);
+
+    // Casing jalur bus melebar proporsional (+2.4) bersama jalur aktif
+    const tjLine = prodData.lines.find((l) => l.mode === "tj");
+    assert.ok(tjLine);
+    api.highlightLine(tjLine.id, { fit: false });
+    const casingWidthExpr = stats.paints.get("transit-lines-tj-casing:line-width");
+    assert.ok(JSON.stringify(casingWidthExpr).includes("2.4"), "casing line-width must widen on active line");
+
+    // Highlight rute menandai stasiun rute dengan .is-related dan tidak memanggil ulang active-route-stops.setData per frame GPS
+    const mrtLine = prodData.lines.find((l) => l.id === "mrt-ns" || l.mode === "mrt");
+    const stById = Object.fromEntries(prodData.stations.map((s) => [s.id, s]));
+    const stops = (mrtLine.stations || []).slice(0, 5).map((id) => stById[id]).filter(Boolean);
+    const route = {
+      from: stops[0],
+      to: stops[stops.length - 1],
+      departTime: "08:00",
+      arriveTime: "08:15",
+      legs: [{ type: "ride", line: mrtLine, stops }],
+    };
+
+    setDataCounts.clear();
+    api.highlightRoute(route, { fit: false, trackingActive: true });
+    assert.equal(setDataCounts.get("active-route-stops"), 1);
+    const relatedMarkers = [...stats.mountedMarkers].filter((m) =>
+      m.element?.classList?.contains("is-related")
+    );
+    assert.ok(relatedMarkers.length >= stops.length, "route stops must receive .is-related");
+
+    const mid = stops[2];
+    api.showUserLocation(mid.lat, mid.lng, 20, {
+      follow: false,
+      trackingActive: true,
+      activeLegIndex: 0,
+      previousStopIndex: 1,
+      nextStopIndex: 3,
+      lowAccuracy: false,
+    });
+    assert.equal(setDataCounts.get("active-route-stops"), 1, "GPS frame must not rebuild active-route-stops");
+    assert.equal(setDataCounts.get("user-location-acc"), 1);
+    assert.deepEqual(stats.layers.get("user-location-acc-line").paint["line-dasharray"], [1, 0]);
+
+    // Pergerakan < 1.5m & delta akurasi < 1.5m -> skip rebuild poligon akurasi GPS
+    api.showUserLocation(mid.lat + 0.000002, mid.lng + 0.000002, 20.5, {
+      follow: false,
+      trackingActive: true,
+      activeLegIndex: 0,
+      previousStopIndex: 1,
+      nextStopIndex: 3,
+      lowAccuracy: false,
+    });
+    assert.equal(setDataCounts.get("active-route-stops"), 1);
+    assert.equal(setDataCounts.get("user-location-acc"), 1, "sub-1.5m move must skip accuracy polygon setData");
+
+    // Perubahan lowAccuracy: true -> garis putus-putus [2, 2], lalu kembali false -> solid [1, 0]
+    api.showUserLocation(mid.lat + 0.000002, mid.lng + 0.000002, 95, {
+      follow: false,
+      trackingActive: true,
+      activeLegIndex: 0,
+      previousStopIndex: 1,
+      nextStopIndex: 3,
+      lowAccuracy: true,
+    });
+    assert.equal(setDataCounts.get("user-location-acc"), 2);
+    assert.deepEqual(stats.paints.get("user-location-acc-line:line-dasharray"), [2, 2]);
+
+    api.showUserLocation(mid.lat + 0.000002, mid.lng + 0.000002, 18, {
+      follow: false,
+      trackingActive: true,
+      activeLegIndex: 0,
+      previousStopIndex: 1,
+      nextStopIndex: 3,
+      lowAccuracy: false,
+    });
+    assert.deepEqual(stats.paints.get("user-location-acc-line:line-dasharray"), [1, 0]);
+
+    api.destroy();
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+    globalThis.getComputedStyle = prevGetComputedStyle;
+    globalThis.requestAnimationFrame = prevRaf;
+    globalThis.cancelAnimationFrame = prevCancelRaf;
+  }
+});
+
+test("Paket 2 map UX: hover tooltip deduplication, mouseout cursor reset, rail zoom<14 tooltip, error handler, deferred 3D hide", async () => {
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  const prevGetComputedStyle = globalThis.getComputedStyle;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevCancelRaf = globalThis.cancelAnimationFrame;
+
+  const makeDispatchEl = () => {
+    const el = makeElement();
+    const listeners = new Map();
+    el.addEventListener = (type, fn) => {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    };
+    el.dispatch = (type, ev = {}) => {
+      for (const fn of listeners.get(type) || []) fn({ stopPropagation() {}, preventDefault() {}, ...ev });
+    };
+    return el;
+  };
+
+  globalThis.window = { matchMedia: () => ({ matches: false }) };
+  globalThis.document = {
+    documentElement: makeDispatchEl(),
+    createElement: () => makeDispatchEl(),
+  };
+  globalThis.getComputedStyle = () => ({ getPropertyValue: () => "rgb(15, 23, 42)" });
+  globalThis.requestAnimationFrame = (fn) => {
+    fn();
+    return 1;
+  };
+  globalThis.cancelAnimationFrame = () => {};
+
+  const { mock, stats } = createMockMapLibre();
+  let mapInstance = null;
+  let setHtmlCount = 0;
+  const OrigMap = mock.Map;
+  mock.Map = class extends OrigMap {
+    constructor(opts) {
+      super(opts);
+      mapInstance = this;
+    }
+    easeTo(opts) {
+      stats.easeToCalls.push(opts);
+      // Simulasi animasi asinkron MapLibre: bila duration > 0, _pitch belum langsung turun di tick yang sama
+      if (opts?.duration === 0) {
+        if (Number.isFinite(opts?.zoom)) this._zoom = opts.zoom;
+        if (Number.isFinite(opts?.pitch)) this._pitch = opts.pitch;
+      }
+    }
+  };
+  const OrigPopup = mock.Popup;
+  mock.Popup = class extends OrigPopup {
+    setHTML(html) {
+      setHtmlCount++;
+      return super.setHTML(html);
+    }
+  };
+
+  const container = makeDispatchEl();
+  const mapErrors = [];
+
+  try {
+    const api = await createTransitMap(container, prodData, {
+      initialBasemap: "light",
+      maplibregl: mock,
+      onMapError: (err) => mapErrors.push(err),
+    });
+    for (const fn of stats.handlers.get("style.load") || []) fn();
+
+    // Hover marker rel saat zoom 11 (< 14) menampilkan tooltip, hover ulang yang sama tidak memanggil setHTML ulang
+    const railMarker = [...stats.mountedMarkers].find((m) =>
+      m.element?.className?.includes("station-marker")
+    );
+    assert.ok(railMarker);
+    railMarker.element.dispatch("mouseenter");
+    assert.equal(setHtmlCount, 1);
+    railMarker.element.dispatch("mouseenter");
+    assert.equal(setHtmlCount, 1, "identical tooltip HTML must skip redundant setHTML");
+    railMarker.element.dispatch("mouseleave");
+
+    // mouseout mereset cursor kanvas peta
+    mapInstance.getCanvas().style.cursor = "pointer";
+    for (const fn of stats.handlers.get("mouseout") || []) fn();
+    assert.equal(mapInstance.getCanvas().style.cursor, "");
+
+    // map error diteruskan ke callbacks.onMapError tanpa melempar
+    for (const fn of stats.handlers.get("error") || []) fn({ error: new Error("tile fail") });
+    assert.equal(mapErrors.length, 1);
+    assert.equal(mapErrors[0].message, "tile fail");
+
+    // set3D(false) saat pitch masih 52 (animasi sedang turun) menunda hide sampai pitch < 15 di moveend
+    api.set3D(true);
+    mapInstance._pitch = 52;
+    assert.equal(stats.layouts.get("building-3d:visibility"), "visible");
+    api.set3D(false);
+    assert.equal(stats.layouts.get("building-3d:visibility"), "visible", "3D buildings must stay visible while pitch eases down");
+    mapInstance._pitch = 10;
+    for (const fn of stats.handlers.get("moveend") || []) fn();
+    assert.equal(stats.layouts.get("building-3d:visibility"), "none", "3D buildings must hide once pitch drops below 15");
+
+    api.destroy();
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+    globalThis.getComputedStyle = prevGetComputedStyle;
+    globalThis.requestAnimationFrame = prevRaf;
+    globalThis.cancelAnimationFrame = prevCancelRaf;
+  }
+});

@@ -715,12 +715,22 @@
   color: var(--foreground);
   font-family: inherit;
   cursor: pointer;
+  touch-action: manipulation;
   transition: transform 0.14s ease, background-color 0.14s ease;
 }
 
 .ptj-popup-ring:hover {
   transform: scale(1.07);
   background: var(--muted);
+}
+
+.ptj-popup-ring:active {
+  transform: scale(0.95);
+}
+
+.ptj-popup-ring:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 
 .ptj-popup-ring--square {
@@ -802,11 +812,22 @@
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color 0.14s ease, color 0.14s ease, transform 0.12s ease;
 }
 
 .ptj-popup-btn:hover {
   background: var(--accent);
   color: var(--accent-foreground);
+}
+
+.ptj-popup-btn:active {
+  transform: scale(0.97);
+}
+
+.ptj-popup-btn:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 
 .ptj-popup-btn--primary {
@@ -1049,7 +1070,7 @@
   align-items: center;
   justify-content: center;
   background: var(--card);
-  transition: transform 0.14s ease, width 0.14s ease, height 0.14s ease, padding 0.14s ease;
+  transition: transform 0.14s ease, opacity 0.14s ease;
 }
 
 .ptj-stn:hover {
@@ -1328,7 +1349,7 @@
   border: 1.5px solid var(--card);
   color: var(--primary-foreground);
   box-shadow: 0 2px 5px color-mix(in oklch, var(--foreground) 26%, transparent);
-  transition: transform 0.14s ease, width 0.14s ease, height 0.14s ease, border-radius 0.14s ease;
+  transition: transform 0.14s ease, opacity 0.14s ease;
 }
 
 .ptj-map-icon--halte {
@@ -1376,6 +1397,7 @@
   .ptj-stn,
   .ptj-map-icon,
   .ptj-popup-ring,
+  .ptj-popup-btn,
   .ptj-route-transfer,
   .ptj-gps-heading {
     transition: none !important;

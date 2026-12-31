@@ -298,7 +298,7 @@ function ModeFilterPills({ mode, onChange, elevated = false }) {
               variant={active ? "default" : "outline"}
               aria-pressed={active}
               onClick={() => onChange(p.id)}
-              className={`h-11 shrink-0 cursor-pointer rounded-full pr-3.5 pl-1.5 text-xs font-bold transition-colors active:scale-95 md:h-9 ${active
+              className={`h-11 shrink-0 cursor-pointer rounded-full pr-3.5 pl-1.5 text-xs font-bold active:translate-y-0 active:scale-95 md:h-9 ${active
                 ? "border-primary bg-primary text-primary-foreground shadow-sm hover:bg-primary/90"
                 : elevated
                   ? "border-border/80 bg-card/95 text-foreground shadow-sm backdrop-blur-md hover:bg-muted dark:bg-card/95 dark:hover:bg-muted"
@@ -678,20 +678,21 @@ export default function App() {
       showToast("Browser ini belum mendukung fitur layar tetap nyala");
       return;
     }
-    setKeepScreenOn((prev) => {
-      const next = !prev;
-      if (next) {
-        requestWakeLock().then((ok) => {
-          if (!ok) {
-            setKeepScreenOn(false);
-            showToast("Gagal mengaktifkan layar tetap nyala");
-          }
-        });
-      } else {
-        releaseWakeLock();
-      }
-      return next;
-    });
+    const next = !keepScreenOnRef.current;
+    setKeepScreenOn(next);
+    if (next) {
+      requestWakeLock().then((ok) => {
+        if (ok) {
+          showToast("Layar tetap nyala aktif");
+        } else {
+          setKeepScreenOn(false);
+          showToast("Gagal mengaktifkan layar tetap nyala");
+        }
+      });
+    } else {
+      releaseWakeLock();
+      showToast("Layar tetap nyala dimatikan");
+    }
   }, [wakeLockSupported, requestWakeLock, releaseWakeLock, showToast]);
 
   useEffect(() => {
@@ -1454,7 +1455,7 @@ export default function App() {
   }, [applyGpsPosition, handleGpsWatchError]);
 
   const recenterTrackingMap = useCallback(
-    ({ refreshGps = false } = {}) => {
+    ({ refreshGps = false, showSpinner = false } = {}) => {
       clearAutoRecenterTimer();
       const session = trackingSessionRef.current;
       if (!session) return;
@@ -1514,10 +1515,17 @@ export default function App() {
       if (refreshGps && !updatedSession.isSimulation && navigator.geolocation) {
         startGpsWatch();
         cancelResumeGeoRef.current?.();
+        if (showSpinner) setLocating(true);
         cancelResumeGeoRef.current = requestCurrentPositionWithFallback(
           navigator.geolocation,
-          applyGpsPosition,
-          handleGpsWatchError
+          (pos) => {
+            if (showSpinner) setLocating(false);
+            applyGpsPosition(pos);
+          },
+          (err) => {
+            if (showSpinner) setLocating(false);
+            handleGpsWatchError(err);
+          }
         );
       }
     },
@@ -1740,6 +1748,7 @@ export default function App() {
       clearAutoRecenterTimer();
       cancelResumeGeoRef.current?.();
       cancelResumeGeoRef.current = null;
+      setLocating(false);
       lastResumeAtRef.current = 0;
       releaseWakeLock();
       const session = trackingSessionRef.current;
@@ -2690,6 +2699,7 @@ export default function App() {
     clearAutoRecenterTimer();
     cancelResumeGeoRef.current?.();
     cancelResumeGeoRef.current = null;
+    setLocating(false);
     pendingUserLocationRef.current = null;
     releaseWakeLock();
     setKeepScreenOn(false);
@@ -3222,7 +3232,8 @@ export default function App() {
   const handleLocate = (forOrigin = false) => {
     if (!forOrigin && trackingSessionRef.current) {
       // Saat live tracking aktif: pusatkan peta ke posisi terakhir, simpan follow=true, dan segarkan GPS.
-      recenterTrackingMap({ refreshGps: true });
+      const isLiveGps = !trackingSessionRef.current.isSimulation;
+      recenterTrackingMap({ refreshGps: isLiveGps, showSpinner: isLiveGps });
       return;
     }
 
@@ -3573,21 +3584,21 @@ export default function App() {
             <TabsList className="grid h-13 w-full grid-cols-3 gap-1.5 rounded-2xl bg-muted p-1.5 group-data-horizontal/tabs:h-13">
               <TabsTrigger
                 value="rute"
-                className="h-full cursor-pointer gap-2 rounded-xl px-3 text-sm font-bold text-muted-foreground transition-all hover:text-foreground data-active:bg-card data-active:text-primary data-active:shadow-xs dark:data-active:border-transparent dark:data-active:bg-card"
+                className="h-full cursor-pointer gap-2 rounded-xl px-3 text-sm font-bold text-muted-foreground transition-[color,background-color,box-shadow] hover:text-foreground data-active:bg-card data-active:text-primary data-active:shadow-xs dark:data-active:border-transparent dark:data-active:bg-card"
               >
                 <Compass className="size-4.5 shrink-0" aria-hidden="true" />
                 Rute
               </TabsTrigger>
               <TabsTrigger
                 value="jalur"
-                className="h-full cursor-pointer gap-2 rounded-xl px-3 text-sm font-bold text-muted-foreground transition-all hover:text-foreground data-active:bg-card data-active:text-primary data-active:shadow-xs dark:data-active:border-transparent dark:data-active:bg-card"
+                className="h-full cursor-pointer gap-2 rounded-xl px-3 text-sm font-bold text-muted-foreground transition-[color,background-color,box-shadow] hover:text-foreground data-active:bg-card data-active:text-primary data-active:shadow-xs dark:data-active:border-transparent dark:data-active:bg-card"
               >
                 <Waypoints className="size-4.5 shrink-0" aria-hidden="true" />
                 Jalur
               </TabsTrigger>
               <TabsTrigger
                 value="stasiun"
-                className="h-full cursor-pointer gap-2 rounded-xl px-3 text-sm font-bold text-muted-foreground transition-all hover:text-foreground data-active:bg-card data-active:text-primary data-active:shadow-xs dark:data-active:border-transparent dark:data-active:bg-card"
+                className="h-full cursor-pointer gap-2 rounded-xl px-3 text-sm font-bold text-muted-foreground transition-[color,background-color,box-shadow] hover:text-foreground data-active:bg-card data-active:text-primary data-active:shadow-xs dark:data-active:border-transparent dark:data-active:bg-card"
               >
                 <MapPinned className="size-4.5 shrink-0" aria-hidden="true" />
                 Stasiun
@@ -3825,7 +3836,7 @@ export default function App() {
                       onChange={(e) => setLineQuery(e.target.value)}
                       placeholder="Cari jalur rel, BRT, Non-BRT, atau JAK…"
                       aria-label="Cari jalur transportasi"
-                      className="h-10 rounded-2xl border-border/80 bg-card pr-11 pl-9 text-sm font-medium shadow-2xs focus-visible:border-primary/50"
+                      className="h-11 rounded-2xl border-border/80 bg-card pr-11 pl-9 text-base font-medium shadow-2xs focus-visible:border-primary/50 md:h-10 md:text-sm"
                     />
                     {lineQuery && (
                       <Button
@@ -3844,99 +3855,127 @@ export default function App() {
                   <ModeFilterPills mode={mode} onChange={handleModeChange} />
 
                   <nav aria-label="Daftar jalur transportasi" className="space-y-4">
-                    {!data || (isPlangMode(mode) && lazyLoading[mode]) ? (
-                      <div className="space-y-3">
-                        <Skeleton className="h-5 w-28" />
-                        <Skeleton className="h-16 w-full rounded-2xl" />
-                        <Skeleton className="h-16 w-full rounded-2xl" />
-                      </div>
-                    ) : groupedLines.length === 0 ? (
-                      <Card size="sm" className="rounded-2xl border border-border/80 bg-card py-6 text-center shadow-2xs ring-0">
-                        <CardContent className="px-4 text-xs text-muted-foreground">
-                          Tidak ada jalur yang cocok dengan “
-                          <span className="font-bold text-foreground">{lineQuery}</span>”.
-                        </CardContent>
-                      </Card>
-                    ) : (
-                      groupedLines.map(({ mode: m, meta, items }) => (
-                        <Card
-                          key={m}
-                          size="sm"
-                          className="gap-0 overflow-hidden rounded-2xl border border-border/80 bg-card py-0 shadow-2xs ring-0"
-                        >
-                          <CardHeader className="flex flex-row items-center justify-between gap-2 bg-muted/40 px-4 py-3">
-                            <CardTitle className="flex items-center gap-2 text-sm font-extrabold text-foreground">
-                              <span
-                                className={`flex size-6 shrink-0 items-center justify-center rounded-md text-primary-foreground shadow-2xs ${meta.bgClass}`}
-                                aria-hidden="true"
-                              >
-                                <ModeIcon mode={m} className="size-3.5" />
-                              </span>
-                              {meta.label}
-                            </CardTitle>
-                            <Badge
-                              variant="secondary"
-                              className="h-5 px-2 text-2xs font-semibold tabular-nums text-muted-foreground"
+                    {(() => {
+                      const isSearchLazyLoading =
+                        lineQuery.trim().length >= 2 &&
+                        (mode === "all" || isPlangMode(mode)) &&
+                        (lazyLoading.nonbrt || lazyLoading.mikrotrans);
+                      if (
+                        !data ||
+                        (isPlangMode(mode) && lazyLoading[mode]) ||
+                        (groupedLines.length === 0 && isSearchLazyLoading)
+                      ) {
+                        return (
+                          <div role="status" aria-live="polite" className="space-y-3">
+                            {isSearchLazyLoading && (
+                              <p className="px-1 text-xs font-medium text-muted-foreground">
+                                Memuat rute Non-BRT &amp; Mikrotrans…
+                              </p>
+                            )}
+                            <Skeleton className="h-5 w-28" />
+                            <Skeleton className="h-16 w-full rounded-2xl" />
+                            <Skeleton className="h-16 w-full rounded-2xl" />
+                          </div>
+                        );
+                      }
+                      if (groupedLines.length === 0) {
+                        return (
+                          <Card size="sm" className="rounded-2xl border border-border/80 bg-card py-6 text-center shadow-2xs ring-0">
+                            <CardContent className="px-4 text-xs text-muted-foreground">
+                              Tidak ada jalur yang cocok dengan “
+                              <span className="font-bold text-foreground">{lineQuery}</span>”.
+                            </CardContent>
+                          </Card>
+                        );
+                      }
+                      return (
+                        <>
+                          {groupedLines.map(({ mode: m, meta, items }) => (
+                            <Card
+                              key={m}
+                              size="sm"
+                              className="gap-0 overflow-hidden rounded-2xl border border-border/80 bg-card py-0 shadow-2xs ring-0"
                             >
-                              {items.length} jalur
-                            </Badge>
-                          </CardHeader>
-
-                          <Separator />
-
-                          {m === "bsd" && (
-                            <div className="px-3 pt-2.5 pb-1">
-                              <BsdLinkNotice compact />
-                            </div>
-                          )}
-
-                          <CardContent className="space-y-0.5 px-2 py-1.5">
-                            {items.map((l) => {
-                              const displayName = getLineDisplayName(l);
-                              const routeLabel = getLineRouteLabel(l);
-                              const vis = getLineVisual(l, l.mode);
-                              const fareInfo = getLineFareInfo(l, l.mode);
-                              return (
-                                <button
-                                  key={l.id}
-                                  type="button"
-                                  onClick={() => handleSelectLine(l.id, { keepOpen: true })}
-                                  className="group flex min-h-14 w-full cursor-pointer items-center gap-3 rounded-2xl px-2.5 py-2.5 text-left transition-colors hover:bg-muted/60 active:bg-muted"
-                                >
-                                  <ModeRingBadge mode={l.mode} line={l} size="sm" />
-                                  <span className="min-w-0 flex-1">
-                                    <span className="flex items-center gap-1.5">
-                                      <span className="truncate text-sm font-bold text-foreground">
-                                        {displayName}
-                                      </span>
-                                      {vis.colorName && (
-                                        <span className="shrink-0 text-2xs font-semibold text-muted-foreground">
-                                          · {vis.colorName}
-                                        </span>
-                                      )}
-                                    </span>
-                                    <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-                                      {routeLabel ||
-                                        `${(l.stations || []).length} ${meta.kind === "halte" ? "halte" : "stasiun"
-                                        }`}
-                                    </span>
-                                    {fareInfo && (
-                                      <span className="mt-1 inline-flex items-center rounded-md bg-muted px-1.5 py-0.5 text-2xs font-semibold text-foreground tabular-nums">
-                                        {fareInfo.fareSummary}
-                                      </span>
-                                    )}
-                                  </span>
-                                  <ChevronRight
-                                    className="size-4 shrink-0 text-muted-foreground/75 transition-transform group-hover:translate-x-0.5"
+                              <CardHeader className="flex flex-row items-center justify-between gap-2 bg-muted/40 px-4 py-3">
+                                <CardTitle className="flex items-center gap-2 text-sm font-extrabold text-foreground">
+                                  <span
+                                    className={`flex size-6 shrink-0 items-center justify-center rounded-md text-primary-foreground shadow-2xs ${meta.bgClass}`}
                                     aria-hidden="true"
-                                  />
-                                </button>
-                              );
-                            })}
-                          </CardContent>
-                        </Card>
-                      ))
-                    )}
+                                  >
+                                    <ModeIcon mode={m} className="size-3.5" />
+                                  </span>
+                                  {meta.label}
+                                </CardTitle>
+                                <Badge
+                                  variant="secondary"
+                                  className="h-5 px-2 text-2xs font-semibold tabular-nums text-muted-foreground"
+                                >
+                                  {items.length} jalur
+                                </Badge>
+                              </CardHeader>
+
+                              <Separator />
+
+                              {m === "bsd" && (
+                                <div className="px-3 pt-2.5 pb-1">
+                                  <BsdLinkNotice compact />
+                                </div>
+                              )}
+
+                              <CardContent className="space-y-0.5 px-2 py-1.5">
+                                {items.map((l) => {
+                                  const displayName = getLineDisplayName(l);
+                                  const routeLabel = getLineRouteLabel(l);
+                                  const vis = getLineVisual(l, l.mode);
+                                  const fareInfo = getLineFareInfo(l, l.mode);
+                                  return (
+                                    <button
+                                      key={l.id}
+                                      type="button"
+                                      onClick={() => handleSelectLine(l.id, { keepOpen: true })}
+                                      className="group flex min-h-14 w-full cursor-pointer touch-manipulation items-center gap-3 rounded-2xl px-2.5 py-2.5 text-left transition-colors hover:bg-muted/60 active:bg-muted"
+                                    >
+                                      <ModeRingBadge mode={l.mode} line={l} size="sm" />
+                                      <span className="min-w-0 flex-1">
+                                        <span className="flex items-center gap-1.5">
+                                          <span className="truncate text-sm font-bold text-foreground">
+                                            {displayName}
+                                          </span>
+                                          {vis.colorName && (
+                                            <span className="shrink-0 text-2xs font-semibold text-muted-foreground">
+                                              · {vis.colorName}
+                                            </span>
+                                          )}
+                                        </span>
+                                        <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                                          {routeLabel ||
+                                            `${(l.stations || []).length} ${meta.kind === "halte" ? "halte" : "stasiun"
+                                            }`}
+                                        </span>
+                                        {fareInfo && (
+                                          <span className="mt-1 inline-flex items-center rounded-md bg-muted px-1.5 py-0.5 text-2xs font-semibold text-foreground tabular-nums">
+                                            {fareInfo.fareSummary}
+                                          </span>
+                                        )}
+                                      </span>
+                                      <ChevronRight
+                                        className="size-4 shrink-0 text-muted-foreground/75 transition-transform group-hover:translate-x-0.5"
+                                        aria-hidden="true"
+                                      />
+                                    </button>
+                                  );
+                                })}
+                              </CardContent>
+                            </Card>
+                          ))}
+                          {isSearchLazyLoading && (
+                            <p role="status" aria-live="polite" className="px-1 text-xs font-medium text-muted-foreground">
+                              Memuat hasil Non-BRT &amp; Mikrotrans…
+                            </p>
+                          )}
+                        </>
+                      );
+                    })()}
                   </nav>
                 </TabsContent>
 
@@ -3955,7 +3994,7 @@ export default function App() {
                         onChange={(e) => setStationQuery(e.target.value)}
                         placeholder="Cari stasiun atau kode (mis. C26)…"
                         aria-label="Cari stasiun atau kode stasiun"
-                        className="h-10 rounded-2xl border-border/80 bg-card pr-11 pl-9 text-sm font-medium shadow-2xs focus-visible:border-primary/50"
+                        className="h-11 rounded-2xl border-border/80 bg-card pr-11 pl-9 text-base font-medium shadow-2xs focus-visible:border-primary/50 md:h-10 md:text-sm"
                       />
                       <div className="absolute right-1 flex items-center">
                         {stationQuery ? (
@@ -3982,152 +4021,180 @@ export default function App() {
 
                   {mode === "bsd" && <BsdLinkNotice compact />}
 
-                  {!data || (isPlangMode(mode) && lazyLoading[mode]) ? (
-                    <div className="space-y-3">
-                      <Skeleton className="h-16 w-full rounded-2xl" />
-                      <Skeleton className="h-16 w-full rounded-2xl" />
-                      <Skeleton className="h-16 w-full rounded-2xl" />
-                    </div>
-                  ) : visibleStations.length === 0 ? (
-                    <Card size="sm" className="rounded-2xl border border-border/80 bg-card py-6 text-center shadow-2xs ring-0">
-                      <CardContent className="px-4 text-xs text-muted-foreground">
-                        Tidak ada stasiun yang cocok dengan “
-                        <span className="font-bold text-foreground">{stationQuery}</span>”.
-                      </CardContent>
-                    </Card>
-                  ) : (
-                    <Card
-                      size="sm"
-                      className="gap-0 overflow-hidden rounded-2xl border border-border/80 bg-card py-0 shadow-2xs ring-0"
-                    >
-                      <CardHeader className="flex flex-row items-center justify-between gap-2 bg-muted/40 px-4 py-3">
-                        <CardTitle className="text-sm font-extrabold text-foreground">
-                          {stationQuery ? "Hasil pencarian" : "Daftar stasiun"}
-                        </CardTitle>
-                        <Badge
-                          variant="secondary"
-                          className="h-5 px-2 text-2xs font-semibold tabular-nums text-muted-foreground"
-                        >
-                          {filteredStations.length} stasiun
-                        </Badge>
-                      </CardHeader>
-
-                      <Separator />
-
-                      <CardContent className="space-y-0.5 px-2 py-1.5">
-                        {visibleStations.map((s) => {
-                          const sm = MODE_META[s.mode] || MODE_META.tj;
-                          const codes = getStationCodes(s);
-                          const primaryCode =
-                            (mode !== "all" && codes.find((c) => c.mode === mode)) || codes[0];
-                          const extraCodes = primaryCode
-                            ? codes.filter((c) => c.lineId !== primaryCode.lineId)
-                            : [];
-                          const krlLineIds = (s.lines || [])
-                            .filter((id) => KRL_LINE_META[id])
-                            .sort((a, b) => KRL_LINE_META[a].order - KRL_LINE_META[b].order);
-                          const lrtLineIds = (s.lines || [])
-                            .filter((id) => LRT_LINE_META[id])
-                            .sort((a, b) => LRT_LINE_META[a].order - LRT_LINE_META[b].order);
-                          const bsdLineIds = (s.lines || [])
-                            .filter((id) => BSD_LINE_META[id])
-                            .sort((a, b) => BSD_LINE_META[a].order - BSD_LINE_META[b].order);
-                          const modes = Array.from(new Set([s.mode, ...(s.modes || [])]));
-                          const lineCount = (s.lines || []).length;
-                          const primaryVis =
-                            primaryCode?.visual ||
-                            (krlLineIds.length === 1
-                              ? getLineVisual(krlLineIds[0], "krl")
-                              : bsdLineIds.length > 0
-                                ? getLineVisual(bsdLineIds[0], "bsd")
-                                : { bgClass: sm.bgClass });
-                          const subtitleText =
-                            krlLineIds.length > 0
-                              ? krlLineIds
-                                .map((id) => KRL_LINE_META[id].name.replace("Commuter Line ", ""))
-                                .join(" · ")
-                              : lrtLineIds.length > 0
-                                ? `${LRT_LINE_META[lrtLineIds[0]].operator} · ${lrtLineIds
-                                  .map((id) =>
-                                    LRT_LINE_META[id].name
-                                      .replace("LRT Jabodebek ", "")
-                                      .replace("LRT Jakarta ", "")
-                                  )
-                                  .join(", ")}`
-                                : bsdLineIds.length > 0
-                                  ? `BSD Link · ${bsdLineIds
-                                    .map((id) => BSD_LINE_META[id].code)
-                                    .join(", ")}`
-                                  : `${modes
-                                    .map((m) => MODE_META[m]?.short || m)
-                                    .join(" · ")}${lineCount > 0 ? ` · ${lineCount} jalur` : ""}`;
-                          const isOperational = isStationOperational(s);
-                          return (
-                            <button
-                              key={s.id}
-                              type="button"
-                              onClick={() => handleSelectStation(s.id)}
-                              className="group flex min-h-15 w-full cursor-pointer items-center gap-3 rounded-2xl px-2.5 py-2.5 text-left transition-colors hover:bg-muted/60 active:bg-muted"
-                            >
-                              <StationRingCluster
-                                station={s}
-                                codes={codes}
-                                size="md"
-                                preferredMode={mode}
-                                muted={!isOperational}
-                              />
-                              <span className="min-w-0 flex-1">
-                                <span className="flex items-center gap-1.5">
-                                  <span
-                                    className={`truncate text-sm font-bold ${isOperational ? "text-foreground" : "text-muted-foreground"
-                                      }`}
-                                  >
-                                    {s.name}
-                                  </span>
-                                  {!isOperational && (
-                                    <Badge
-                                      variant="secondary"
-                                      className="h-5 shrink-0 px-1.5 text-2xs font-semibold text-muted-foreground"
-                                    >
-                                      Belum beroperasi
-                                    </Badge>
-                                  )}
-                                </span>
-                                <span className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-                                  {codes.length > 0 && (
-                                    <StationExtraCodePills
-                                      codes={codes}
-                                      maxVisible={4}
-                                      className="shrink-0"
-                                    />
-                                  )}
-                                  <span className="min-w-0 truncate">{subtitleText}</span>
-                                </span>
-                              </span>
-                              <ChevronRight
-                                className="size-4 shrink-0 text-muted-foreground/75 transition-transform group-hover:translate-x-0.5"
-                                aria-hidden="true"
-                              />
-                            </button>
-                          );
-                        })}
-                      </CardContent>
-
-                      {filteredStations.length > visibleStations.length && (
-                        <div className="border-t border-border/70 p-2.5">
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            onClick={() => setStationLimit((n) => n + 40)}
-                            className="h-10 w-full cursor-pointer rounded-2xl text-xs font-bold text-primary"
-                          >
-                            Tampilkan lebih banyak ({filteredStations.length - visibleStations.length}{" "}
-                            tersisa)
-                          </Button>
+                  {(() => {
+                    const isStationLazyLoading =
+                      stationQuery.trim().length >= 2 &&
+                      (mode === "all" || isPlangMode(mode)) &&
+                      (lazyLoading.nonbrt || lazyLoading.mikrotrans);
+                    if (
+                      !data ||
+                      (isPlangMode(mode) && lazyLoading[mode]) ||
+                      (visibleStations.length === 0 && isStationLazyLoading)
+                    ) {
+                      return (
+                        <div role="status" aria-live="polite" className="space-y-3">
+                          {isStationLazyLoading && (
+                            <p className="px-1 text-xs font-medium text-muted-foreground">
+                              Memuat halte Non-BRT &amp; Mikrotrans…
+                            </p>
+                          )}
+                          <Skeleton className="h-16 w-full rounded-2xl" />
+                          <Skeleton className="h-16 w-full rounded-2xl" />
+                          <Skeleton className="h-16 w-full rounded-2xl" />
                         </div>
-                      )}
-                    </Card>
-                  )}
+                      );
+                    }
+                    if (visibleStations.length === 0) {
+                      return (
+                        <Card size="sm" className="rounded-2xl border border-border/80 bg-card py-6 text-center shadow-2xs ring-0">
+                          <CardContent className="px-4 text-xs text-muted-foreground">
+                            Tidak ada stasiun yang cocok dengan “
+                            <span className="font-bold text-foreground">{stationQuery}</span>”.
+                          </CardContent>
+                        </Card>
+                      );
+                    }
+                    return (
+                      <>
+                        <Card
+                          size="sm"
+                          className="gap-0 overflow-hidden rounded-2xl border border-border/80 bg-card py-0 shadow-2xs ring-0"
+                        >
+                          <CardHeader className="flex flex-row items-center justify-between gap-2 bg-muted/40 px-4 py-3">
+                            <CardTitle className="text-sm font-extrabold text-foreground">
+                              {stationQuery ? "Hasil pencarian" : "Daftar stasiun"}
+                            </CardTitle>
+                            <Badge
+                              variant="secondary"
+                              className="h-5 px-2 text-2xs font-semibold tabular-nums text-muted-foreground"
+                            >
+                              {filteredStations.length} stasiun
+                            </Badge>
+                          </CardHeader>
+
+                          <Separator />
+
+                          <CardContent className="space-y-0.5 px-2 py-1.5">
+                            {visibleStations.map((s) => {
+                              const sm = MODE_META[s.mode] || MODE_META.tj;
+                              const codes = getStationCodes(s);
+                              const primaryCode =
+                                (mode !== "all" && codes.find((c) => c.mode === mode)) || codes[0];
+                              const extraCodes = primaryCode
+                                ? codes.filter((c) => c.lineId !== primaryCode.lineId)
+                                : [];
+                              const krlLineIds = (s.lines || [])
+                                .filter((id) => KRL_LINE_META[id])
+                                .sort((a, b) => KRL_LINE_META[a].order - KRL_LINE_META[b].order);
+                              const lrtLineIds = (s.lines || [])
+                                .filter((id) => LRT_LINE_META[id])
+                                .sort((a, b) => LRT_LINE_META[a].order - LRT_LINE_META[b].order);
+                              const bsdLineIds = (s.lines || [])
+                                .filter((id) => BSD_LINE_META[id])
+                                .sort((a, b) => BSD_LINE_META[a].order - BSD_LINE_META[b].order);
+                              const modes = Array.from(new Set([s.mode, ...(s.modes || [])]));
+                              const lineCount = (s.lines || []).length;
+                              const primaryVis =
+                                primaryCode?.visual ||
+                                (krlLineIds.length === 1
+                                  ? getLineVisual(krlLineIds[0], "krl")
+                                  : bsdLineIds.length > 0
+                                    ? getLineVisual(bsdLineIds[0], "bsd")
+                                    : { bgClass: sm.bgClass });
+                              const subtitleText =
+                                krlLineIds.length > 0
+                                  ? krlLineIds
+                                    .map((id) => KRL_LINE_META[id].name.replace("Commuter Line ", ""))
+                                    .join(" · ")
+                                  : lrtLineIds.length > 0
+                                    ? `${LRT_LINE_META[lrtLineIds[0]].operator} · ${lrtLineIds
+                                      .map((id) =>
+                                        LRT_LINE_META[id].name
+                                          .replace("LRT Jabodebek ", "")
+                                          .replace("LRT Jakarta ", "")
+                                      )
+                                      .join(", ")}`
+                                    : bsdLineIds.length > 0
+                                      ? `BSD Link · ${bsdLineIds
+                                        .map((id) => BSD_LINE_META[id].code)
+                                        .join(", ")}`
+                                      : `${modes
+                                        .map((m) => MODE_META[m]?.short || m)
+                                        .join(" · ")}${lineCount > 0 ? ` · ${lineCount} jalur` : ""}`;
+                              const isOperational = isStationOperational(s);
+                              return (
+                                <button
+                                  key={s.id}
+                                  type="button"
+                                  onClick={() => handleSelectStation(s.id)}
+                                  className="group flex min-h-15 w-full cursor-pointer touch-manipulation items-center gap-3 rounded-2xl px-2.5 py-2.5 text-left transition-colors hover:bg-muted/60 active:bg-muted"
+                                >
+                                  <StationRingCluster
+                                    station={s}
+                                    codes={codes}
+                                    size="md"
+                                    preferredMode={mode}
+                                    muted={!isOperational}
+                                  />
+                                  <span className="min-w-0 flex-1">
+                                    <span className="flex items-center gap-1.5">
+                                      <span
+                                        className={`truncate text-sm font-bold ${isOperational ? "text-foreground" : "text-muted-foreground"
+                                          }`}
+                                      >
+                                        {s.name}
+                                      </span>
+                                      {!isOperational && (
+                                        <Badge
+                                          variant="secondary"
+                                          className="h-5 shrink-0 px-1.5 text-2xs font-semibold text-muted-foreground"
+                                        >
+                                          Belum beroperasi
+                                        </Badge>
+                                      )}
+                                    </span>
+                                    <span className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+                                      {codes.length > 0 && (
+                                        <StationExtraCodePills
+                                          codes={codes}
+                                          maxVisible={4}
+                                          className="shrink-0"
+                                        />
+                                      )}
+                                      <span className="min-w-0 truncate">{subtitleText}</span>
+                                    </span>
+                                  </span>
+                                  <ChevronRight
+                                    className="size-4 shrink-0 text-muted-foreground/75 transition-transform group-hover:translate-x-0.5"
+                                    aria-hidden="true"
+                                  />
+                                </button>
+                              );
+                            })}
+                          </CardContent>
+
+                          {filteredStations.length > visibleStations.length && (
+                            <div className="border-t border-border/70 p-2.5">
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                onClick={() => setStationLimit((n) => n + 40)}
+                                className="h-10 w-full cursor-pointer rounded-2xl text-xs font-bold text-primary"
+                              >
+                                Tampilkan lebih banyak ({filteredStations.length - visibleStations.length}{" "}
+                                tersisa)
+                              </Button>
+                            </div>
+                          )}
+                        </Card>
+                        {isStationLazyLoading && (
+                          <p role="status" aria-live="polite" className="px-1 text-xs font-medium text-muted-foreground">
+                            Memuat hasil Non-BRT &amp; Mikrotrans…
+                          </p>
+                        )}
+                      </>
+                    );
+                  })()}
                 </TabsContent>
               </>
             )}
@@ -4176,7 +4243,12 @@ export default function App() {
             type="button"
             variant="default"
             size="sm"
-            onClick={() => recenterTrackingMap({ refreshGps: !activeTrackingSession.isSimulation })}
+            onClick={() =>
+              recenterTrackingMap({
+                refreshGps: !activeTrackingSession.isSimulation,
+                showSpinner: !activeTrackingSession.isSimulation,
+              })
+            }
             className="hidden h-9 cursor-pointer touch-manipulation items-center gap-1.5 rounded-full px-3.5 text-xs font-bold shadow-lg md:absolute md:top-3 md:left-1/2 md:z-20 md:inline-flex md:-translate-x-1/2"
           >
             <Crosshair className="size-3.5 shrink-0" aria-hidden="true" />
@@ -4188,7 +4260,7 @@ export default function App() {
         <div
           aria-hidden={sheetOpen}
           inert={sheetOpen}
-          className={`pointer-events-none absolute inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-20 space-y-2 transition-all duration-200 motion-reduce:transition-none md:hidden ${sheetOpen ? "-translate-y-4 opacity-0" : "translate-y-0 opacity-100"
+          className={`pointer-events-none absolute inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-20 space-y-2 transition-[transform,opacity] duration-200 motion-reduce:transition-none md:hidden ${sheetOpen ? "-translate-y-4 opacity-0" : "translate-y-0 opacity-100"
             }`}
         >
           {(() => {
@@ -4212,7 +4284,7 @@ export default function App() {
                     type="button"
                     tabIndex={sheetOpen ? -1 : 0}
                     onClick={openMobileQuickSearch}
-                    className="flex min-h-9 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-xl px-1 text-left transition-colors active:bg-muted/70"
+                    className="flex min-h-9 min-w-0 flex-1 cursor-pointer touch-manipulation items-center gap-2 rounded-xl px-1 text-left transition-colors active:bg-muted/70"
                   >
                     <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-2xs">
                       <ModeIcon mode="all" className="size-3.5" />
@@ -4482,8 +4554,8 @@ export default function App() {
               </div>
               <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-muted" aria-hidden="true">
                 <div
-                  className="h-full rounded-full bg-primary transition-[width] duration-150"
-                  style={{ width: `${Math.round((simState.progress || 0) * 100)}%` }}
+                  className="h-full w-full origin-left rounded-full bg-primary transition-transform duration-150 motion-reduce:transition-none"
+                  style={{ transform: `scaleX(${Math.max(0, Math.min(1, simState.progress || 0))})` }}
                 />
               </div>
             </div>
@@ -4569,7 +4641,7 @@ export default function App() {
                       aria-expanded={showHudDetails}
                       aria-label="Tampilkan detail progres simulasi"
                       onClick={() => setShowHudDetails((v) => !v)}
-                      className="-mx-1 flex w-[calc(100%+0.5rem)] cursor-pointer items-baseline justify-between gap-2 rounded-xl px-1 py-0.5 text-left transition-colors hover:bg-muted/60"
+                      className="-mx-1 flex w-[calc(100%+0.5rem)] cursor-pointer touch-manipulation items-baseline justify-between gap-2 rounded-xl px-1 py-0.5 text-left transition-colors hover:bg-muted/60 active:bg-muted"
                     >
                       <span className="flex min-w-0 items-center gap-1.5 text-xs font-extrabold text-foreground">
                         {simState.progress >= 0.999 ? (
@@ -4690,7 +4762,7 @@ export default function App() {
                     type="button"
                     variant="default"
                     size="sm"
-                    onClick={() => recenterTrackingMap({ refreshGps: true })}
+                    onClick={() => recenterTrackingMap({ refreshGps: true, showSpinner: true })}
                     className="pointer-events-auto h-11 cursor-pointer touch-manipulation gap-1.5 rounded-full px-3.5 text-xs font-bold shadow-lg md:hidden"
                   >
                     <Crosshair className="size-3.5 shrink-0" aria-hidden="true" />
@@ -4715,7 +4787,7 @@ export default function App() {
                             : `Status Live, GPS akurat, arah ${hudTerminus}. Ketuk untuk detail.`
                       }
                       onClick={() => setShowHudDetails((v) => !v)}
-                      className="-ml-1.5 flex min-h-10 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-xl px-1.5 py-1 text-left text-2xs font-semibold text-muted-foreground transition-colors hover:bg-muted/60 md:min-h-8"
+                      className="-ml-1.5 flex min-h-10 min-w-0 flex-1 cursor-pointer touch-manipulation items-center gap-1.5 rounded-xl px-1.5 py-1 text-left text-2xs font-semibold text-muted-foreground transition-colors hover:bg-muted/60 active:bg-muted md:min-h-8"
                     >
                       <span
                         className={`size-2 shrink-0 rounded-full ${isLowGps || isStalled
@@ -5171,7 +5243,7 @@ export default function App() {
                   type="button"
                   aria-expanded={showLegendLines}
                   onClick={() => setShowLegendLines((v) => !v)}
-                  className="flex min-h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-1.5 py-1 text-left transition-colors hover:bg-muted/70"
+                  className="flex min-h-9 w-full cursor-pointer touch-manipulation items-center justify-between gap-2 rounded-xl px-1.5 py-1 text-left transition-colors hover:bg-muted/70 active:bg-muted"
                 >
                   <span className="text-2xs font-bold tracking-wider text-muted-foreground uppercase">
                     Jalur Transit ({(data?.lines || []).length})
@@ -5198,7 +5270,7 @@ export default function App() {
                               setMapStyleOpen(false);
                               handleSelectLine(l.id, { keepOpen: false });
                             }}
-                            className="flex min-h-9 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-xl px-1.5 py-1 text-left transition-colors hover:bg-muted"
+                            className="flex min-h-9 w-full min-w-0 cursor-pointer touch-manipulation items-center gap-1.5 rounded-xl px-1.5 py-1 text-left transition-colors hover:bg-muted active:bg-muted/80"
                           >
                             <ModeRingBadge mode={l.mode} line={l} size="xs" />
                             <span className="truncate">
@@ -5465,9 +5537,9 @@ export default function App() {
                 type="button"
                 aria-current={active ? "page" : undefined}
                 onClick={() => handleMobileNavClick(id)}
-                className={`relative flex min-h-12 cursor-pointer flex-col items-center justify-center gap-1 rounded-full px-2 py-1.5 text-xs font-bold transition-all duration-200 active:scale-95 ${active
+                className={`relative flex min-h-12 cursor-pointer touch-manipulation flex-col items-center justify-center gap-1 rounded-full px-2 py-1.5 text-xs font-bold transition-[color,background-color,box-shadow,scale] duration-200 active:scale-95 ${active
                   ? "bg-primary text-primary-foreground shadow-sm"
-                  : "text-muted-foreground hover:bg-muted/70 hover:text-foreground"
+                  : "text-muted-foreground hover:bg-muted/70 hover:text-foreground active:bg-muted"
                   }`}
               >
                 <span className="relative">
@@ -5523,7 +5595,7 @@ export default function App() {
                         type="button"
                         aria-pressed={cand.isCurrentTrain}
                         onClick={() => handleSelectTrackingTrainCandidate(cand)}
-                        className={`flex min-h-11 w-full cursor-pointer touch-manipulation items-center justify-between gap-2.5 px-3 py-2 text-left transition-colors ${cand.isCurrentTrain ? "bg-primary/10" : "hover:bg-muted/60"
+                        className={`flex min-h-11 w-full cursor-pointer touch-manipulation items-center justify-between gap-2.5 px-3 py-2 text-left transition-colors ${cand.isCurrentTrain ? "bg-primary/10" : "hover:bg-muted/60 active:bg-muted"
                           }`}
                       >
                         <span className="flex min-w-0 items-center gap-2.5">
@@ -5588,7 +5660,7 @@ export default function App() {
                       type="button"
                       aria-pressed={opt.isActive}
                       onClick={() => handleSelectTrackingBranch(opt)}
-                      className={`flex min-h-11 w-full cursor-pointer touch-manipulation items-center justify-between gap-2.5 px-3 py-2 text-left transition-colors ${opt.isActive ? "bg-primary/10" : "hover:bg-muted/60"
+                      className={`flex min-h-11 w-full cursor-pointer touch-manipulation items-center justify-between gap-2.5 px-3 py-2 text-left transition-colors ${opt.isActive ? "bg-primary/10" : "hover:bg-muted/60 active:bg-muted"
                         }`}
                     >
                       <span className="flex min-w-0 items-center gap-2.5">
@@ -5661,9 +5733,9 @@ export default function App() {
                             className={`flex min-h-11 w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left text-xs transition-colors md:min-h-10 ${item.isPassed
                                 ? "cursor-default opacity-50"
                                 : item.isCurrentDest
-                                  ? "cursor-pointer bg-primary/10 font-bold text-foreground"
+                                  ? "cursor-pointer touch-manipulation bg-primary/10 font-bold text-foreground active:bg-primary/15"
                                   : editModalTimeline.canChangeDest
-                                    ? "cursor-pointer touch-manipulation hover:bg-muted/70"
+                                    ? "cursor-pointer touch-manipulation hover:bg-muted/70 active:bg-muted"
                                     : "cursor-default"
                               }`}
                           >

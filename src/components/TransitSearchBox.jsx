@@ -96,7 +96,7 @@ export default function TransitSearchBox({
               : undefined
           }
           aria-autocomplete="list"
-          className={`h-10 w-full rounded-xl border-border/70 text-sm font-medium shadow-none ${
+          className={`h-11 w-full rounded-xl border-border/70 text-base font-medium shadow-none md:h-10 md:text-sm ${
             leadingIcon ? "pl-9" : ""
           } ${rightAction ? "pr-20" : "pr-11"} ${inputClassName}`}
           onFocus={() => {
@@ -184,7 +184,7 @@ export default function TransitSearchBox({
                 >
                   <button
                     type="button"
-                    className={`flex min-h-11 w-full cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs transition-colors ${
+                    className={`flex min-h-11 w-full cursor-pointer touch-manipulation items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs transition-colors active:bg-muted ${
                       idx === activeIdx ? "bg-accent text-accent-foreground" : "hover:bg-muted/70"
                     }`}
                     onMouseEnter={() => setActiveIdx(idx)}

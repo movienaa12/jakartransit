@@ -442,7 +442,7 @@ export default function QuickOnboardCard({
                   onChange={(e) => setFilterQuery(e.target.value)}
                   aria-label="Filter koridor atau tujuan"
                   placeholder="Cari koridor atau tujuan…"
-                  className="h-9 rounded-xl border-border/70 bg-background pr-9 pl-8 text-xs md:h-8"
+                  className="h-10 rounded-xl border-border/70 bg-background py-1 pr-9 pl-8 text-base md:h-8 md:text-sm"
                 />
                 {filterQuery && (
                   <Button
@@ -462,7 +462,7 @@ export default function QuickOnboardCard({
               <div
                 role="group"
                 aria-label="Filter moda transportasi"
-                className="ptj-no-scrollbar flex items-center gap-1 overflow-x-auto"
+                className="ptj-no-scrollbar -my-1.5 flex items-center gap-1.5 overflow-x-auto py-1.5"
               >
                 {QUICK_ONBOARD_MODE_FILTERS.map((mf) => {
                   const active = modeFilter === mf.id;
@@ -472,7 +472,7 @@ export default function QuickOnboardCard({
                       type="button"
                       aria-pressed={active}
                       onClick={() => setModeFilter(mf.id)}
-                      className={`h-7 shrink-0 cursor-pointer touch-manipulation rounded-full border px-2.5 text-2xs font-semibold transition-colors ${
+                      className={`relative h-7 shrink-0 cursor-pointer touch-manipulation rounded-full border px-2.5 text-2xs font-semibold transition-[color,background-color,border-color,scale] after:absolute after:-inset-y-2 after:inset-x-0 after:content-[''] active:scale-95 md:after:inset-0 ${
                         active
                           ? "border-primary bg-primary text-primary-foreground"
                           : "border-border/70 bg-background/80 text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -503,7 +503,7 @@ export default function QuickOnboardCard({
                 placeholder="Ketik nama stasiun, halte, atau bus stop…"
                 autoComplete="off"
                 spellCheck={false}
-                className="h-9 rounded-xl border-border/70 bg-background pr-9 pl-8 text-xs md:h-8"
+                className="h-10 rounded-xl border-border/70 bg-background py-1 pr-9 pl-8 text-base md:h-8 md:text-sm"
               />
               {manualQuery && (
                 <Button
@@ -733,7 +733,7 @@ export default function QuickOnboardCard({
                         type="button"
                         aria-label="Titik transit sebelumnya"
                         onClick={() => goToSlide(safeIdx - 1)}
-                        className="inline-flex size-9 cursor-pointer touch-manipulation items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground md:size-7"
+                        className="relative inline-flex size-9 cursor-pointer touch-manipulation items-center justify-center rounded-full text-muted-foreground transition-colors after:absolute after:-inset-1 after:content-[''] hover:bg-muted/70 hover:text-foreground active:bg-muted md:size-7 md:after:inset-0"
                       >
                         <ChevronLeft className="size-3.5" aria-hidden="true" />
                       </button>
@@ -761,10 +761,10 @@ export default function QuickOnboardCard({
                           aria-selected={active}
                           aria-label={`${item.station.name} (${formatDistanceLabel(item.meters)})`}
                           onClick={() => goToSlide(idx)}
-                          className="group flex min-h-11 min-w-6 cursor-pointer touch-manipulation items-center justify-center md:min-h-8"
+                          className="group relative flex min-h-11 min-w-8 cursor-pointer touch-manipulation items-center justify-center after:absolute after:-inset-x-1.5 after:inset-y-0 after:content-[''] md:min-h-8 md:min-w-6 md:after:inset-0"
                         >
                           <span
-                            className={`block h-1.5 rounded-full transition-all ${
+                            className={`block h-1.5 rounded-full transition-colors duration-150 ${
                               active
                                 ? "w-5 bg-primary"
                                 : "w-1.5 bg-muted-foreground/35 group-hover:bg-muted-foreground/60"
@@ -780,7 +780,7 @@ export default function QuickOnboardCard({
                   <button
                     type="button"
                     onClick={() => goToSlide(targetIdx)}
-                    className="inline-flex min-h-10 min-w-0 cursor-pointer touch-manipulation items-center gap-1.5 rounded-lg px-1.5 py-1 text-2xs font-semibold text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground md:min-h-8"
+                    className="inline-flex min-h-10 min-w-0 cursor-pointer touch-manipulation items-center gap-1.5 rounded-lg px-1.5 py-1 text-2xs font-semibold text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground active:bg-muted md:min-h-8"
                   >
                     {!hasNext && (
                       <ChevronLeft className="size-3.5 shrink-0" aria-hidden="true" />

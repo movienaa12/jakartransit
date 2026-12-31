@@ -336,7 +336,7 @@ function RouteLegItem({
           <button
             type="button"
             onClick={() => onSelectStation(firstStop.id)}
-            className="flex min-h-11 w-full cursor-pointer touch-manipulation items-center justify-between gap-2 rounded-xl bg-muted/50 px-2.5 py-1.5 text-left transition-colors hover:bg-muted md:min-h-10"
+            className="flex min-h-11 w-full cursor-pointer touch-manipulation items-center justify-between gap-2 rounded-xl bg-muted/50 px-2.5 py-1.5 text-left transition-colors hover:bg-muted active:bg-muted/90 md:min-h-10"
           >
             <span className="flex min-w-0 items-center gap-2 font-semibold text-foreground">
               <StopRing line={leg.line} stop={firstStop} size="xs" />
@@ -474,7 +474,7 @@ function RouteLegItem({
                 type="button"
                 aria-expanded={expanded}
                 onClick={() => setExpanded((v) => !v)}
-                className="inline-flex min-h-11 cursor-pointer touch-manipulation items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground md:min-h-8"
+                className="inline-flex min-h-11 cursor-pointer touch-manipulation items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground active:bg-muted/80 md:min-h-8"
               >
                 {expanded ? (
                   <ChevronUp className="size-3.5" aria-hidden="true" />
@@ -499,7 +499,7 @@ function RouteLegItem({
                           <button
                             type="button"
                             onClick={() => onSelectStation(s.id)}
-                            className="flex min-h-11 min-w-0 flex-1 cursor-pointer touch-manipulation items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground md:min-h-8 md:py-1"
+                            className="flex min-h-11 min-w-0 flex-1 cursor-pointer touch-manipulation items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground active:bg-muted md:min-h-8 md:py-1"
                           >
                             <span className="flex min-w-0 items-center gap-2">
                               <StopRing line={leg.line} stop={s} size="xs" />
@@ -531,7 +531,7 @@ function RouteLegItem({
                                   : `Pindah kereta tidak tersedia di ${s.name}`
                               }
                               onClick={() => canSplitHere && onSplitAtStop(idx + 1, s)}
-                              className={`inline-flex min-h-10 shrink-0 touch-manipulation items-center rounded-full border px-2.5 text-3xs font-bold transition-colors md:min-h-7 ${
+                              className={`inline-flex min-h-10 shrink-0 touch-manipulation items-center rounded-full border px-2.5 text-3xs font-bold transition-[color,background-color,border-color,scale] md:min-h-7 ${
                                 canSplitHere
                                   ? "cursor-pointer border-border/80 bg-card text-foreground hover:border-primary/40 hover:bg-accent/60 hover:text-accent-foreground active:scale-95"
                                   : "cursor-not-allowed border-border/50 bg-muted/40 text-muted-foreground/60"
@@ -553,7 +553,7 @@ function RouteLegItem({
           <button
             type="button"
             onClick={() => onSelectStation(lastStop.id)}
-            className="flex min-h-11 w-full cursor-pointer touch-manipulation items-center justify-between gap-2 rounded-xl bg-muted/50 px-2.5 py-1.5 text-left transition-colors hover:bg-muted md:min-h-10"
+            className="flex min-h-11 w-full cursor-pointer touch-manipulation items-center justify-between gap-2 rounded-xl bg-muted/50 px-2.5 py-1.5 text-left transition-colors hover:bg-muted active:bg-muted/90 md:min-h-10"
           >
             <span className="flex min-w-0 items-center gap-2 font-semibold text-foreground">
               <StopRing line={leg.line} stop={lastStop} size="xs" />
@@ -911,7 +911,7 @@ export function HubTransitSwipeCard({
                     className={`inline-flex min-h-10 shrink-0 cursor-pointer touch-manipulation items-center gap-1 rounded-full px-2.5 py-0.5 text-2xs font-semibold transition-colors md:min-h-7 md:px-2 ${
                       selected
                         ? "bg-primary text-primary-foreground shadow-2xs"
-                        : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
+                        : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground active:bg-muted/90"
                     }`}
                   >
                     {grp.line && (
@@ -947,7 +947,7 @@ export function HubTransitSwipeCard({
                     key={opt.id}
                     type="button"
                     onClick={() => onSelectOption?.(opt)}
-                    className={`flex w-full cursor-pointer touch-manipulation items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs transition-colors ${
+                    className={`flex w-full cursor-pointer touch-manipulation items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs transition-colors active:bg-muted ${
                       compact
                         ? "min-h-11 hover:bg-muted/80 md:min-h-9"
                         : "min-h-11 hover:bg-muted/60 md:min-h-9"
@@ -996,7 +996,7 @@ export function HubTransitSwipeCard({
         <button
           type="button"
           onClick={() => onOpenMore?.(station)}
-          className={`flex min-h-10 w-full cursor-pointer touch-manipulation items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-2xs font-semibold transition-colors md:min-h-9 ${
+          className={`flex min-h-10 w-full cursor-pointer touch-manipulation items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-2xs font-semibold transition-colors active:bg-muted/80 md:min-h-9 ${
             compact
               ? "bg-muted/40 text-foreground hover:bg-muted"
               : "bg-card/80 text-muted-foreground hover:bg-muted/60 hover:text-foreground"
@@ -1074,7 +1074,7 @@ export default function RoutePlanner({
   onSelectStation,
   onSelectLine,
 }) {
-  const [swapSpin, setSwapSpin] = useState(false);
+  const [swapRotation, setSwapRotation] = useState(0);
   const [tripType, setTripType] = useState("oneway"); // "oneway" | "roundtrip"
   const [showFareDetail, setShowFareDetail] = useState(false);
   const [showGateSim, setShowGateSim] = useState(false);
@@ -1159,9 +1159,8 @@ export default function RoutePlanner({
   }, [stations]);
 
   const handleSwapClick = () => {
-    setSwapSpin(true);
+    setSwapRotation((r) => r + 180);
     onSwap();
-    setTimeout(() => setSwapSpin(false), 260);
   };
 
   const trackableTripId = getTrackingTripId(trackingEligibility?.targetRoute || route);
@@ -1313,7 +1312,7 @@ export default function RoutePlanner({
               className={`flex min-h-12 w-full cursor-pointer touch-manipulation items-center justify-between gap-3 border-l-4 px-3.5 py-2.5 text-left transition-colors ${
                 isPicked
                   ? "border-l-primary bg-accent/55"
-                  : "border-l-transparent bg-card hover:bg-muted/50"
+                  : "border-l-transparent bg-card hover:bg-muted/50 active:bg-muted"
               }`}
             >
               <div className="min-w-0 flex-1">
@@ -1564,8 +1563,8 @@ export default function RoutePlanner({
                 <div className="mt-2.5 space-y-2 border-t border-border/60 pt-2.5">
                   <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted" aria-hidden="true">
                     <div
-                      className="h-full rounded-full bg-primary transition-[width] duration-150"
-                      style={{ width: `${Math.round((simState.progress || 0) * 100)}%` }}
+                      className="h-full w-full origin-left rounded-full bg-primary transition-transform duration-150 motion-reduce:transition-none"
+                      style={{ transform: `scaleX(${Math.max(0, Math.min(1, simState.progress || 0))})` }}
                     />
                   </div>
 
@@ -2087,10 +2086,11 @@ export default function RoutePlanner({
               aria-label="Tukar Dari dan Tujuan"
               disabled={!originId && !destId}
               onClick={handleSwapClick}
-              className="size-11 shrink-0 cursor-pointer touch-manipulation rounded-full shadow-md transition-transform active:scale-95 md:size-10"
+              className="size-11 shrink-0 cursor-pointer touch-manipulation rounded-full shadow-md active:translate-y-0 active:scale-95 md:size-10"
             >
               <ArrowUpDown
-                className={`size-4 transition-transform duration-200 ${swapSpin ? "rotate-180" : ""}`}
+                style={{ transform: `rotate(${swapRotation}deg)` }}
+                className="size-4 transition-transform duration-200 motion-reduce:transition-none"
                 aria-hidden="true"
               />
             </Button>
@@ -2105,7 +2105,7 @@ export default function RoutePlanner({
               className={`flex min-h-11 min-w-0 flex-1 cursor-pointer touch-manipulation items-center justify-between gap-2 rounded-2xl border px-3 py-2 text-left transition-colors md:min-h-10 ${
                 showTimePicker
                   ? "border-primary/45 bg-accent/60 text-foreground"
-                  : "border-border/70 bg-muted/40 text-foreground hover:bg-muted/70"
+                  : "border-border/70 bg-muted/40 text-foreground hover:bg-muted/70 active:bg-muted"
               }`}
             >
               <span className="flex min-w-0 items-center gap-2">
@@ -2134,7 +2134,7 @@ export default function RoutePlanner({
                 className={`inline-flex min-h-11 shrink-0 cursor-pointer touch-manipulation items-center gap-1.5 rounded-2xl border px-3 py-2 text-xs font-bold transition-colors md:min-h-10 ${
                   showRoutePrefs || hasCustomRoutePrefs
                     ? "border-primary/45 bg-accent/65 text-accent-foreground"
-                    : "border-border/70 bg-muted/40 text-foreground hover:bg-muted/70"
+                    : "border-border/70 bg-muted/40 text-foreground hover:bg-muted/70 active:bg-muted"
                 }`}
               >
                 <SlidersHorizontal className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
@@ -2160,7 +2160,7 @@ export default function RoutePlanner({
               <button
                 type="button"
                 onClick={() => setActiveDrawer("prefs")}
-                className="shrink-0 cursor-pointer font-bold text-primary hover:underline"
+                className="relative shrink-0 cursor-pointer touch-manipulation rounded-md px-1 py-0.5 font-bold text-primary transition-colors hover:underline active:bg-primary/10 after:absolute after:-inset-2 after:content-[''] md:after:inset-0"
               >
                 Ubah
               </button>
@@ -2195,10 +2195,10 @@ export default function RoutePlanner({
                       setShowDateInput(false);
                       onChangeDepartDate?.(todayIso);
                     }}
-                    className={`min-h-11 cursor-pointer touch-manipulation rounded-lg px-2 text-xs font-bold transition-all md:h-9 md:min-h-0 ${
+                    className={`min-h-11 cursor-pointer touch-manipulation rounded-lg px-2 text-xs font-bold transition-[color,background-color,box-shadow] md:h-9 md:min-h-0 ${
                       isToday && !showDateInput
                         ? "bg-card text-foreground shadow-2xs"
-                        : "text-muted-foreground hover:text-foreground"
+                        : "text-muted-foreground hover:text-foreground active:bg-muted/80"
                     }`}
                   >
                     Hari ini
@@ -2210,10 +2210,10 @@ export default function RoutePlanner({
                       setShowDateInput(false);
                       onChangeDepartDate?.(tomorrowIso);
                     }}
-                    className={`min-h-11 cursor-pointer touch-manipulation rounded-lg px-2 text-xs font-bold transition-all md:h-9 md:min-h-0 ${
+                    className={`min-h-11 cursor-pointer touch-manipulation rounded-lg px-2 text-xs font-bold transition-[color,background-color,box-shadow] md:h-9 md:min-h-0 ${
                       isTomorrow && !showDateInput
                         ? "bg-card text-foreground shadow-2xs"
-                        : "text-muted-foreground hover:text-foreground"
+                        : "text-muted-foreground hover:text-foreground active:bg-muted/80"
                     }`}
                   >
                     Besok
@@ -2232,10 +2232,10 @@ export default function RoutePlanner({
                         }
                       }, 0);
                     }}
-                    className={`min-h-11 cursor-pointer touch-manipulation rounded-lg px-2 text-xs font-bold transition-all md:h-9 md:min-h-0 ${
+                    className={`min-h-11 cursor-pointer touch-manipulation rounded-lg px-2 text-xs font-bold transition-[color,background-color,box-shadow] md:h-9 md:min-h-0 ${
                       isCustomDate || showDateInput
                         ? "bg-card text-foreground shadow-2xs"
-                        : "text-muted-foreground hover:text-foreground"
+                        : "text-muted-foreground hover:text-foreground active:bg-muted/80"
                     }`}
                   >
                     Tanggal lain
@@ -2280,12 +2280,12 @@ export default function RoutePlanner({
                       setShowDateInput(false);
                       onChangeScheduleTimeFilter?.("");
                     }}
-                    className={`min-h-11 touch-manipulation rounded-lg px-2 text-xs font-bold transition-all md:h-9 md:min-h-0 ${
+                    className={`min-h-11 touch-manipulation rounded-lg px-2 text-xs font-bold transition-[color,background-color,box-shadow] md:h-9 md:min-h-0 ${
                       !isToday
                         ? "cursor-not-allowed text-muted-foreground opacity-50"
                         : isLiveNow
                         ? "cursor-pointer bg-card text-foreground shadow-2xs"
-                        : "cursor-pointer text-muted-foreground hover:text-foreground"
+                        : "cursor-pointer text-muted-foreground hover:text-foreground active:bg-muted/80"
                     }`}
                   >
                     Sekarang
@@ -2294,10 +2294,10 @@ export default function RoutePlanner({
                     type="button"
                     aria-pressed={isAnytime || isPeriodFilter}
                     onClick={() => onChangeScheduleTimeFilter?.("any")}
-                    className={`min-h-11 cursor-pointer touch-manipulation rounded-lg px-1.5 text-xs font-bold transition-all md:h-9 md:min-h-0 ${
+                    className={`min-h-11 cursor-pointer touch-manipulation rounded-lg px-1.5 text-xs font-bold transition-[color,background-color,box-shadow] md:h-9 md:min-h-0 ${
                       isAnytime || isPeriodFilter
                         ? "bg-card text-foreground shadow-2xs"
-                        : "text-muted-foreground hover:text-foreground"
+                        : "text-muted-foreground hover:text-foreground active:bg-muted/80"
                     }`}
                   >
                     Semua jadwal
@@ -2318,10 +2318,10 @@ export default function RoutePlanner({
                         }
                       }, 0);
                     }}
-                    className={`min-h-11 cursor-pointer touch-manipulation rounded-lg px-2 text-xs font-bold transition-all md:h-9 md:min-h-0 ${
+                    className={`min-h-11 cursor-pointer touch-manipulation rounded-lg px-2 text-xs font-bold transition-[color,background-color,box-shadow] md:h-9 md:min-h-0 ${
                       isSpecificTime
                         ? "bg-card text-foreground shadow-2xs"
-                        : "text-muted-foreground hover:text-foreground"
+                        : "text-muted-foreground hover:text-foreground active:bg-muted/80"
                     }`}
                   >
                     Pilih jam
@@ -2387,7 +2387,7 @@ export default function RoutePlanner({
                             className={`inline-flex min-h-10 cursor-pointer touch-manipulation items-center gap-1 rounded-full border px-3 text-xs font-bold transition-colors md:min-h-8 ${
                               picked
                                 ? "border-primary bg-primary text-primary-foreground shadow-2xs"
-                                : "border-border/80 bg-card text-foreground hover:bg-muted"
+                                : "border-border/80 bg-card text-foreground hover:bg-muted active:bg-muted/80"
                             }`}
                           >
                             <span>{st.name}</span>
@@ -2422,10 +2422,10 @@ export default function RoutePlanner({
                             onClick={() =>
                               onChangeTransferBuffer?.(activeBufferStation.id, b.min)
                             }
-                            className={`min-h-10 min-w-0 cursor-pointer touch-manipulation rounded-lg px-1 text-2xs font-bold transition-all md:h-9 md:min-h-0 ${
+                            className={`min-h-10 min-w-0 cursor-pointer touch-manipulation rounded-lg px-1 text-2xs font-bold transition-[color,background-color,box-shadow] md:h-9 md:min-h-0 ${
                               active
                                 ? "bg-card text-foreground shadow-2xs"
-                                : "text-muted-foreground hover:text-foreground"
+                                : "text-muted-foreground hover:text-foreground active:bg-muted/80"
                             }`}
                           >
                             {b.label}
@@ -2474,10 +2474,10 @@ export default function RoutePlanner({
                           role="radio"
                           aria-checked={active}
                           onClick={() => onChangeUseLoopRoute?.(val)}
-                          className={`flex min-h-11 cursor-pointer touch-manipulation flex-col items-start justify-center rounded-lg px-2.5 py-2 text-left transition-all ${
+                          className={`flex min-h-11 cursor-pointer touch-manipulation flex-col items-start justify-center rounded-lg px-2.5 py-2 text-left transition-[color,background-color,box-shadow] ${
                             active
                               ? "bg-card text-foreground shadow-2xs"
-                              : "text-muted-foreground hover:text-foreground"
+                              : "text-muted-foreground hover:text-foreground active:bg-muted/80"
                           }`}
                         >
                           <span className="text-3xs font-bold tracking-wide text-muted-foreground uppercase">
@@ -2563,10 +2563,10 @@ export default function RoutePlanner({
                           role="radio"
                           aria-checked={active}
                           onClick={() => onSelectRouteIdx?.(idx)}
-                          className={`relative flex w-full cursor-pointer items-start gap-3 border-l-4 px-3.5 py-3 text-left transition-colors ${
+                          className={`relative flex w-full cursor-pointer touch-manipulation items-start gap-3 border-l-4 px-3.5 py-3 text-left transition-colors ${
                             active
                               ? "border-l-primary bg-accent/45"
-                              : "border-l-transparent bg-card hover:bg-muted/50"
+                              : "border-l-transparent bg-card hover:bg-muted/50 active:bg-muted"
                           }`}
                         >
                           <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-foreground">
@@ -2881,7 +2881,7 @@ export default function RoutePlanner({
                       type="button"
                       aria-expanded={showFareDetail}
                       onClick={() => setShowFareDetail((v) => !v)}
-                      className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 px-4 py-2.5 text-left transition-colors hover:bg-muted/60 md:min-h-10"
+                      className="flex min-h-11 w-full cursor-pointer touch-manipulation items-center justify-between gap-2 px-4 py-2.5 text-left transition-colors hover:bg-muted/60 active:bg-muted md:min-h-10"
                     >
                       <span className="flex min-w-0 items-center gap-2">
                         <Ticket className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
@@ -2922,10 +2922,10 @@ export default function RoutePlanner({
                               type="button"
                               aria-pressed={!isRoundTrip}
                               onClick={() => setTripType("oneway")}
-                              className={`min-h-10 cursor-pointer rounded-lg px-2.5 text-xs font-bold transition-colors md:h-8 md:min-h-0 ${
+                              className={`min-h-10 cursor-pointer touch-manipulation rounded-lg px-2.5 text-xs font-bold transition-colors md:h-8 md:min-h-0 ${
                                 !isRoundTrip
                                   ? "bg-card text-foreground shadow-2xs"
-                                  : "text-muted-foreground hover:text-foreground"
+                                  : "text-muted-foreground hover:text-foreground active:bg-muted/80"
                               }`}
                             >
                               Sekali jalan
@@ -2934,10 +2934,10 @@ export default function RoutePlanner({
                               type="button"
                               aria-pressed={isRoundTrip}
                               onClick={() => setTripType("roundtrip")}
-                              className={`min-h-10 cursor-pointer rounded-lg px-2.5 text-xs font-bold transition-colors md:h-8 md:min-h-0 ${
+                              className={`min-h-10 cursor-pointer touch-manipulation rounded-lg px-2.5 text-xs font-bold transition-colors md:h-8 md:min-h-0 ${
                                 isRoundTrip
                                   ? "bg-card text-foreground shadow-2xs"
-                                  : "text-muted-foreground hover:text-foreground"
+                                  : "text-muted-foreground hover:text-foreground active:bg-muted/80"
                               }`}
                             >
                               Pulang-pergi
@@ -3061,7 +3061,7 @@ export default function RoutePlanner({
                               type="button"
                               aria-expanded={showGateSim}
                               onClick={() => setShowGateSim((v) => !v)}
-                              className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full bg-card px-3.5 py-1.5 text-xs font-bold text-primary shadow-2xs ring-1 ring-border/75 transition-colors hover:bg-muted md:min-h-9"
+                              className="inline-flex min-h-11 cursor-pointer touch-manipulation items-center gap-1.5 rounded-full bg-card px-3.5 py-1.5 text-xs font-bold text-primary shadow-2xs ring-1 ring-border/75 transition-colors hover:bg-muted active:bg-muted/80 md:min-h-9"
                             >
                               {showGateSim ? (
                                 <ChevronUp className="size-3.5" aria-hidden="true" />
@@ -3276,11 +3276,11 @@ export default function RoutePlanner({
                       onSetOrigin(q.a.id);
                       onSetDest(q.b.id);
                     }}
-                    className="group block w-full cursor-pointer text-left"
+                    className="group block w-full cursor-pointer touch-manipulation text-left"
                   >
                     <Card
                       size="sm"
-                      className="gap-2.5 rounded-3xl border border-border/80 bg-card py-3.5 shadow-2xs ring-0 transition-all group-hover:border-primary/40 group-hover:shadow-sm group-active:scale-[0.99]"
+                      className="gap-2.5 rounded-3xl border border-border/80 bg-card py-3.5 shadow-2xs ring-0 transition-[border-color,box-shadow,scale] group-hover:border-primary/40 group-hover:shadow-sm group-active:scale-[0.99]"
                     >
                       <CardContent className="space-y-2.5 px-4">
                         <div className="flex items-center justify-between gap-2">
