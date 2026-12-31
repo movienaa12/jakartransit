@@ -2509,6 +2509,7 @@ export function evaluateTrackingProgress(
       }
     }
     distanceToNearestMeters = Number.isFinite(bestDist) ? Math.round(bestDist) : null;
+    const isInCorridor = Boolean(snappedPos.snapped) || bestDist <= GPS_CORRIDOR_MAX_METERS;
 
     const distToDest =
       destStation && Number.isFinite(destStation.lat) && Number.isFinite(destStation.lng)
@@ -2554,7 +2555,7 @@ export function evaluateTrackingProgress(
           }
         }
       }
-    } else if (bestDist <= GPS_CORRIDOR_MAX_METERS) {
+    } else if (isInCorridor) {
       // Maju indeks stasiun secara berurutan setelah snap-to-line dengan debounce di tepi segmen
       // agar noise GPS tidak memicu bolak-balik maupun melompati stasiun antara.
       let resolvedPassedIdx = prevPassedStopIndex;
@@ -2602,7 +2603,13 @@ export function evaluateTrackingProgress(
 
         let passedTowardNext = false;
         let passedRawT = -1;
-        if (!reachedStop && nextSt && Number.isFinite(nextSt.lat) && Number.isFinite(nextSt.lng)) {
+        if (
+          !reachedStop &&
+          !(pendingTransfer && i >= pendingTransfer.stopIndex) &&
+          nextSt &&
+          Number.isFinite(nextSt.lat) &&
+          Number.isFinite(nextSt.lng)
+        ) {
           const segLen = nextDist;
           if (segLen > 0) {
             const cosLat = Math.cos((st.lat * Math.PI) / 180);
@@ -2709,7 +2716,28 @@ export function evaluateTrackingProgress(
               !Number.isFinite(distToPrevIncoming) ||
               distToNextFirst + 80 < distToPrevIncoming ||
               bestIdx > pendingTransfer.stopIndex;
+            // Jangan picu auto-confirm di koridor rel paralel/wye sebelum penumpang benar-benar tiba di stasiun transit
+            const reachedTransferBefore =
+              prevPassedStopIndex >= (pendingTransfer.alightStopIndex ?? pendingTransfer.stopIndex);
+            let stillOnIncomingPoly = false;
             if (
+              !reachedTransferBefore &&
+              fromRideLeg?.line &&
+              Array.isArray(fromRideLeg.stops) &&
+              fromRideLeg.stops.length >= 2
+            ) {
+              const fromLegPoly = extractLegPath(fromRideLeg.line, fromRideLeg.stops, {
+                directionId: fromRideLeg.directionId ?? null,
+                pathIdx: fromRideLeg.pathIdx ?? null,
+              });
+              if (fromLegPoly.length >= 2) {
+                const splitFrom = splitPolylineAtPoint(fromLegPoly, coords);
+                stillOnIncomingPoly =
+                  Number.isFinite(splitFrom.distanceMeters) && splitFrom.distanceMeters <= 150;
+              }
+            }
+            if (
+              !stillOnIncomingPoly &&
               distFromBoardAlongPoly >= 150 &&
               (distToNextFirst < segLenFirst || bestIdx > pendingTransfer.stopIndex) &&
               closerToNextThanIncoming
@@ -2762,7 +2790,7 @@ export function evaluateTrackingProgress(
       const jumpedOntoNextLeg =
         bestIdx > pendingTransfer.stopIndex &&
         distToBoard > GPS_TRANSIT_RADIUS_METERS &&
-        bestDist <= GPS_CORRIDOR_MAX_METERS;
+        bestDist <= GPS_STATION_PASS_RADIUS_METERS;
       const movedBeyondTransitOnNextLeg =
         (isMovingAlongNextLegPoly && distToBoard > GPS_TRANSIT_RADIUS_METERS) ||
         isMovingTowardNextLeg ||
@@ -2797,7 +2825,7 @@ export function evaluateTrackingProgress(
           shouldAutoConfirm: true,
           actualDepartSec: effectiveNowSec,
         };
-      } else if (distToTransit <= GPS_TRANSIT_RADIUS_METERS) {
+      } else if (distToTransit <= GPS_TRANSIT_RADIUS_METERS && prevPassedStopIndex <= pendingTransfer.stopIndex) {
         // Tahan status pada fase tunggu transit selama masih di area stasiun/peron (<= 350m).
         // Untuk transfer lintas bangunan (walk), tahan di alightStopIndex sampai mendekati boardStation.
         const targetTransitIdx =
@@ -2820,7 +2848,7 @@ export function evaluateTrackingProgress(
           shouldAutoConfirm: false,
           actualDepartSec: null,
         };
-      } else {
+      } else if (prevPassedStopIndex <= pendingTransfer.stopIndex) {
         // Belum melewati stasiun transit: cegah lonjakan indeks melewati stasiun transit
         passedStopIndex = Math.min(passedStopIndex, pendingTransfer.stopIndex);
         const upcomingStopId = stops[passedStopIndex + 1]?.stationId;
@@ -5866,6 +5894,7 @@ export function getTrackingStopStatus(session, progress, simState = null) {
   if (simState?.active) {
     const isDwellingStop =
       Boolean(simState.dwelling) &&
+      simState.guidance?.kind !== "board" &&
       simState.guidance?.kind !== "walk" &&
       simState.guidance?.kind !== "arrive";
     if (!isDwellingStop) return { isStoppedAtStation: false, stationName: null, stopIndex: null };

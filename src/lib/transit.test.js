@@ -7499,3 +7499,99 @@ test("buildSimulationTrack forwards directionId and pathIdx to extractLegPath fo
   const mid = sampleSimulationTrack(trackSouth, 0.5);
   assert.ok(mid && mid.lat < -6.21, `expected south path (lat < -6.21), got ${mid?.lat}`);
 });
+
+test("Cisauk -> Kedunggedeh simulation never shows 'Berhenti di Cisauk' on board dwell and never rewinds nextStop to BNI City across long segments", () => {
+  const cisauk = byName("Cisauk");
+  const kedunggedeh = byName("Kedunggedeh");
+  assert.ok(cisauk && kedunggedeh);
+  const route = findRoute(data, cisauk.id, kedunggedeh.id);
+  const track = buildSimulationTrack(route);
+  assert.ok(track);
+
+  let session = { ...createTrackingSession(route), isSimulation: true };
+  assert.ok(session.transfers.length >= 2);
+
+  // 1. Fase board-0 di Cisauk tidak boleh dianggap "Berhenti di Cisauk", sedangkan fase transfer tetap berhenti
+  const s0 = sampleSimulationTrack(track, 0);
+  const p0 = evaluateTrackingProgress(
+    session,
+    { lat: s0.lat, lng: s0.lng, accuracy: 12, speed: s0.speedMps, timestamp: 1700000000000 },
+    null,
+    s0.simClockSec,
+    { allStations: data.stations }
+  );
+  assert.equal(s0.guidance?.kind, "board");
+  assert.equal(
+    getTrackingStopStatus(session, p0, { active: true, dwelling: true, guidance: s0.guidance }).isStoppedAtStation,
+    false
+  );
+
+  // 2. Progres penuh Cisauk -> Tanah Abang -> Cikarang -> Kedunggedeh selalu monoton,
+  //    tidak melewati Tanah Abang sebelum tiba di stasiun, dan tidak pernah mundur ke BNI City jelang Kedunggedeh
+  let prog = p0;
+  let prevPassed = p0.passedStopIndex;
+  let sawTanahAbangTransfer = false;
+  for (let i = 1; i <= 200; i++) {
+    const ratio = i / 200;
+    const sample = sampleSimulationTrack(track, ratio);
+    const fix = {
+      lat: sample.lat,
+      lng: sample.lng,
+      accuracy: 12,
+      speed: sample.speedMps,
+      timestamp: 1700000000000 + i * 500,
+    };
+    prog = evaluateTrackingProgress(session, fix, prog, sample.simClockSec, { allStations: data.stations });
+    if (prog?.transitHandoff?.shouldAutoConfirm) {
+      const h = prog.transitHandoff;
+      session = {
+        ...session,
+        confirmedTransfers: {
+          ...session.confirmedTransfers,
+          [h.transferIndex]: {
+            transferIndex: h.transferIndex,
+            mode: "auto",
+            statusText: h.statusText,
+            confirmedAt: fix.timestamp,
+          },
+        },
+      };
+      prog = evaluateTrackingProgress(session, fix, prog, sample.simClockSec, { allStations: data.stations });
+    }
+    assert.ok(
+      prog.passedStopIndex >= prevPassed,
+      `passedStopIndex rewound at ratio=${ratio}: ${prevPassed} -> ${prog.passedStopIndex}`
+    );
+    prevPassed = prog.passedStopIndex;
+    if (sample.guidance?.kind === "transfer" && prog.currentStop?.stationName === "Tanah Abang") {
+      sawTanahAbangTransfer = true;
+      assert.equal(
+        getTrackingStopStatus(session, prog, { active: true, dwelling: true, guidance: sample.guidance }).stationName,
+        "Tanah Abang"
+      );
+    }
+    if (ratio >= 0.88) {
+      assert.notEqual(prog.nextStop?.stationName, "BNI City");
+    }
+  }
+  assert.equal(sawTanahAbangTransfer, true);
+  assert.equal(prog.currentStop?.stationName, "Kedunggedeh");
+
+  // 3. Meski caller belum mengonfirmasi transfer, passedStopIndex tetap tidak mundur ke Tanah Abang / BNI City
+  const rawSession = { ...createTrackingSession(route), isSimulation: true };
+  let rawProg = null;
+  let rawPrev = 0;
+  for (let i = 0; i <= 100; i++) {
+    const sample = sampleSimulationTrack(track, i / 100);
+    rawProg = evaluateTrackingProgress(
+      rawSession,
+      { lat: sample.lat, lng: sample.lng, accuracy: 12, speed: sample.speedMps, timestamp: 1700000000000 + i * 500 },
+      rawProg,
+      sample.simClockSec,
+      { allStations: data.stations }
+    );
+    assert.ok(rawProg.passedStopIndex >= rawPrev);
+    rawPrev = rawProg.passedStopIndex;
+    if (i >= 88) assert.notEqual(rawProg.nextStop?.stationName, "BNI City");
+  }
+});

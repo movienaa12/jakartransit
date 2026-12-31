@@ -1945,13 +1945,47 @@ export default function App() {
       if (forceHud || guidanceChanged || nowMs - simLastHudSyncRef.current >= 250) {
         simLastHudSyncRef.current = nowMs;
         simLastGuidanceIdRef.current = g?.id || null;
-        const nextProg = evaluateTrackingProgress(
-          session,
+        let activeSession = session;
+        let nextProg = evaluateTrackingProgress(
+          activeSession,
           fix,
           trackingProgressRef.current,
           sample.simClockSec,
           { allStations: data?.stations }
         );
+        if (nextProg?.transitHandoff?.shouldAutoConfirm) {
+          const handoff = nextProg.transitHandoff;
+          const tr = activeSession.transfers?.[handoff.transferIndex];
+          const nextLeg = activeSession.route?.legs?.[tr?.toLegIndex];
+          // Konfirmasi transfer simulasi tanpa mengubah jadwal asli agar multi-transit lanjut ke leg berikutnya
+          const confirmedSession = {
+            ...activeSession,
+            confirmedTransfers: {
+              ...(activeSession.confirmedTransfers || {}),
+              [handoff.transferIndex]: {
+                transferIndex: handoff.transferIndex,
+                mode: "auto",
+                departSec: nextLeg?.departSec ?? activeSession.departureSec,
+                departTime: nextLeg?.departTime ?? activeSession.departureTime,
+                trainId: nextLeg?.trainId ?? null,
+                transitStationName: tr?.transitStationName || handoff.transitStationName,
+                nextLegLabel: tr?.nextLegLabel || handoff.nextLegLabel,
+                confirmedAt: nowMs,
+                statusText: handoff.statusText,
+              },
+            },
+          };
+          activeSession = confirmedSession;
+          trackingSessionRef.current = confirmedSession;
+          setActiveTrackingSession(confirmedSession);
+          nextProg = evaluateTrackingProgress(
+            confirmedSession,
+            fix,
+            nextProg,
+            sample.simClockSec,
+            { allStations: data?.stations }
+          );
+        }
         trackingProgressRef.current = nextProg;
         setTrackingProgress(nextProg);
         setSimState((prev) => ({
@@ -2042,6 +2076,11 @@ export default function App() {
         simBearingRef.current = null;
         simLastGuidanceIdRef.current = null;
         trackingProgressRef.current = null;
+        if (trackingSessionRef.current?.isSimulation) {
+          const resetSession = { ...trackingSessionRef.current, confirmedTransfers: {} };
+          trackingSessionRef.current = resetSession;
+          setActiveTrackingSession(resetSession);
+        }
         applySimulationSample(0, { moveDuration: 450, forceHud: true });
         return { ...prev, playing: true, progress: 0 };
       }
