@@ -6,7 +6,6 @@ import {
   ArrowRight,
   ChevronDown,
   ChevronRight,
-  ChevronUp,
   Clock,
   CreditCard,
   Flag,
@@ -869,11 +868,10 @@ export function LineDetailPanel({
                                     {canToggle && (
                                       <span className="inline-flex items-center gap-0.5 font-semibold text-primary">
                                         {isOpen ? "Sembunyikan jam" : `${times.length} jam`}
-                                        {isOpen ? (
-                                          <ChevronUp className="size-3" aria-hidden="true" />
-                                        ) : (
-                                          <ChevronDown className="size-3" aria-hidden="true" />
-                                        )}
+                                        <ChevronDown
+                                          className={`size-3 transition-transform duration-200 ease-out motion-reduce:transition-none ${isOpen ? "rotate-180" : ""}`}
+                                          aria-hidden="true"
+                                        />
                                       </span>
                                     )}
                                   </div>
@@ -904,44 +902,63 @@ export function LineDetailPanel({
                               ) : (
                                 <div className="px-3 py-2.5">{rowHeader}</div>
                               )}
-                              {isOpen && times.length > 0 && (
-                                <div
-                                  className={`px-3 pb-2.5 ${
-                                    canToggle ? "pt-0.5" : "-mt-0.5"
-                                  }`}
-                                >
-                                  <div className="flex flex-wrap gap-1.5">
-                                    {times.map((t, ti) => (
-                                      <span
-                                        key={`${t}-${ti}`}
-                                        className="rounded-lg border border-border/75 bg-card px-2 py-0.5 text-2xs font-bold tabular-nums text-foreground"
-                                      >
-                                        {formatDotClock(t)}
-                                      </span>
-                                    ))}
+                              {times.length > 0 &&
+                                (canToggle ? (
+                                  <div
+                                    aria-hidden={!isOpen}
+                                    inert={!isOpen}
+                                    className={`grid transition-[grid-template-rows,opacity] motion-reduce:transition-none ${
+                                      isOpen
+                                        ? "grid-rows-[1fr] opacity-100 duration-200 ease-out"
+                                        : "grid-rows-[0fr] opacity-0 duration-150 ease-in"
+                                    }`}
+                                  >
+                                    <div className="min-h-0 overflow-hidden">
+                                      <div className="px-3 pt-0.5 pb-2.5">
+                                        <div className="flex flex-wrap gap-1.5">
+                                          {times.map((t, ti) => (
+                                            <span
+                                              key={`${t}-${ti}`}
+                                              className="rounded-lg border border-border/75 bg-card px-2 py-0.5 text-2xs font-bold tabular-nums text-foreground"
+                                            >
+                                              {formatDotClock(t)}
+                                            </span>
+                                          ))}
+                                        </div>
+                                      </div>
+                                    </div>
                                   </div>
-                                </div>
-                              )}
+                                ) : (
+                                  <div className="-mt-0.5 px-3 pb-2.5">
+                                    <div className="flex flex-wrap gap-1.5">
+                                      {times.map((t, ti) => (
+                                        <span
+                                          key={`${t}-${ti}`}
+                                          className="rounded-lg border border-border/75 bg-card px-2 py-0.5 text-2xs font-bold tabular-nums text-foreground"
+                                        >
+                                          {formatDotClock(t)}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  </div>
+                                ))}
                             </div>
                           );
                         })}
                         {dirs.length > 3 && (
                           <button
                             type="button"
+                            aria-expanded={showAllDirs}
                             onClick={() => setShowAllDirs((v) => !v)}
                             className="flex min-h-11 w-full cursor-pointer touch-manipulation items-center justify-center gap-1.5 bg-card/70 px-3 py-2 text-xs font-bold text-primary transition-colors hover:bg-muted/70 active:bg-muted md:min-h-9"
                           >
-                            {showAllDirs ? (
-                              <>
-                                <ChevronUp className="size-3.5" aria-hidden="true" />
-                                Sembunyikan relasi parsial
-                              </>
-                            ) : (
-                              <>
-                                <ChevronDown className="size-3.5" aria-hidden="true" />
-                                Lihat {collapsedCount} relasi lainnya
-                              </>
-                            )}
+                            <ChevronDown
+                              className={`size-3.5 transition-transform duration-200 ease-out motion-reduce:transition-none ${showAllDirs ? "rotate-180" : ""}`}
+                              aria-hidden="true"
+                            />
+                            {showAllDirs
+                              ? "Sembunyikan relasi parsial"
+                              : `Lihat ${collapsedCount} relasi lainnya`}
                           </button>
                         )}
                       </div>
@@ -1706,16 +1723,23 @@ export function StationDetailPanel({
                 </span>
                 <span className="inline-flex shrink-0 items-center gap-1 text-2xs font-semibold text-primary">
                   {showPlatformGuide ? "Sembunyikan" : "Tampilkan"}
-                  {showPlatformGuide ? (
-                    <ChevronUp className="size-3.5" aria-hidden="true" />
-                  ) : (
-                    <ChevronDown className="size-3.5" aria-hidden="true" />
-                  )}
+                  <ChevronDown
+                    className={`size-3.5 transition-transform duration-200 ease-out motion-reduce:transition-none ${showPlatformGuide ? "rotate-180" : ""}`}
+                    aria-hidden="true"
+                  />
                 </span>
               </button>
 
-              {showPlatformGuide && (
-                <>
+              <div
+                aria-hidden={!showPlatformGuide}
+                inert={!showPlatformGuide}
+                className={`grid transition-[grid-template-rows,opacity] motion-reduce:transition-none ${
+                  showPlatformGuide
+                    ? "grid-rows-[1fr] opacity-100 duration-200 ease-out"
+                    : "grid-rows-[0fr] opacity-0 duration-150 ease-in"
+                }`}
+              >
+                <div className="min-h-0 overflow-hidden">
                   <Separator />
                   <CardContent className="divide-y divide-border/60 px-3.5 py-1">
                     {platformGuide.map((grp) => {
@@ -1782,8 +1806,8 @@ export function StationDetailPanel({
                       );
                     })}
                   </CardContent>
-                </>
-              )}
+                </div>
+              </div>
             </Card>
           )}
 
@@ -2023,17 +2047,18 @@ export function StationDetailPanel({
                                   )}
                                   <div className="mt-1 flex items-center justify-end gap-1 text-2xs font-semibold text-muted-foreground">
                                     <span>{formatDotClock(r.time)}</span>
-                                    {isExpanded ? (
-                                      <ChevronUp className="size-3 text-primary" aria-hidden="true" />
-                                    ) : (
-                                      <ChevronDown className="size-3" aria-hidden="true" />
-                                    )}
+                                    <ChevronDown
+                                      className={`size-3 transition-transform duration-200 ease-out motion-reduce:transition-none ${
+                                        isExpanded ? "rotate-180 text-primary" : ""
+                                      }`}
+                                      aria-hidden="true"
+                                    />
                                   </div>
                                 </div>
                               </button>
 
                               {isExpanded && (
-                                <div className="mx-1 mt-1 mb-2 rounded-2xl bg-muted/40 px-3 py-2.5">
+                                <div className="mx-1 mt-1 mb-2 animate-in fade-in-0 slide-in-from-top-1 duration-200 ease-out motion-reduce:animate-none rounded-2xl bg-muted/40 px-3 py-2.5">
                                   <TripStopTimeline
                                     trip={trip}
                                     group={g}

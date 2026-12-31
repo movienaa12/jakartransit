@@ -30,6 +30,26 @@ export default function TransitSearchBox({
   const [activeIdx, setActiveIdx] = useState(0);
   const wrapRef = useRef(null);
   const listboxId = id ? `${id}-listbox` : undefined;
+  const isDropdownOpen = open && Boolean(query.trim());
+  const [dropdownRendered, setDropdownRendered] = useState(false);
+  const lastResultsRef = useRef([]);
+  const lastQueryRef = useRef("");
+
+  useEffect(() => {
+    if (isDropdownOpen) {
+      setDropdownRendered(true);
+      return undefined;
+    }
+    const reduce =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    if (reduce) {
+      setDropdownRendered(false);
+      return undefined;
+    }
+    const timer = setTimeout(() => setDropdownRendered(false), 150);
+    return () => clearTimeout(timer);
+  }, [isDropdownOpen]);
 
   useEffect(() => {
     if (valueLabel !== undefined) setQuery(valueLabel);
@@ -47,6 +67,14 @@ export default function TransitSearchBox({
     if (!query.trim()) return [];
     return runSearch(searchIndex, query, { type: filterType, mode: filterMode, limit, operationalOnly });
   }, [searchIndex, query, filterType, filterMode, limit, operationalOnly]);
+
+  if (isDropdownOpen) {
+    lastResultsRef.current = results;
+    lastQueryRef.current = query;
+  }
+  const displayResults = isDropdownOpen ? results : lastResultsRef.current;
+  const displayQuery = isDropdownOpen ? query : lastQueryRef.current;
+  const showDropdown = isDropdownOpen || dropdownRendered;
 
   const pick = (item) => {
     if (!item) return;
@@ -160,20 +188,25 @@ export default function TransitSearchBox({
         </div>
       </div>
 
-      {open && query.trim() && (
+      {showDropdown && (
         <ul
           id={listboxId}
           role="listbox"
           aria-label={`Pilihan ${label}`}
-          className="absolute top-full right-0 left-0 z-50 mt-2 max-h-64 overflow-y-auto overflow-x-hidden rounded-2xl border border-border bg-popover p-1.5 text-popover-foreground shadow-xl"
+          aria-hidden={!isDropdownOpen}
+          inert={!isDropdownOpen}
+          data-state={isDropdownOpen ? "open" : "closed"}
+          className={`absolute top-full right-0 left-0 z-50 mt-2 max-h-64 origin-top overflow-y-auto overflow-x-hidden rounded-2xl border border-border bg-popover p-1.5 text-popover-foreground shadow-xl data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=open]:slide-in-from-top-1 data-[state=open]:duration-200 data-[state=open]:ease-out data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=closed]:slide-out-to-top-1 data-[state=closed]:duration-150 data-[state=closed]:ease-in data-[state=closed]:fill-mode-forwards motion-reduce:animate-none ${
+            isDropdownOpen ? "" : "pointer-events-none"
+          }`}
         >
-          {results.length === 0 ? (
+          {displayResults.length === 0 ? (
             <li className="px-3 py-4 text-center text-xs text-muted-foreground">
               Tidak ada hasil untuk “
-              <span className="font-semibold text-foreground">{query}</span>”.
+              <span className="font-semibold text-foreground">{displayQuery}</span>”.
             </li>
           ) : (
-            results.map((item, idx) => {
+            displayResults.map((item, idx) => {
               const isInactive = item.type === "station" && item.operational === false;
               return (
                 <li

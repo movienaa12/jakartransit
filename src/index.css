@@ -548,6 +548,17 @@
   z-index: 120;
 }
 
+@keyframes ptj-popup-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
 .ptj-station-popup .maplibregl-popup-content {
   background: var(--card);
   color: var(--card-foreground);
@@ -560,6 +571,14 @@
   line-height: 1.45;
   min-width: 248px;
   max-width: 310px;
+  transform-origin: bottom center;
+  animation: ptj-popup-in 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ptj-station-popup.maplibregl-popup-anchor-top .maplibregl-popup-content,
+.ptj-station-popup.maplibregl-popup-anchor-top-left .maplibregl-popup-content,
+.ptj-station-popup.maplibregl-popup-anchor-top-right .maplibregl-popup-content {
+  transform-origin: top center;
 }
 
 .ptj-station-popup .maplibregl-popup-tip {
@@ -574,6 +593,7 @@
   right: 4px;
   top: 4px;
   border-radius: var(--radius-md);
+  transition: color 0.14s ease, background-color 0.14s ease;
 }
 
 .ptj-station-popup .maplibregl-popup-close-button:hover {
@@ -1398,6 +1418,7 @@
   .ptj-map-icon,
   .ptj-popup-ring,
   .ptj-popup-btn,
+  .ptj-station-popup .maplibregl-popup-close-button,
   .ptj-route-transfer,
   .ptj-gps-heading {
     transition: none !important;
@@ -1408,6 +1429,7 @@
   .animate-pulse,
   .animate-in,
   .animate-out,
+  .ptj-station-popup .maplibregl-popup-content,
   .ptj-gps-pulse {
     animation: none !important;
   }

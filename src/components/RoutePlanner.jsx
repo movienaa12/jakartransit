@@ -7,7 +7,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
-  ChevronUp,
   Clock,
   CreditCard,
   Crosshair,
@@ -476,74 +475,85 @@ function RouteLegItem({
                 onClick={() => setExpanded((v) => !v)}
                 className="inline-flex min-h-11 cursor-pointer touch-manipulation items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground active:bg-muted/80 md:min-h-8"
               >
-                {expanded ? (
-                  <ChevronUp className="size-3.5" aria-hidden="true" />
-                ) : (
-                  <ChevronDown className="size-3.5" aria-hidden="true" />
-                )}
+                <ChevronDown
+                  className={`size-3.5 transition-transform duration-200 ease-out motion-reduce:transition-none ${expanded ? "rotate-180" : ""}`}
+                  aria-hidden="true"
+                />
                 Melewati {middleStops.length} pemberhentian
               </button>
-              {expanded && (() => {
+              {(() => {
                 const showSplitCol = Boolean(
                   onSplitAtStop &&
                     leg.scheduleSource !== "est" &&
                     middleStops.some((s) => canSplitTransferAtStop(leg.line?.id, s))
                 );
                 return (
-                  <ul className="mt-1 ml-2 space-y-1 border-l-2 border-border pl-2.5 text-xs">
-                    {middleStops.map((s, idx) => {
-                      const stTime = stopTimes[idx + 1];
-                      const canSplitHere = showSplitCol && canSplitTransferAtStop(leg.line?.id, s);
-                      return (
-                        <li key={s.id} className="flex items-center gap-1.5 break-words">
-                          <button
-                            type="button"
-                            onClick={() => onSelectStation(s.id)}
-                            className="flex min-h-11 min-w-0 flex-1 cursor-pointer touch-manipulation items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground active:bg-muted md:min-h-8 md:py-1"
-                          >
-                            <span className="flex min-w-0 items-center gap-2">
-                              <StopRing line={leg.line} stop={s} size="xs" />
-                              <span className="min-w-0">
-                                <span className="block truncate font-medium text-foreground">
-                                  {s.name}
+                  <div
+                    aria-hidden={!expanded}
+                    inert={!expanded}
+                    className={`grid transition-[grid-template-rows,opacity] motion-reduce:transition-none ${
+                      expanded
+                        ? "grid-rows-[1fr] opacity-100 duration-200 ease-out"
+                        : "grid-rows-[0fr] opacity-0 duration-150 ease-in"
+                    }`}
+                  >
+                    <div className="min-h-0 overflow-hidden">
+                      <ul className="mt-1 ml-2 space-y-1 border-l-2 border-border pl-2.5 text-xs">
+                        {middleStops.map((s, idx) => {
+                          const stTime = stopTimes[idx + 1];
+                          const canSplitHere = showSplitCol && canSplitTransferAtStop(leg.line?.id, s);
+                          return (
+                            <li key={s.id} className="flex items-center gap-1.5 break-words">
+                              <button
+                                type="button"
+                                onClick={() => onSelectStation(s.id)}
+                                className="flex min-h-11 min-w-0 flex-1 cursor-pointer touch-manipulation items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground active:bg-muted md:min-h-8 md:py-1"
+                              >
+                                <span className="flex min-w-0 items-center gap-2">
+                                  <StopRing line={leg.line} stop={s} size="xs" />
+                                  <span className="min-w-0">
+                                    <span className="block truncate font-medium text-foreground">
+                                      {s.name}
+                                    </span>
+                                    <TransitLineRings
+                                      codes={getOtherStationCodes(s, leg.line.id)}
+                                      maxVisible={4}
+                                      showLabel={false}
+                                      className="mt-0.5"
+                                    />
+                                  </span>
                                 </span>
-                                <TransitLineRings
-                                  codes={getOtherStationCodes(s, leg.line.id)}
-                                  maxVisible={4}
-                                  showLabel={false}
-                                  className="mt-0.5"
-                                />
-                              </span>
-                            </span>
-                            {stTime?.time && (
-                              <span className="shrink-0 text-2xs font-semibold tabular-nums text-muted-foreground">
-                                {stTime.exact ? stTime.time : `~${stTime.time}`}
-                              </span>
-                            )}
-                          </button>
-                          {showSplitCol && (
-                            <button
-                              type="button"
-                              disabled={!canSplitHere}
-                              aria-label={
-                                canSplitHere
-                                  ? `Turun dan pindah kereta di ${s.name}`
-                                  : `Pindah kereta tidak tersedia di ${s.name}`
-                              }
-                              onClick={() => canSplitHere && onSplitAtStop(idx + 1, s)}
-                              className={`inline-flex min-h-10 shrink-0 touch-manipulation items-center rounded-full border px-2.5 text-3xs font-bold transition-[color,background-color,border-color,scale] md:min-h-7 ${
-                                canSplitHere
-                                  ? "cursor-pointer border-border/80 bg-card text-foreground hover:border-primary/40 hover:bg-accent/60 hover:text-accent-foreground active:scale-95"
-                                  : "cursor-not-allowed border-border/50 bg-muted/40 text-muted-foreground/60"
-                              }`}
-                            >
-                              Pindah
-                            </button>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
+                                {stTime?.time && (
+                                  <span className="shrink-0 text-2xs font-semibold tabular-nums text-muted-foreground">
+                                    {stTime.exact ? stTime.time : `~${stTime.time}`}
+                                  </span>
+                                )}
+                              </button>
+                              {showSplitCol && (
+                                <button
+                                  type="button"
+                                  disabled={!canSplitHere}
+                                  aria-label={
+                                    canSplitHere
+                                      ? `Turun dan pindah kereta di ${s.name}`
+                                      : `Pindah kereta tidak tersedia di ${s.name}`
+                                  }
+                                  onClick={() => canSplitHere && onSplitAtStop(idx + 1, s)}
+                                  className={`inline-flex min-h-10 shrink-0 touch-manipulation items-center rounded-full border px-2.5 text-3xs font-bold transition-[color,background-color,border-color,scale] md:min-h-7 ${
+                                    canSplitHere
+                                      ? "cursor-pointer border-border/80 bg-card text-foreground hover:border-primary/40 hover:bg-accent/60 hover:text-accent-foreground active:scale-95"
+                                      : "cursor-not-allowed border-border/50 bg-muted/40 text-muted-foreground/60"
+                                  }`}
+                                >
+                                  Pindah
+                                </button>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  </div>
                 );
               })()}
             </div>
@@ -1509,11 +1519,10 @@ export default function RoutePlanner({
                           : "Live"}
                     </span>
                     <span className="min-w-0 truncate">· Arah {activeTerminus}</span>
-                    {showTrackingDetails ? (
-                      <ChevronUp className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                    ) : (
-                      <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                    )}
+                    <ChevronDown
+                      className={`size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 ease-out motion-reduce:transition-none ${showTrackingDetails ? "rotate-180" : ""}`}
+                      aria-hidden="true"
+                    />
                   </button>
                   {!activeTrackingSession.isSimulation &&
                   isStalled &&
@@ -1681,41 +1690,51 @@ export default function RoutePlanner({
                 </div>
               )}
 
-              {showTrackingDetails && (
-                <div className="mt-2 space-y-1.5 rounded-2xl bg-card/80 px-3 py-2 text-2xs text-muted-foreground">
-                  <p className="flex min-w-0 items-center gap-1.5 font-medium tabular-nums text-foreground">
-                    <span
-                      className={`size-1.5 shrink-0 rounded-full ${
-                        isLowGps || isStaleGps || isStalled ? "bg-status-warn" : "bg-status-live"
-                      }`}
-                      aria-hidden="true"
-                    />
-                    <span className="truncate">
-                      {isLowGps
-                        ? "Sinyal GPS lemah · progres dipertahankan"
-                        : isStaleGps
-                          ? "Sinyal GPS tertunda · menunggu pembaruan"
-                          : isStalled
-                            ? `${trackingProgress.stallStatusLabel || "Tertahan"} · di luar ${stopUnitLabel}`
-                            : `GPS akurat${
-                                trackingProgress.speedLabel
-                                  ? ` · ${trackingProgress.speedLabel}`
-                                  : ""
-                              }`}
-                    </span>
-                  </p>
-                  {scheduleIdentity && (
-                    <p className="truncate font-semibold tabular-nums text-foreground">
-                      {scheduleIdentity}
+              <div
+                aria-hidden={!showTrackingDetails}
+                inert={!showTrackingDetails}
+                className={`grid transition-[grid-template-rows,opacity] motion-reduce:transition-none ${
+                  showTrackingDetails
+                    ? "grid-rows-[1fr] opacity-100 duration-200 ease-out"
+                    : "grid-rows-[0fr] opacity-0 duration-150 ease-in"
+                }`}
+              >
+                <div className="min-h-0 overflow-hidden">
+                  <div className="mt-2 space-y-1.5 rounded-2xl bg-card/80 px-3 py-2 text-2xs text-muted-foreground">
+                    <p className="flex min-w-0 items-center gap-1.5 font-medium tabular-nums text-foreground">
+                      <span
+                        className={`size-1.5 shrink-0 rounded-full ${
+                          isLowGps || isStaleGps || isStalled ? "bg-status-warn" : "bg-status-live"
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">
+                        {isLowGps
+                          ? "Sinyal GPS lemah · progres dipertahankan"
+                          : isStaleGps
+                            ? "Sinyal GPS tertunda · menunggu pembaruan"
+                            : isStalled
+                              ? `${trackingProgress.stallStatusLabel || "Tertahan"} · di luar ${stopUnitLabel}`
+                              : `GPS akurat${
+                                  trackingProgress.speedLabel
+                                    ? ` · ${trackingProgress.speedLabel}`
+                                    : ""
+                                }`}
+                      </span>
                     </p>
-                  )}
-                  <p className="truncate tabular-nums">
-                    {activeTrackingSession.route.from?.name}{" "}
-                    {activeTrackingSession.departureTime} → {destName}{" "}
-                    {activeTrackingSession.arriveTime}
-                  </p>
+                    {scheduleIdentity && (
+                      <p className="truncate font-semibold tabular-nums text-foreground">
+                        {scheduleIdentity}
+                      </p>
+                    )}
+                    <p className="truncate tabular-nums">
+                      {activeTrackingSession.route.from?.name}{" "}
+                      {activeTrackingSession.departureTime} → {destName}{" "}
+                      {activeTrackingSession.arriveTime}
+                    </p>
+                  </div>
                 </div>
-              )}
+              </div>
             </div>
 
             <CardContent className="space-y-2.5 px-4 py-3">
@@ -2096,408 +2115,434 @@ export default function RoutePlanner({
             </Button>
           </div>
 
-          {/* Bilah Parameter 1 Baris: Waktu Berangkat + Opsi Rute (saling menutup agar tidak menumpuk) */}
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              aria-expanded={showTimePicker}
-              onClick={() => setActiveDrawer((v) => (v === "time" ? null : "time"))}
-              className={`flex min-h-11 min-w-0 flex-1 cursor-pointer touch-manipulation items-center justify-between gap-2 rounded-2xl border px-3 py-2 text-left transition-colors md:min-h-10 ${
-                showTimePicker
-                  ? "border-primary/45 bg-accent/60 text-foreground"
-                  : "border-border/70 bg-muted/40 text-foreground hover:bg-muted/70 active:bg-muted"
-              }`}
-            >
-              <span className="flex min-w-0 items-center gap-2">
-                <Clock className="size-4 shrink-0 text-primary" aria-hidden="true" />
-                <span className="truncate text-xs font-bold">
-                  {timeSummary} · {dateMeta.label}
-                </span>
-              </span>
-              {showTimePicker ? (
-                <ChevronUp className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-              ) : (
-                <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-              )}
-            </button>
-
-            {hasRoutePrefs && (
+          {/* Bilah Parameter 1 Baris + Drawer Inline (dibungkus 1 node agar space-y induk tidak menyisakan celah saat drawer tertutup) */}
+          <div>
+            <div className="flex items-center gap-2">
               <button
                 type="button"
-                aria-expanded={showRoutePrefs}
-                aria-label={
-                  hasCustomRoutePrefs
-                    ? `Opsi rute aktif: ${routePrefsSummary}`
-                    : "Atur opsi rute dan jeda transit"
-                }
-                onClick={() => setActiveDrawer((v) => (v === "prefs" ? null : "prefs"))}
-                className={`inline-flex min-h-11 shrink-0 cursor-pointer touch-manipulation items-center gap-1.5 rounded-2xl border px-3 py-2 text-xs font-bold transition-colors md:min-h-10 ${
-                  showRoutePrefs || hasCustomRoutePrefs
-                    ? "border-primary/45 bg-accent/65 text-accent-foreground"
+                aria-expanded={showTimePicker}
+                onClick={() => setActiveDrawer((v) => (v === "time" ? null : "time"))}
+                className={`flex min-h-11 min-w-0 flex-1 cursor-pointer touch-manipulation items-center justify-between gap-2 rounded-2xl border px-3 py-2 text-left transition-colors md:min-h-10 ${
+                  showTimePicker
+                    ? "border-primary/45 bg-accent/60 text-foreground"
                     : "border-border/70 bg-muted/40 text-foreground hover:bg-muted/70 active:bg-muted"
                 }`}
               >
-                <SlidersHorizontal className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-                <span>Opsi</span>
-                {hasCustomRoutePrefs && (
-                  <span className="inline-flex size-4 items-center justify-center rounded-full bg-primary text-3xs font-extrabold tabular-nums text-primary-foreground">
-                    {customPrefsCount}
+                <span className="flex min-w-0 items-center gap-2">
+                  <Clock className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                  <span className="truncate text-xs font-bold">
+                    {timeSummary} · {dateMeta.label}
                   </span>
-                )}
-                {showRoutePrefs ? (
-                  <ChevronUp className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-                ) : (
-                  <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                )}
+                </span>
+                <ChevronDown
+                  className={`size-3.5 shrink-0 transition-transform duration-200 ease-out motion-reduce:transition-none ${
+                    showTimePicker ? "rotate-180 text-primary" : "text-muted-foreground"
+                  }`}
+                  aria-hidden="true"
+                />
               </button>
-            )}
-          </div>
 
-          {/* Ringkasan halus saat opsi rute dikustomisasi & panel tertutup */}
-          {hasRoutePrefs && hasCustomRoutePrefs && !showRoutePrefs && (
-            <div className="flex items-center justify-between gap-2 rounded-xl bg-accent/40 px-3 py-1.5 text-2xs font-semibold text-accent-foreground">
-              <span className="truncate">Opsi aktif: {routePrefsSummary}</span>
-              <button
-                type="button"
-                onClick={() => setActiveDrawer("prefs")}
-                className="relative shrink-0 cursor-pointer touch-manipulation rounded-md px-1 py-0.5 font-bold text-primary transition-colors hover:underline active:bg-primary/10 after:absolute after:-inset-2 after:content-[''] md:after:inset-0"
-              >
-                Ubah
-              </button>
-            </div>
-          )}
-
-          {/* Panel Inline: Atur Tanggal & Jam Berangkat */}
-          {showTimePicker && (
-            <div className="space-y-3 rounded-2xl border border-border/70 bg-muted/30 p-3">
-              {/* Bagian 1: Tanggal */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2 px-0.5">
-                  <span className="text-2xs font-bold tracking-wider text-muted-foreground uppercase">
-                    Tanggal
-                  </span>
-                  {dateMeta.shortDate && (
-                    <span className="text-xs font-semibold text-muted-foreground">
-                      {dateMeta.shortDate}
-                      {dateMeta.dayType ? ` · ${dateMeta.dayType}` : ""}
+              {hasRoutePrefs && (
+                <button
+                  type="button"
+                  aria-expanded={showRoutePrefs}
+                  aria-label={
+                    hasCustomRoutePrefs
+                      ? `Opsi rute aktif: ${routePrefsSummary}`
+                      : "Atur opsi rute dan jeda transit"
+                  }
+                  onClick={() => setActiveDrawer((v) => (v === "prefs" ? null : "prefs"))}
+                  className={`inline-flex min-h-11 shrink-0 cursor-pointer touch-manipulation items-center gap-1.5 rounded-2xl border px-3 py-2 text-xs font-bold transition-colors md:min-h-10 ${
+                    showRoutePrefs || hasCustomRoutePrefs
+                      ? "border-primary/45 bg-accent/65 text-accent-foreground"
+                      : "border-border/70 bg-muted/40 text-foreground hover:bg-muted/70 active:bg-muted"
+                  }`}
+                >
+                  <SlidersHorizontal className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                  <span>Opsi</span>
+                  {hasCustomRoutePrefs && (
+                    <span className="inline-flex size-4 items-center justify-center rounded-full bg-primary text-3xs font-extrabold tabular-nums text-primary-foreground">
+                      {customPrefsCount}
                     </span>
                   )}
-                </div>
-                <div
-                  role="group"
-                  aria-label="Pilih tanggal keberangkatan"
-                  className="grid grid-cols-3 gap-2 rounded-xl bg-muted p-1"
-                >
-                  <button
-                    type="button"
-                    aria-pressed={isToday && !showDateInput}
-                    onClick={() => {
-                      setShowDateInput(false);
-                      onChangeDepartDate?.(todayIso);
-                    }}
-                    className={`min-h-11 cursor-pointer touch-manipulation rounded-lg px-2 text-xs font-bold transition-[color,background-color,box-shadow] md:h-9 md:min-h-0 ${
-                      isToday && !showDateInput
-                        ? "bg-card text-foreground shadow-2xs"
-                        : "text-muted-foreground hover:text-foreground active:bg-muted/80"
+                  <ChevronDown
+                    className={`size-3.5 shrink-0 transition-transform duration-200 ease-out motion-reduce:transition-none ${
+                      showRoutePrefs ? "rotate-180 text-primary" : "text-muted-foreground"
                     }`}
-                  >
-                    Hari ini
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={isTomorrow && !showDateInput}
-                    onClick={() => {
-                      setShowDateInput(false);
-                      onChangeDepartDate?.(tomorrowIso);
-                    }}
-                    className={`min-h-11 cursor-pointer touch-manipulation rounded-lg px-2 text-xs font-bold transition-[color,background-color,box-shadow] md:h-9 md:min-h-0 ${
-                      isTomorrow && !showDateInput
-                        ? "bg-card text-foreground shadow-2xs"
-                        : "text-muted-foreground hover:text-foreground active:bg-muted/80"
-                    }`}
-                  >
-                    Besok
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={isCustomDate || showDateInput}
-                    onClick={() => {
-                      setShowDateInput(true);
-                      setTimeout(() => {
-                        dateInputRef.current?.focus();
-                        try {
-                          dateInputRef.current?.showPicker?.();
-                        } catch {
-                          // Abaikan bila browser menolak showPicker tanpa gestur langsung.
-                        }
-                      }, 0);
-                    }}
-                    className={`min-h-11 cursor-pointer touch-manipulation rounded-lg px-2 text-xs font-bold transition-[color,background-color,box-shadow] md:h-9 md:min-h-0 ${
-                      isCustomDate || showDateInput
-                        ? "bg-card text-foreground shadow-2xs"
-                        : "text-muted-foreground hover:text-foreground active:bg-muted/80"
-                    }`}
-                  >
-                    Tanggal lain
-                  </button>
-                </div>
-
-                {(isCustomDate || showDateInput) && (
-                  <Input
-                    ref={dateInputRef}
-                    id="departDateInput"
-                    type="date"
-                    aria-label="Tanggal keberangkatan"
-                    min={todayIso || undefined}
-                    value={departDate || todayIso}
-                    onChange={(e) => {
-                      if (e.target.value) onChangeDepartDate?.(e.target.value);
-                    }}
-                    className="h-11 w-full rounded-xl border-border/80 bg-card px-3 text-base font-bold tabular-nums text-foreground shadow-none md:h-9 md:text-sm"
+                    aria-hidden="true"
                   />
-                )}
-              </div>
-
-              {/* Bagian 2: Jam berangkat */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2 px-0.5">
-                  <span className="text-2xs font-bold tracking-wider text-muted-foreground uppercase">
-                    Jam berangkat
-                  </span>
-                  <span className="text-xs font-semibold text-muted-foreground">WIB</span>
-                </div>
-                <div
-                  role="group"
-                  aria-label="Pilih mode jam berangkat"
-                  className="grid grid-cols-3 gap-2 rounded-xl bg-muted p-1"
-                >
-                  <button
-                    type="button"
-                    disabled={!isToday}
-                    aria-pressed={isLiveNow}
-                    title={!isToday ? "Hanya tersedia untuk hari ini" : undefined}
-                    onClick={() => {
-                      setShowDateInput(false);
-                      onChangeScheduleTimeFilter?.("");
-                    }}
-                    className={`min-h-11 touch-manipulation rounded-lg px-2 text-xs font-bold transition-[color,background-color,box-shadow] md:h-9 md:min-h-0 ${
-                      !isToday
-                        ? "cursor-not-allowed text-muted-foreground opacity-50"
-                        : isLiveNow
-                        ? "cursor-pointer bg-card text-foreground shadow-2xs"
-                        : "cursor-pointer text-muted-foreground hover:text-foreground active:bg-muted/80"
-                    }`}
-                  >
-                    Sekarang
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={isAnytime || isPeriodFilter}
-                    onClick={() => onChangeScheduleTimeFilter?.("any")}
-                    className={`min-h-11 cursor-pointer touch-manipulation rounded-lg px-1.5 text-xs font-bold transition-[color,background-color,box-shadow] md:h-9 md:min-h-0 ${
-                      isAnytime || isPeriodFilter
-                        ? "bg-card text-foreground shadow-2xs"
-                        : "text-muted-foreground hover:text-foreground active:bg-muted/80"
-                    }`}
-                  >
-                    Semua jadwal
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={isSpecificTime}
-                    onClick={() => {
-                      if (!isSpecificTime) {
-                        onChangeScheduleTimeFilter?.(isToday ? defaultTimeLabel || "08:00" : "08:00");
-                      }
-                      setTimeout(() => {
-                        timeInputRef.current?.focus();
-                        try {
-                          timeInputRef.current?.showPicker?.();
-                        } catch {
-                          // Abaikan bila browser menolak showPicker.
-                        }
-                      }, 0);
-                    }}
-                    className={`min-h-11 cursor-pointer touch-manipulation rounded-lg px-2 text-xs font-bold transition-[color,background-color,box-shadow] md:h-9 md:min-h-0 ${
-                      isSpecificTime
-                        ? "bg-card text-foreground shadow-2xs"
-                        : "text-muted-foreground hover:text-foreground active:bg-muted/80"
-                    }`}
-                  >
-                    Pilih jam
-                  </button>
-                </div>
-
-                {isSpecificTime && (
-                  <Input
-                    ref={timeInputRef}
-                    id="departTimeInput"
-                    type="time"
-                    aria-label="Jam berangkat"
-                    value={scheduleTimeFilter}
-                    onChange={(e) => onChangeScheduleTimeFilter?.(e.target.value)}
-                    className="h-11 w-full rounded-xl border-border/80 bg-card px-3 text-base font-bold tabular-nums text-foreground shadow-none md:h-9 md:text-sm"
-                  />
-                )}
-              </div>
+                </button>
+              )}
             </div>
-          )}
 
-          {/* Panel Inline: Opsi Rute (Jeda Transit & Pilihan Jalur Lingkar) */}
-          {showRoutePrefs && hasRoutePrefs && (
-            <div className="divide-y divide-border/60 rounded-2xl border border-border/70 bg-muted/30">
-              {hasTransferPrefs && (
-                <div className="space-y-2.5 p-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <span className="block text-xs font-bold text-foreground">
-                        Jeda transit
-                        {transferStations.length === 1 && activeBufferStation
-                          ? ` di ${activeBufferStation.name}`
-                          : ""}
+            {/* Ringkasan halus saat opsi rute dikustomisasi & panel tertutup */}
+            {hasRoutePrefs && hasCustomRoutePrefs && !showRoutePrefs && (
+              <div className="mt-3 flex items-center justify-between gap-2 rounded-xl bg-accent/40 px-3 py-1.5 text-2xs font-semibold text-accent-foreground">
+                <span className="truncate">Opsi aktif: {routePrefsSummary}</span>
+                <button
+                  type="button"
+                  onClick={() => setActiveDrawer("prefs")}
+                  className="relative shrink-0 cursor-pointer touch-manipulation rounded-md px-1 py-0.5 font-bold text-primary transition-colors hover:underline active:bg-primary/10 after:absolute after:-inset-2 after:content-[''] md:after:inset-0"
+                >
+                  Ubah
+                </button>
+              </div>
+            )}
+
+            {/* Panel Inline: Atur Tanggal & Jam Berangkat */}
+            <div
+              aria-hidden={!showTimePicker}
+              inert={!showTimePicker}
+              className={`grid transition-[grid-template-rows,opacity] motion-reduce:transition-none ${
+                showTimePicker
+                  ? "grid-rows-[1fr] opacity-100 duration-200 ease-out"
+                  : "grid-rows-[0fr] opacity-0 duration-150 ease-in"
+              }`}
+            >
+              <div className="min-h-0 overflow-hidden">
+                <div className="mt-3 space-y-3 rounded-2xl border border-border/70 bg-muted/30 p-3">
+                  {/* Bagian 1: Tanggal */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 px-0.5">
+                      <span className="text-2xs font-bold tracking-wider text-muted-foreground uppercase">
+                        Tanggal
                       </span>
-                      <p className="mt-0.5 text-2xs text-muted-foreground">
-                        Minimal waktu pindah jalur sebelum naik kereta berikutnya
-                      </p>
+                      {dateMeta.shortDate && (
+                        <span className="text-xs font-semibold text-muted-foreground">
+                          {dateMeta.shortDate}
+                          {dateMeta.dayType ? ` · ${dateMeta.dayType}` : ""}
+                        </span>
+                      )}
                     </div>
-                    <span className="shrink-0 text-2xs font-semibold tabular-nums text-primary">
-                      {customBufferCount === 0
-                        ? "Normal (3 mnt)"
-                        : transferStations.length === 1
-                        ? `Min. ${formatDuration(activeStationBufferMin)}`
-                        : `${customBufferCount} stasiun`}
-                    </span>
-                  </div>
-
-                  {transferStations.length > 1 && (
                     <div
                       role="group"
-                      aria-label="Pilih stasiun untuk atur jeda transit"
-                      className="flex flex-wrap items-center gap-2"
+                      aria-label="Pilih tanggal keberangkatan"
+                      className="grid grid-cols-3 gap-2 rounded-xl bg-muted p-1"
                     >
-                      {transferStations.map((st) => {
-                        const picked = activeBufferStation?.id === st.id;
-                        const stMin = transferBuffers[st.id] || 3;
-                        return (
-                          <button
-                            key={st.id}
-                            type="button"
-                            aria-pressed={picked}
-                            onClick={() => setSelectedBufferStationId(st.id)}
-                            className={`inline-flex min-h-10 cursor-pointer touch-manipulation items-center gap-1 rounded-full border px-3 text-xs font-bold transition-colors md:min-h-8 ${
-                              picked
-                                ? "border-primary bg-primary text-primary-foreground shadow-2xs"
-                                : "border-border/80 bg-card text-foreground hover:bg-muted active:bg-muted/80"
-                            }`}
+                      <button
+                        type="button"
+                        aria-pressed={isToday && !showDateInput}
+                        onClick={() => {
+                          setShowDateInput(false);
+                          onChangeDepartDate?.(todayIso);
+                        }}
+                        className={`min-h-11 cursor-pointer touch-manipulation rounded-lg px-2 text-xs font-bold transition-[color,background-color,box-shadow] md:h-9 md:min-h-0 ${
+                          isToday && !showDateInput
+                            ? "bg-card text-foreground shadow-2xs"
+                            : "text-muted-foreground hover:text-foreground active:bg-muted/80"
+                        }`}
+                      >
+                        Hari ini
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={isTomorrow && !showDateInput}
+                        onClick={() => {
+                          setShowDateInput(false);
+                          onChangeDepartDate?.(tomorrowIso);
+                        }}
+                        className={`min-h-11 cursor-pointer touch-manipulation rounded-lg px-2 text-xs font-bold transition-[color,background-color,box-shadow] md:h-9 md:min-h-0 ${
+                          isTomorrow && !showDateInput
+                            ? "bg-card text-foreground shadow-2xs"
+                            : "text-muted-foreground hover:text-foreground active:bg-muted/80"
+                        }`}
+                      >
+                        Besok
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={isCustomDate || showDateInput}
+                        onClick={() => {
+                          setShowDateInput(true);
+                          setTimeout(() => {
+                            dateInputRef.current?.focus();
+                            try {
+                              dateInputRef.current?.showPicker?.();
+                            } catch {
+                              // Abaikan bila browser menolak showPicker tanpa gestur langsung.
+                            }
+                          }, 0);
+                        }}
+                        className={`min-h-11 cursor-pointer touch-manipulation rounded-lg px-2 text-xs font-bold transition-[color,background-color,box-shadow] md:h-9 md:min-h-0 ${
+                          isCustomDate || showDateInput
+                            ? "bg-card text-foreground shadow-2xs"
+                            : "text-muted-foreground hover:text-foreground active:bg-muted/80"
+                        }`}
+                      >
+                        Tanggal lain
+                      </button>
+                    </div>
+
+                    {(isCustomDate || showDateInput) && (
+                      <Input
+                        ref={dateInputRef}
+                        id="departDateInput"
+                        type="date"
+                        aria-label="Tanggal keberangkatan"
+                        min={todayIso || undefined}
+                        value={departDate || todayIso}
+                        onChange={(e) => {
+                          if (e.target.value) onChangeDepartDate?.(e.target.value);
+                        }}
+                        className="h-11 w-full rounded-xl border-border/80 bg-card px-3 text-base font-bold tabular-nums text-foreground shadow-none md:h-9 md:text-sm"
+                      />
+                    )}
+                  </div>
+
+                  {/* Bagian 2: Jam berangkat */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 px-0.5">
+                      <span className="text-2xs font-bold tracking-wider text-muted-foreground uppercase">
+                        Jam berangkat
+                      </span>
+                      <span className="text-xs font-semibold text-muted-foreground">WIB</span>
+                    </div>
+                    <div
+                      role="group"
+                      aria-label="Pilih mode jam berangkat"
+                      className="grid grid-cols-3 gap-2 rounded-xl bg-muted p-1"
+                    >
+                      <button
+                        type="button"
+                        disabled={!isToday}
+                        aria-pressed={isLiveNow}
+                        title={!isToday ? "Hanya tersedia untuk hari ini" : undefined}
+                        onClick={() => {
+                          setShowDateInput(false);
+                          onChangeScheduleTimeFilter?.("");
+                        }}
+                        className={`min-h-11 touch-manipulation rounded-lg px-2 text-xs font-bold transition-[color,background-color,box-shadow] md:h-9 md:min-h-0 ${
+                          !isToday
+                            ? "cursor-not-allowed text-muted-foreground opacity-50"
+                            : isLiveNow
+                            ? "cursor-pointer bg-card text-foreground shadow-2xs"
+                            : "cursor-pointer text-muted-foreground hover:text-foreground active:bg-muted/80"
+                        }`}
+                      >
+                        Sekarang
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={isAnytime || isPeriodFilter}
+                        onClick={() => onChangeScheduleTimeFilter?.("any")}
+                        className={`min-h-11 cursor-pointer touch-manipulation rounded-lg px-1.5 text-xs font-bold transition-[color,background-color,box-shadow] md:h-9 md:min-h-0 ${
+                          isAnytime || isPeriodFilter
+                            ? "bg-card text-foreground shadow-2xs"
+                            : "text-muted-foreground hover:text-foreground active:bg-muted/80"
+                        }`}
+                      >
+                        Semua jadwal
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={isSpecificTime}
+                        onClick={() => {
+                          if (!isSpecificTime) {
+                            onChangeScheduleTimeFilter?.(isToday ? defaultTimeLabel || "08:00" : "08:00");
+                          }
+                          setTimeout(() => {
+                            timeInputRef.current?.focus();
+                            try {
+                              timeInputRef.current?.showPicker?.();
+                            } catch {
+                              // Abaikan bila browser menolak showPicker.
+                            }
+                          }, 0);
+                        }}
+                        className={`min-h-11 cursor-pointer touch-manipulation rounded-lg px-2 text-xs font-bold transition-[color,background-color,box-shadow] md:h-9 md:min-h-0 ${
+                          isSpecificTime
+                            ? "bg-card text-foreground shadow-2xs"
+                            : "text-muted-foreground hover:text-foreground active:bg-muted/80"
+                        }`}
+                      >
+                        Pilih jam
+                      </button>
+                    </div>
+
+                    {isSpecificTime && (
+                      <Input
+                        ref={timeInputRef}
+                        id="departTimeInput"
+                        type="time"
+                        aria-label="Jam berangkat"
+                        value={scheduleTimeFilter}
+                        onChange={(e) => onChangeScheduleTimeFilter?.(e.target.value)}
+                        className="h-11 w-full rounded-xl border-border/80 bg-card px-3 text-base font-bold tabular-nums text-foreground shadow-none md:h-9 md:text-sm"
+                      />
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Panel Inline: Opsi Rute (Jeda Transit & Pilihan Jalur Lingkar) */}
+            {hasRoutePrefs && (
+              <div
+                aria-hidden={!showRoutePrefs}
+                inert={!showRoutePrefs}
+                className={`grid transition-[grid-template-rows,opacity] motion-reduce:transition-none ${
+                  showRoutePrefs
+                    ? "grid-rows-[1fr] opacity-100 duration-200 ease-out"
+                    : "grid-rows-[0fr] opacity-0 duration-150 ease-in"
+                }`}
+              >
+                <div className="min-h-0 overflow-hidden">
+                  <div className="mt-3 divide-y divide-border/60 rounded-2xl border border-border/70 bg-muted/30">
+                    {hasTransferPrefs && (
+                      <div className="space-y-2.5 p-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="block text-xs font-bold text-foreground">
+                              Jeda transit
+                              {transferStations.length === 1 && activeBufferStation
+                                ? ` di ${activeBufferStation.name}`
+                                : ""}
+                            </span>
+                            <p className="mt-0.5 text-2xs text-muted-foreground">
+                              Minimal waktu pindah jalur sebelum naik kereta berikutnya
+                            </p>
+                          </div>
+                          <span className="shrink-0 text-2xs font-semibold tabular-nums text-primary">
+                            {customBufferCount === 0
+                              ? "Normal (3 mnt)"
+                              : transferStations.length === 1
+                              ? `Min. ${formatDuration(activeStationBufferMin)}`
+                              : `${customBufferCount} stasiun`}
+                          </span>
+                        </div>
+
+                        {transferStations.length > 1 && (
+                          <div
+                            role="group"
+                            aria-label="Pilih stasiun untuk atur jeda transit"
+                            className="flex flex-wrap items-center gap-2"
                           >
-                            <span>{st.name}</span>
-                            {stMin > 3 && (
-                              <span
-                                className={`text-2xs font-semibold tabular-nums ${
-                                  picked ? "opacity-90" : "text-primary"
+                            {transferStations.map((st) => {
+                              const picked = activeBufferStation?.id === st.id;
+                              const stMin = transferBuffers[st.id] || 3;
+                              return (
+                                <button
+                                  key={st.id}
+                                  type="button"
+                                  aria-pressed={picked}
+                                  onClick={() => setSelectedBufferStationId(st.id)}
+                                  className={`inline-flex min-h-10 cursor-pointer touch-manipulation items-center gap-1 rounded-full border px-3 text-xs font-bold transition-colors md:min-h-8 ${
+                                    picked
+                                      ? "border-primary bg-primary text-primary-foreground shadow-2xs"
+                                      : "border-border/80 bg-card text-foreground hover:bg-muted active:bg-muted/80"
+                                  }`}
+                                >
+                                  <span>{st.name}</span>
+                                  {stMin > 3 && (
+                                    <span
+                                      className={`text-2xs font-semibold tabular-nums ${
+                                        picked ? "opacity-90" : "text-primary"
+                                      }`}
+                                    >
+                                      · {formatDuration(stMin)}
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {activeBufferStation && (
+                          <div
+                            role="group"
+                            aria-label={`Pilih minimal jeda tunggu di ${activeBufferStation.name}`}
+                            className="grid grid-cols-5 gap-1 rounded-xl bg-muted p-1"
+                          >
+                            {TRANSFER_BUFFERS.map((b) => {
+                              const active = activeStationBufferMin === b.min;
+                              return (
+                                <button
+                                  key={b.min}
+                                  type="button"
+                                  aria-pressed={active}
+                                  onClick={() =>
+                                    onChangeTransferBuffer?.(activeBufferStation.id, b.min)
+                                  }
+                                  className={`min-h-10 min-w-0 cursor-pointer touch-manipulation rounded-lg px-1 text-2xs font-bold transition-[color,background-color,box-shadow] md:h-9 md:min-h-0 ${
+                                    active
+                                      ? "bg-card text-foreground shadow-2xs"
+                                      : "text-muted-foreground hover:text-foreground active:bg-muted/80"
+                                  }`}
+                                >
+                                  {b.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {hasLoopPrefs && (
+                      <div className="space-y-2 p-3">
+                        <div className="min-w-0">
+                          <span className="block text-xs font-bold text-foreground">
+                            Pilihan jalur lingkar
+                          </span>
+                          <p className="mt-0.5 text-2xs text-muted-foreground">
+                            Pilih lintasan yang ingin dilewati pada koridor lingkar
+                          </p>
+                        </div>
+                        <div
+                          role="radiogroup"
+                          aria-label="Pilih jalur utama atau alternatif memutar"
+                          className="grid grid-cols-2 gap-2 rounded-xl bg-muted p-1"
+                        >
+                          {[
+                            {
+                              val: false,
+                              title: directRouteOption.viaLabel || "Jalur utama",
+                              tag: "Rute utama",
+                              opt: directRouteOption,
+                            },
+                            {
+                              val: true,
+                              title: loopRouteOption.viaLabel || "Jalur memutar",
+                              tag: "Alternatif memutar",
+                              opt: loopRouteOption,
+                            },
+                          ].map(({ val, title, tag, opt }) => {
+                            const active = useLoopRoute === val;
+                            return (
+                              <button
+                                key={tag}
+                                type="button"
+                                role="radio"
+                                aria-checked={active}
+                                onClick={() => onChangeUseLoopRoute?.(val)}
+                                className={`flex min-h-11 cursor-pointer touch-manipulation flex-col items-start justify-center rounded-lg px-2.5 py-2 text-left transition-[color,background-color,box-shadow] ${
+                                  active
+                                    ? "bg-card text-foreground shadow-2xs"
+                                    : "text-muted-foreground hover:text-foreground active:bg-muted/80"
                                 }`}
                               >
-                                · {formatDuration(stMin)}
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {activeBufferStation && (
-                    <div
-                      role="group"
-                      aria-label={`Pilih minimal jeda tunggu di ${activeBufferStation.name}`}
-                      className="grid grid-cols-5 gap-1 rounded-xl bg-muted p-1"
-                    >
-                      {TRANSFER_BUFFERS.map((b) => {
-                        const active = activeStationBufferMin === b.min;
-                        return (
-                          <button
-                            key={b.min}
-                            type="button"
-                            aria-pressed={active}
-                            onClick={() =>
-                              onChangeTransferBuffer?.(activeBufferStation.id, b.min)
-                            }
-                            className={`min-h-10 min-w-0 cursor-pointer touch-manipulation rounded-lg px-1 text-2xs font-bold transition-[color,background-color,box-shadow] md:h-9 md:min-h-0 ${
-                              active
-                                ? "bg-card text-foreground shadow-2xs"
-                                : "text-muted-foreground hover:text-foreground active:bg-muted/80"
-                            }`}
-                          >
-                            {b.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {hasLoopPrefs && (
-                <div className="space-y-2 p-3">
-                  <div className="min-w-0">
-                    <span className="block text-xs font-bold text-foreground">
-                      Pilihan jalur lingkar
-                    </span>
-                    <p className="mt-0.5 text-2xs text-muted-foreground">
-                      Pilih lintasan yang ingin dilewati pada koridor lingkar
-                    </p>
-                  </div>
-                  <div
-                    role="radiogroup"
-                    aria-label="Pilih jalur utama atau alternatif memutar"
-                    className="grid grid-cols-2 gap-2 rounded-xl bg-muted p-1"
-                  >
-                    {[
-                      {
-                        val: false,
-                        title: directRouteOption.viaLabel || "Jalur utama",
-                        tag: "Rute utama",
-                        opt: directRouteOption,
-                      },
-                      {
-                        val: true,
-                        title: loopRouteOption.viaLabel || "Jalur memutar",
-                        tag: "Alternatif memutar",
-                        opt: loopRouteOption,
-                      },
-                    ].map(({ val, title, tag, opt }) => {
-                      const active = useLoopRoute === val;
-                      return (
-                        <button
-                          key={tag}
-                          type="button"
-                          role="radio"
-                          aria-checked={active}
-                          onClick={() => onChangeUseLoopRoute?.(val)}
-                          className={`flex min-h-11 cursor-pointer touch-manipulation flex-col items-start justify-center rounded-lg px-2.5 py-2 text-left transition-[color,background-color,box-shadow] ${
-                            active
-                              ? "bg-card text-foreground shadow-2xs"
-                              : "text-muted-foreground hover:text-foreground active:bg-muted/80"
-                          }`}
-                        >
-                          <span className="text-3xs font-bold tracking-wide text-muted-foreground uppercase">
-                            {tag}
-                          </span>
-                          <span className="mt-0.5 line-clamp-1 text-xs font-extrabold text-foreground">
-                            {title}
-                          </span>
-                          <span className="mt-0.5 text-2xs font-medium tabular-nums text-muted-foreground">
-                            {formatDuration(opt.totalMinutes)}
-                            {opt.transfers > 0 ? ` · ${opt.transfers}× transit` : " · langsung"}
-                          </span>
-                        </button>
-                      );
-                    })}
+                                <span className="text-3xs font-bold tracking-wide text-muted-foreground uppercase">
+                                  {tag}
+                                </span>
+                                <span className="mt-0.5 line-clamp-1 text-xs font-extrabold text-foreground">
+                                  {title}
+                                </span>
+                                <span className="mt-0.5 text-2xs font-medium tabular-nums text-muted-foreground">
+                                  {formatDuration(opt.totalMinutes)}
+                                  {opt.transfers > 0 ? ` · ${opt.transfers}× transit` : " · langsung"}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
-              )}
-            </div>
-          )}
+              </div>
+            )}
+          </div>
 
           {/* Tombol GPS Stasiun Terdekat — tampil penuh hanya saat asal belum diisi */}
           {!originId && (
@@ -2901,16 +2946,24 @@ export default function RoutePlanner({
                       </span>
                       <span className="inline-flex shrink-0 items-center gap-1 text-2xs font-semibold text-primary">
                         {showFareDetail ? "Tutup" : "Detail & PP"}
-                        {showFareDetail ? (
-                          <ChevronUp className="size-3.5" aria-hidden="true" />
-                        ) : (
-                          <ChevronDown className="size-3.5" aria-hidden="true" />
-                        )}
+                        <ChevronDown
+                          className={`size-3.5 transition-transform duration-200 ease-out motion-reduce:transition-none ${showFareDetail ? "rotate-180" : ""}`}
+                          aria-hidden="true"
+                        />
                       </span>
                     </button>
 
-                    {showFareDetail && (
-                      <div className="space-y-2.5 border-t border-border/60 px-4 pt-2.5 pb-3">
+                    <div
+                      aria-hidden={!showFareDetail}
+                      inert={!showFareDetail}
+                      className={`grid transition-[grid-template-rows,opacity] motion-reduce:transition-none ${
+                        showFareDetail
+                          ? "grid-rows-[1fr] opacity-100 duration-200 ease-out"
+                          : "grid-rows-[0fr] opacity-0 duration-150 ease-in"
+                      }`}
+                    >
+                      <div className="min-h-0 overflow-hidden">
+                        <div className="space-y-2.5 border-t border-border/60 px-4 pt-2.5 pb-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="font-bold text-foreground">Tarif &amp; saldo kartu</span>
                           <div
@@ -3063,56 +3116,66 @@ export default function RoutePlanner({
                               onClick={() => setShowGateSim((v) => !v)}
                               className="inline-flex min-h-11 cursor-pointer touch-manipulation items-center gap-1.5 rounded-full bg-card px-3.5 py-1.5 text-xs font-bold text-primary shadow-2xs ring-1 ring-border/75 transition-colors hover:bg-muted active:bg-muted/80 md:min-h-9"
                             >
-                              {showGateSim ? (
-                                <ChevronUp className="size-3.5" aria-hidden="true" />
-                              ) : (
-                                <ChevronDown className="size-3.5" aria-hidden="true" />
-                              )}
+                              <ChevronDown
+                                className={`size-3.5 transition-transform duration-200 ease-out motion-reduce:transition-none ${showGateSim ? "rotate-180" : ""}`}
+                                aria-hidden="true"
+                              />
                               {showGateSim
                                 ? "Sembunyikan simulasi tap-in"
                                 : `Simulasi saldo tiap tap-in (${activeGateSteps.length} gate)`}
                             </button>
 
-                            {showGateSim && (
-                              <ol className="mt-2 divide-y divide-border/60 overflow-hidden rounded-2xl bg-card">
-                                {activeGateSteps.map((st, si) => (
-                                  <li
-                                    key={`${st.phase}-${st.label}-${si}`}
-                                    className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
-                                  >
-                                    <div className="min-w-0 flex-1">
-                                      <div className="flex items-center gap-1.5">
-                                        <Badge
-                                          variant={st.phase === "Pulang" ? "secondary" : "outline"}
-                                          className="h-5 px-1.5 text-2xs font-bold"
-                                        >
-                                          {st.phase}
-                                        </Badge>
-                                        <span className="truncate font-bold text-foreground">
-                                          {st.label}
-                                        </span>
+                            <div
+                              aria-hidden={!showGateSim}
+                              inert={!showGateSim}
+                              className={`grid transition-[grid-template-rows,opacity] motion-reduce:transition-none ${
+                                showGateSim
+                                  ? "grid-rows-[1fr] opacity-100 duration-200 ease-out"
+                                  : "grid-rows-[0fr] opacity-0 duration-150 ease-in"
+                              }`}
+                            >
+                              <div className="min-h-0 overflow-hidden">
+                                <ol className="mt-2 divide-y divide-border/60 overflow-hidden rounded-2xl bg-card">
+                                  {activeGateSteps.map((st, si) => (
+                                    <li
+                                      key={`${st.phase}-${st.label}-${si}`}
+                                      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
+                                    >
+                                      <div className="min-w-0 flex-1">
+                                        <div className="flex items-center gap-1.5">
+                                          <Badge
+                                            variant={st.phase === "Pulang" ? "secondary" : "outline"}
+                                            className="h-5 px-1.5 text-2xs font-bold"
+                                          >
+                                            {st.phase}
+                                          </Badge>
+                                          <span className="truncate font-bold text-foreground">
+                                            {st.label}
+                                          </span>
+                                        </div>
+                                        <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
+                                          Min. tap {formatRupiah(st.minTap)} · potong{" "}
+                                          {formatRupiah(st.fare)}
+                                        </p>
                                       </div>
-                                      <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
-                                        Min. tap {formatRupiah(st.minTap)} · potong{" "}
-                                        {formatRupiah(st.fare)}
-                                      </p>
-                                    </div>
-                                    <div className="shrink-0 text-right tabular-nums">
-                                      <p className="font-extrabold text-foreground">
-                                        {formatRupiah(st.balanceBefore)} → {formatRupiah(st.balanceAfter)}
-                                      </p>
-                                      <p className="text-2xs font-semibold text-muted-foreground">
-                                        Tap-in lolos
-                                      </p>
-                                    </div>
-                                  </li>
-                                ))}
-                              </ol>
-                            )}
+                                      <div className="shrink-0 text-right tabular-nums">
+                                        <p className="font-extrabold text-foreground">
+                                          {formatRupiah(st.balanceBefore)} → {formatRupiah(st.balanceAfter)}
+                                        </p>
+                                        <p className="text-2xs font-semibold text-muted-foreground">
+                                          Tap-in lolos
+                                        </p>
+                                      </div>
+                                    </li>
+                                  ))}
+                                </ol>
+                              </div>
+                            </div>
                           </div>
                         )}
+                        </div>
                       </div>
-                    )}
+                    </div>
                   </div>
                 )}
 

@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
-  ChevronUp,
   Compass,
   CornerDownRight,
   Crosshair,
@@ -385,6 +384,26 @@ function MapCompassResetControl({ is3D, bearingRef, onReset }) {
   );
 }
 
+function usePresence(open, exitMs = 150) {
+  const [rendered, setRendered] = useState(open);
+  useEffect(() => {
+    if (open) {
+      setRendered(true);
+      return undefined;
+    }
+    const reduce =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    if (reduce || exitMs <= 0) {
+      setRendered(false);
+      return undefined;
+    }
+    const id = setTimeout(() => setRendered(false), exitMs);
+    return () => clearTimeout(id);
+  }, [open, exitMs]);
+  return open || rendered;
+}
+
 export default function App() {
   const rawData = typeof window !== "undefined" ? window.TRANSIT_DATA : null;
   const baseData = useMemo(() => filterTransitData(rawData), [rawData]);
@@ -621,12 +640,15 @@ export default function App() {
     return () => clearInterval(id);
   }, [activeTrackingSession?.lockedTripId, data]);
 
-  const [toast, setToast] = useState("");
+  const [toast, setToast] = useState({ open: false, text: "" });
   const toastTimerRef = useRef(null);
   const showToast = useCallback((msg, ms = 3200) => {
     clearTimeout(toastTimerRef.current);
-    setToast(msg);
-    toastTimerRef.current = setTimeout(() => setToast(""), ms);
+    setToast({ open: true, text: msg });
+    toastTimerRef.current = setTimeout(
+      () => setToast((prev) => (prev.open ? { ...prev, open: false } : prev)),
+      ms
+    );
   }, []);
 
   const persistTrackingSnapshot = useCallback((session, progress, { force = false } = {}) => {
@@ -3381,6 +3403,55 @@ export default function App() {
   const visibleStations = filteredStations.slice(0, stationLimit);
   const hasActiveRoute = Boolean(originId && destId && route && !route.sameStation);
 
+  const hudVisible = Boolean(
+    activeTrackingSession &&
+      trackingProgress &&
+      (isMobile || tab !== "rute" || Boolean(selectedStation || selectedLine))
+  );
+  const hudRendered = usePresence(hudVisible, 150);
+  const lastHudSnapshotRef = useRef(null);
+  if (hudVisible) {
+    lastHudSnapshotRef.current = {
+      session: activeTrackingSession,
+      progress: trackingProgress,
+      sim: simState,
+    };
+  }
+  const hudSnap = hudVisible
+    ? { session: activeTrackingSession, progress: trackingProgress, sim: simState }
+    : lastHudSnapshotRef.current;
+
+  const quickOnboardVisible = Boolean(quickOnboard.open && (!isMobile || !sheetOpen));
+  const quickOnboardRendered = usePresence(quickOnboardVisible, 150);
+
+  const nearbyRadarVisible = Boolean(
+    !activeTrackingSession && nearbyRadar.open && (!isMobile || !sheetOpen)
+  );
+  const nearbyRadarRendered = usePresence(nearbyRadarVisible, 150);
+
+  const completedBannerVisible = Boolean(
+    !activeTrackingSession &&
+      trackingCompletedSummary &&
+      !quickOnboard.open &&
+      !nearbyRadar.open &&
+      !mapStyleVisible &&
+      (!isMobile || !sheetOpen) &&
+      (isMobile || tab !== "rute" || Boolean(selectedStation || selectedLine))
+  );
+  const completedBannerRendered = usePresence(completedBannerVisible, 150);
+  const lastCompletedSummaryRef = useRef(null);
+  if (completedBannerVisible) {
+    lastCompletedSummaryRef.current = trackingCompletedSummary;
+  }
+  const displayCompletedSummary = completedBannerVisible
+    ? trackingCompletedSummary
+    : lastCompletedSummaryRef.current;
+
+  const mapStyleRendered = usePresence(mapStyleVisible, 150);
+
+  const OVERLAY_MOTION_CLS =
+    "data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=open]:slide-in-from-bottom-2 data-[state=open]:duration-200 data-[state=open]:ease-out md:data-[state=open]:slide-in-from-bottom-0 md:data-[state=open]:slide-in-from-top-2 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=closed]:slide-out-to-bottom-2 data-[state=closed]:duration-150 data-[state=closed]:ease-in data-[state=closed]:fill-mode-forwards md:data-[state=closed]:slide-out-to-bottom-0 md:data-[state=closed]:slide-out-to-top-2 motion-reduce:animate-none";
+
   const mobileSearchLabel = selectedStation
     ? selectedStation.name
     : selectedLine
@@ -3408,15 +3479,17 @@ export default function App() {
         Lewati ke peta
       </a>
 
-      {/* Scrim backdrop di belakang bottom sheet mobile */}
-      {sheetOpen && (
-        <button
-          type="button"
-          aria-label="Tutup panel untuk melihat peta"
-          onClick={() => setSheetOpen(false)}
-          className="fixed inset-0 z-20 bg-foreground/20 backdrop-blur-[1px] transition-opacity md:hidden"
-        />
-      )}
+      {/* Scrim backdrop di belakang bottom sheet mobile (tetap ter-mount agar fade selaras 300ms dengan sheet) */}
+      <button
+        type="button"
+        aria-hidden={!sheetOpen}
+        tabIndex={sheetOpen ? 0 : -1}
+        aria-label="Tutup panel untuk melihat peta"
+        onClick={() => setSheetOpen(false)}
+        className={`fixed inset-0 z-20 bg-foreground/20 backdrop-blur-[1px] transition-opacity duration-300 ease-out motion-reduce:transition-none md:hidden ${
+          sheetOpen ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0"
+        }`}
+      />
 
       {/* ══════════ SIDEBAR (Desktop) / BOTTOM SHEET (Mobile) ══════════ */}
       <aside
@@ -4249,7 +4322,7 @@ export default function App() {
                 showSpinner: !activeTrackingSession.isSimulation,
               })
             }
-            className="hidden h-9 cursor-pointer touch-manipulation items-center gap-1.5 rounded-full px-3.5 text-xs font-bold shadow-lg md:absolute md:top-3 md:left-1/2 md:z-20 md:inline-flex md:-translate-x-1/2"
+            className="hidden h-9 cursor-pointer touch-manipulation items-center gap-1.5 rounded-full px-3.5 text-xs font-bold shadow-lg animate-in fade-in-0 zoom-in-95 slide-in-from-top-1 duration-200 ease-out motion-reduce:animate-none md:absolute md:top-3 md:left-1/2 md:z-20 md:inline-flex md:-translate-x-1/2"
           >
             <Crosshair className="size-3.5 shrink-0" aria-hidden="true" />
             <span>Pusatkan kembali</span>
@@ -4563,15 +4636,17 @@ export default function App() {
         </div>
 
         {/* HUD Live GPS Tracking di Peta (di desktop hanya tampil bila sidebar tidak sedang menampilkan kartu GPS di tab Rute) */}
-        {activeTrackingSession &&
-          trackingProgress &&
-          (isMobile || tab !== "rute" || Boolean(selectedStation || selectedLine)) && (() => {
+        {hudRendered &&
+          hudSnap && (() => {
+            const hudSession = hudSnap.session;
+            const hudProg = hudSnap.progress;
+            const hudSim = hudSnap.sim;
             const hudDestName =
-              trackingProgress.destinationStationName ||
-              activeTrackingSession.route.to?.name ||
+              hudProg.destinationStationName ||
+              hudSession.route.to?.name ||
               "Tujuan";
-            const hudHandoff = trackingProgress.transitHandoff;
-            const hudPreview = trackingProgress.upcomingTransitPreview;
+            const hudHandoff = hudProg.transitHandoff;
+            const hudPreview = hudProg.upcomingTransitPreview;
             const hudTransitConfirmed =
               hudHandoff?.phase === "confirmed" || hudHandoff?.phase === "auto_confirmed";
             const hudTransferIdx =
@@ -4586,46 +4661,50 @@ export default function App() {
               hubTransitStation?.name ||
               null;
 
-            const isLowGps = trackingProgress.signalStatus === "low";
-            const isStalled = Boolean(trackingProgress.isStalled);
+            const isLowGps = hudProg.signalStatus === "low";
+            const isStalled = Boolean(hudProg.isStalled);
             const isStaleGps =
               !isLowGps &&
-              Number.isFinite(trackingProgress.updatedAt) &&
-              Date.now() - trackingProgress.updatedAt > 90_000;
-            const routeCode = formatTrackingRouteCode(activeTrackingSession, trackingProgress);
-            const stopUnitLabel = getTrackingStopUnit(activeTrackingSession, trackingProgress);
-            const hudTerminus = getTrackingActiveTerminus(activeTrackingSession, trackingProgress);
+              Number.isFinite(hudProg.updatedAt) &&
+              Date.now() - hudProg.updatedAt > 90_000;
+            const routeCode = formatTrackingRouteCode(hudSession, hudProg);
+            const stopUnitLabel = getTrackingStopUnit(hudSession, hudProg);
+            const hudTerminus = getTrackingActiveTerminus(hudSession, hudProg);
             const scheduleIdentity = routeCode
-              ? `${routeCode} · ${activeTrackingSession.departureTime}`
-              : activeTrackingSession.departureTime;
+              ? `${routeCode} · ${hudSession.departureTime}`
+              : hudSession.departureTime;
 
-            if (activeTrackingSession.isSimulation && simState.active) {
+            if (hudSession.isSimulation && hudSim.active) {
               const simStopStatus = getTrackingStopStatus(
-                activeTrackingSession,
-                trackingProgress,
-                simState
+                hudSession,
+                hudProg,
+                hudSim
               );
               const nextName =
-                trackingProgress.nextStop?.stationName ||
-                trackingProgress.currentStop?.stationName ||
+                hudProg.nextStop?.stationName ||
+                hudProg.currentStop?.stationName ||
                 hudDestName;
-              const remCount = Number.isFinite(trackingProgress.remainingStops)
-                ? trackingProgress.remainingStops
+              const remCount = Number.isFinite(hudProg.remainingStops)
+                ? hudProg.remainingStops
                 : null;
               const cycleSpeed = () => {
                 const order = [1, 2, 0.5];
-                const nextSpd = order[(order.indexOf(simState.speed) + 1) % order.length];
+                const nextSpd = order[(order.indexOf(hudSim.speed) + 1) % order.length];
                 handleChangeSimSpeed(nextSpd);
               };
               return (
-                <div className="pointer-events-none absolute right-16 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-3 z-20 flex max-w-sm flex-col items-start gap-2 md:top-3 md:right-auto md:bottom-auto md:left-3">
-                  {!activeTrackingSession.isFollowingMap && (
+                <div
+                  data-state={hudVisible ? "open" : "closed"}
+                  inert={!hudVisible}
+                  className={`pointer-events-none absolute right-16 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-3 flex max-w-sm flex-col items-start gap-2 md:top-3 md:right-auto md:bottom-auto md:left-3 ${OVERLAY_MOTION_CLS} ${hudVisible ? "z-20" : "z-10"}`}
+                >
+                  {!hudSession.isFollowingMap && (
                     <Button
                       type="button"
                       variant="default"
                       size="sm"
                       onClick={() => recenterTrackingMap({ refreshGps: false })}
-                      className="pointer-events-auto h-11 cursor-pointer touch-manipulation gap-1.5 rounded-full px-3.5 text-xs font-bold shadow-lg md:hidden"
+                      className="pointer-events-auto h-11 cursor-pointer touch-manipulation gap-1.5 rounded-full px-3.5 text-xs font-bold shadow-lg animate-in fade-in-0 zoom-in-95 slide-in-from-bottom-1 duration-200 ease-out motion-reduce:animate-none md:hidden"
                     >
                       <Crosshair className="size-3.5 shrink-0" aria-hidden="true" />
                       <span>Pusatkan kembali</span>
@@ -4634,67 +4713,74 @@ export default function App() {
                   <div
                     role="region"
                     aria-label="Kontrol simulasi perjalanan"
-                    className="pointer-events-auto max-h-[min(56dvh,420px)] w-full space-y-2 overflow-y-auto overscroll-contain rounded-2xl border border-border/80 bg-card/95 px-3 py-2.5 shadow-lg backdrop-blur-md"
+                    className={`max-h-[min(56dvh,420px)] w-full space-y-2 overflow-y-auto overscroll-contain rounded-2xl border border-border/80 bg-card/95 px-3 py-2.5 shadow-lg backdrop-blur-md ${hudVisible ? "pointer-events-auto" : "pointer-events-none"}`}
                   >
-                    <button
-                      type="button"
-                      aria-expanded={showHudDetails}
-                      aria-label="Tampilkan detail progres simulasi"
-                      onClick={() => setShowHudDetails((v) => !v)}
-                      className="-mx-1 flex w-[calc(100%+0.5rem)] cursor-pointer touch-manipulation items-baseline justify-between gap-2 rounded-xl px-1 py-0.5 text-left transition-colors hover:bg-muted/60 active:bg-muted"
-                    >
-                      <span className="flex min-w-0 items-center gap-1.5 text-xs font-extrabold text-foreground">
-                        {simState.progress >= 0.999 ? (
-                          <span className="truncate">Tiba · {hudDestName}</span>
-                        ) : simStopStatus.isStoppedAtStation ? (
-                          <>
-                            <span
-                              aria-hidden="true"
-                              className="size-2 shrink-0 rounded-full bg-primary animate-pulse motion-reduce:animate-none"
-                            />
-                            <span className="truncate text-primary">
-                              Berhenti di {simStopStatus.stationName}
-                            </span>
-                          </>
-                        ) : (
-                          <>
-                            <CornerDownRight
-                              className="size-3 shrink-0 text-muted-foreground"
-                              aria-label="Berikutnya"
-                            />
-                            <span className="truncate">{nextName}</span>
-                          </>
-                        )}
-                      </span>
-                      <span className="flex shrink-0 items-center gap-1 text-2xs font-semibold tabular-nums text-muted-foreground">
-                        <span>
-                          {remCount !== null && remCount > 0 ? `${remCount} ${stopUnitLabel} · ` : ""}
-                          {trackingProgress.etaTime ? `~${trackingProgress.etaTime}` : activeTrackingSession.arriveTime}
+                    <div>
+                      <button
+                        type="button"
+                        aria-expanded={showHudDetails}
+                        aria-label="Tampilkan detail progres simulasi"
+                        onClick={() => setShowHudDetails((v) => !v)}
+                        className="-mx-1 flex w-[calc(100%+0.5rem)] cursor-pointer touch-manipulation items-baseline justify-between gap-2 rounded-xl px-1 py-0.5 text-left transition-colors hover:bg-muted/60 active:bg-muted"
+                      >
+                        <span className="flex min-w-0 items-center gap-1.5 text-xs font-extrabold text-foreground">
+                          {hudSim.progress >= 0.999 ? (
+                            <span className="truncate">Tiba · {hudDestName}</span>
+                          ) : simStopStatus.isStoppedAtStation ? (
+                            <>
+                              <span
+                                aria-hidden="true"
+                                className="size-2 shrink-0 rounded-full bg-primary animate-pulse motion-reduce:animate-none"
+                              />
+                              <span className="truncate text-primary">
+                                Berhenti di {simStopStatus.stationName}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <CornerDownRight
+                                className="size-3 shrink-0 text-muted-foreground"
+                                aria-label="Berikutnya"
+                              />
+                              <span className="truncate">{nextName}</span>
+                            </>
+                          )}
                         </span>
-                        {showHudDetails ? (
-                          <ChevronUp className="size-3.5 shrink-0" aria-hidden="true" />
-                        ) : (
-                          <ChevronDown className="size-3.5 shrink-0" aria-hidden="true" />
-                        )}
-                      </span>
-                    </button>
+                        <span className="flex shrink-0 items-center gap-1 text-2xs font-semibold tabular-nums text-muted-foreground">
+                          <span>
+                            {remCount !== null && remCount > 0 ? `${remCount} ${stopUnitLabel} · ` : ""}
+                            {hudProg.etaTime ? `~${hudProg.etaTime}` : hudSession.arriveTime}
+                          </span>
+                          <ChevronDown
+                            className={`size-3.5 shrink-0 transition-transform duration-200 ease-out motion-reduce:transition-none ${showHudDetails ? "rotate-180" : ""}`}
+                            aria-hidden="true"
+                          />
+                        </span>
+                      </button>
 
-                    {showHudDetails && (
-                      <div className="space-y-1.5 rounded-xl bg-muted/50 px-2.5 py-2 text-2xs text-muted-foreground">
-                        {scheduleIdentity && (
-                          <p className="truncate font-semibold tabular-nums text-foreground">
-                            {scheduleIdentity}
-                          </p>
-                        )}
-                        <MiniPidsRouteStrip
-                          session={activeTrackingSession}
-                          progress={trackingProgress}
-                          stationById={stationById}
-                          isStoppedAtStation={simStopStatus.isStoppedAtStation}
-                          compact
-                        />
+                      <div
+                        aria-hidden={!showHudDetails}
+                        inert={!showHudDetails}
+                        className={`grid transition-[grid-template-rows,opacity] motion-reduce:transition-none ${showHudDetails ? "grid-rows-[1fr] opacity-100 duration-200 ease-out" : "grid-rows-[0fr] opacity-0 duration-150 ease-in"}`}
+                      >
+                        <div className="min-h-0 overflow-hidden">
+                          <div className="mt-2 space-y-1.5 rounded-xl bg-muted/50 px-2.5 py-2 text-2xs text-muted-foreground">
+                            {scheduleIdentity && (
+                              <p className="truncate font-semibold tabular-nums text-foreground">
+                                {scheduleIdentity}
+                              </p>
+                            )}
+                            <MiniPidsRouteStrip
+                              session={hudSession}
+                              progress={hudProg}
+                              stationById={stationById}
+                              isStoppedAtStation={simStopStatus.isStoppedAtStation}
+                              compact
+                            />
+                          </div>
+                        </div>
                       </div>
-                    )}
+                    </div>
 
                     <div className="flex items-center justify-between gap-1.5">
                       <div className="flex items-center gap-1.5">
@@ -4703,16 +4789,16 @@ export default function App() {
                           variant="default"
                           size="icon"
                           aria-label={
-                            simState.playing
+                            hudSim.playing
                               ? "Jeda simulasi"
-                              : simState.progress >= 0.999
+                              : hudSim.progress >= 0.999
                                 ? "Putar ulang simulasi"
                                 : "Lanjutkan simulasi"
                           }
                           onClick={handleToggleSimPlay}
                           className="size-10 cursor-pointer touch-manipulation rounded-full md:size-8"
                         >
-                          {simState.playing ? (
+                          {hudSim.playing ? (
                             <Pause className="size-3.5" aria-hidden="true" />
                           ) : (
                             <Play className="size-3.5" aria-hidden="true" />
@@ -4722,7 +4808,7 @@ export default function App() {
                           type="button"
                           variant="outline"
                           size="icon"
-                          disabled={simState.progress >= 0.999}
+                          disabled={hudSim.progress >= 0.999}
                           onClick={handleSkipSimStop}
                           aria-label="Lompat ke stasiun berikutnya"
                           className="size-10 cursor-pointer touch-manipulation rounded-full md:size-8"
@@ -4734,10 +4820,10 @@ export default function App() {
                           variant="outline"
                           size="xs"
                           onClick={cycleSpeed}
-                          aria-label={`Kecepatan simulasi ${simState.speed} kali, ketuk untuk ubah`}
+                          aria-label={`Kecepatan simulasi ${hudSim.speed} kali, ketuk untuk ubah`}
                           className="h-10 min-w-11 cursor-pointer touch-manipulation rounded-full px-2.5 text-xs font-bold tabular-nums md:h-8"
                         >
-                          {simState.speed}×
+                          {hudSim.speed}×
                         </Button>
                       </div>
                       <Button
@@ -4756,14 +4842,18 @@ export default function App() {
             }
 
             return (
-              <div className="pointer-events-none absolute right-16 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-3 z-20 flex max-w-sm flex-col items-start gap-2 md:top-3 md:right-auto md:bottom-auto md:left-3">
-                {!activeTrackingSession.isFollowingMap && (
+              <div
+                data-state={hudVisible ? "open" : "closed"}
+                inert={!hudVisible}
+                className={`pointer-events-none absolute right-16 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-3 flex max-w-sm flex-col items-start gap-2 md:top-3 md:right-auto md:bottom-auto md:left-3 ${OVERLAY_MOTION_CLS} ${hudVisible ? "z-20" : "z-10"}`}
+              >
+                {!hudSession.isFollowingMap && (
                   <Button
                     type="button"
                     variant="default"
                     size="sm"
                     onClick={() => recenterTrackingMap({ refreshGps: true, showSpinner: true })}
-                    className="pointer-events-auto h-11 cursor-pointer touch-manipulation gap-1.5 rounded-full px-3.5 text-xs font-bold shadow-lg md:hidden"
+                    className="pointer-events-auto h-11 cursor-pointer touch-manipulation gap-1.5 rounded-full px-3.5 text-xs font-bold shadow-lg animate-in fade-in-0 zoom-in-95 slide-in-from-bottom-1 duration-200 ease-out motion-reduce:animate-none md:hidden"
                   >
                     <Crosshair className="size-3.5 shrink-0" aria-hidden="true" />
                     <span>Pusatkan kembali</span>
@@ -4772,7 +4862,7 @@ export default function App() {
                 <div
                   role="region"
                   aria-label="Status live GPS tracking"
-                  className="pointer-events-auto max-h-[min(56dvh,420px)] w-full overflow-y-auto overscroll-contain rounded-3xl border border-border/80 bg-card/95 p-3 shadow-lg backdrop-blur-md"
+                  className={`max-h-[min(56dvh,420px)] w-full overflow-y-auto overscroll-contain rounded-3xl border border-border/80 bg-card/95 p-3 shadow-lg backdrop-blur-md ${hudVisible ? "pointer-events-auto" : "pointer-events-none"}`}
                 >
                   {/* Baris 1: Status Live / Tertahan + Arah terminus (ketuk untuk detail teknis & nomor KA) */}
                   <div className="flex items-center justify-between gap-2">
@@ -4802,14 +4892,13 @@ export default function App() {
                         {isStalled ? "Tertahan" : "Live"}
                       </span>
                       <span className="min-w-0 truncate">· Arah {hudTerminus}</span>
-                      {showHudDetails ? (
-                        <ChevronUp className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                      ) : (
-                        <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                      )}
+                      <ChevronDown
+                        className={`size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 ease-out motion-reduce:transition-none ${showHudDetails ? "rotate-180" : ""}`}
+                        aria-hidden="true"
+                      />
                     </button>
                     <div className="flex shrink-0 items-center gap-1.5">
-                      {!trackingProgress.isArrived && (
+                      {!hudProg.isArrived && (
                         <Button
                           type="button"
                           variant="outline"
@@ -4835,92 +4924,98 @@ export default function App() {
                     </div>
                   </div>
 
-                  {isStalled && trackingProgress.stallStatusLabel ? (
+                  {isStalled && hudProg.stallStatusLabel ? (
                     <p className="mt-1 text-2xs font-semibold tabular-nums text-status-warn">
-                      {trackingProgress.stallStatusLabel} · ETA diperbarui otomatis
+                      {hudProg.stallStatusLabel} · ETA diperbarui otomatis
                     </p>
-                  ) : trackingProgress.delayStatusLabel ? (
+                  ) : hudProg.delayStatusLabel ? (
                     <p
-                      className={`mt-1 text-2xs font-semibold tabular-nums ${trackingProgress.delayOffsetMinutes > 0
+                      className={`mt-1 text-2xs font-semibold tabular-nums ${hudProg.delayOffsetMinutes > 0
                         ? "text-status-warn"
                         : "text-status-live"
                         }`}
                     >
-                      {trackingProgress.delayStatusLabel}
+                      {hudProg.delayStatusLabel}
                     </p>
-                  ) : activeTrackingSession.trainAdjustment?.summaryText ? (
+                  ) : hudSession.trainAdjustment?.summaryText ? (
                     <p className="mt-1 truncate text-2xs font-semibold text-primary">
-                      {activeTrackingSession.trainAdjustment.summaryText}
+                      {hudSession.trainAdjustment.summaryText}
                     </p>
                   ) : null}
 
-                  {trackingProgress.shortTurnWarning && (
+                  {hudProg.shortTurnWarning && (
                     <p className="mt-1 text-2xs font-semibold leading-snug text-status-warn">
-                      {trackingProgress.shortTurnWarning}
+                      {hudProg.shortTurnWarning}
                     </p>
                   )}
 
-                  {showHudDetails && (
-                    <div className="mt-2 space-y-2 rounded-2xl bg-muted/50 px-3 py-2 text-2xs text-muted-foreground">
-                      <div className="space-y-1">
-                        <p className="flex min-w-0 items-center gap-1.5 font-medium tabular-nums text-foreground">
-                          <span
-                            className={`size-1.5 shrink-0 rounded-full ${isLowGps || isStaleGps || isStalled ? "bg-status-warn" : "bg-status-live"
-                              }`}
-                            aria-hidden="true"
-                          />
-                          <span className="truncate">
-                            {isLowGps
-                              ? "Sinyal GPS lemah · progres dipertahankan"
-                              : isStaleGps
-                                ? "Sinyal GPS tertunda · menunggu pembaruan"
-                                : isStalled
-                                  ? `${trackingProgress.stallStatusLabel || "Tertahan"} · di luar ${stopUnitLabel}`
-                                  : `GPS akurat${trackingProgress.speedLabel
-                                    ? ` · ${trackingProgress.speedLabel}`
-                                    : ""
-                                  }`}
-                          </span>
-                        </p>
-                        {scheduleIdentity && (
-                          <p className="truncate font-semibold tabular-nums text-foreground">
-                            {scheduleIdentity}
+                  <div
+                    aria-hidden={!showHudDetails}
+                    inert={!showHudDetails}
+                    className={`grid transition-[grid-template-rows,opacity] motion-reduce:transition-none ${showHudDetails ? "grid-rows-[1fr] opacity-100 duration-200 ease-out" : "grid-rows-[0fr] opacity-0 duration-150 ease-in"}`}
+                  >
+                    <div className="min-h-0 overflow-hidden">
+                      <div className="mt-2 space-y-2 rounded-2xl bg-muted/50 px-3 py-2 text-2xs text-muted-foreground">
+                        <div className="space-y-1">
+                          <p className="flex min-w-0 items-center gap-1.5 font-medium tabular-nums text-foreground">
+                            <span
+                              className={`size-1.5 shrink-0 rounded-full ${isLowGps || isStaleGps || isStalled ? "bg-status-warn" : "bg-status-live"
+                                }`}
+                              aria-hidden="true"
+                            />
+                            <span className="truncate">
+                              {isLowGps
+                                ? "Sinyal GPS lemah · progres dipertahankan"
+                                : isStaleGps
+                                  ? "Sinyal GPS tertunda · menunggu pembaruan"
+                                  : isStalled
+                                    ? `${hudProg.stallStatusLabel || "Tertahan"} · di luar ${stopUnitLabel}`
+                                    : `GPS akurat${hudProg.speedLabel
+                                      ? ` · ${hudProg.speedLabel}`
+                                      : ""
+                                    }`}
+                            </span>
                           </p>
-                        )}
-                        <p className="truncate tabular-nums">
-                          {activeTrackingSession.route.from?.name}{" "}
-                          {activeTrackingSession.departureTime} → {hudDestName}{" "}
-                          {activeTrackingSession.arriveTime}
-                        </p>
+                          {scheduleIdentity && (
+                            <p className="truncate font-semibold tabular-nums text-foreground">
+                              {scheduleIdentity}
+                            </p>
+                          )}
+                          <p className="truncate tabular-nums">
+                            {hudSession.route.from?.name}{" "}
+                            {hudSession.departureTime} → {hudDestName}{" "}
+                            {hudSession.arriveTime}
+                          </p>
+                        </div>
+                        <MiniPidsRouteStrip
+                          session={hudSession}
+                          progress={hudProg}
+                          stationById={stationById}
+                          isStoppedAtStation={
+                            getTrackingStopStatus(hudSession, hudProg, hudSim)
+                              .isStoppedAtStation
+                          }
+                          compact
+                        />
                       </div>
-                      <MiniPidsRouteStrip
-                        session={activeTrackingSession}
-                        progress={trackingProgress}
-                        stationById={stationById}
-                        isStoppedAtStation={
-                          getTrackingStopStatus(activeTrackingSession, trackingProgress, simState)
-                            .isStoppedAtStation
-                        }
-                        compact
-                      />
                     </div>
-                  )}
+                  </div>
 
                   {/* Baris 2: Pemberhentian berikutnya + ringkasan ETA */}
                   <div className="mt-2">
-                    {trackingProgress.isArrived ? (
+                    {hudProg.isArrived ? (
                       <div className="flex items-baseline justify-between gap-2">
                         <p className="min-w-0 truncate text-sm font-extrabold text-foreground">
                           Tiba di {hudDestName}
                         </p>
                         <span className="shrink-0 text-xs font-bold tabular-nums text-primary">
-                          {trackingProgress.etaTime}
+                          {hudProg.etaTime}
                         </span>
                       </div>
                     ) : (() => {
                       const hudNextStopName =
-                        trackingProgress.nextStop?.stationName ||
-                        trackingProgress.currentStop?.stationName ||
+                        hudProg.nextStop?.stationName ||
+                        hudProg.currentStop?.stationName ||
                         null;
                       return (
                         <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 tabular-nums">
@@ -4930,17 +5025,17 @@ export default function App() {
                             )}
                             <span className="shrink-0">
                               {hudNextStopName ? "· " : ""}Tiba ~
-                              {trackingProgress.nextStopEtaTime || trackingProgress.etaTime}
+                              {hudProg.nextStopEtaTime || hudProg.etaTime}
                             </span>
-                            {Number.isFinite(trackingProgress.nextStopRemainingMinutes) && (
+                            {Number.isFinite(hudProg.nextStopRemainingMinutes) && (
                               <span className="shrink-0 text-2xs font-semibold text-muted-foreground">
-                                · {trackingProgress.nextStopRemainingMinutes} mnt
+                                · {hudProg.nextStopRemainingMinutes} mnt
                               </span>
                             )}
                           </span>
                           <span className="shrink-0 text-2xs font-semibold text-muted-foreground">
-                            {trackingProgress.remainingStops} {stopUnitLabel} ·{" "}
-                            <span className="text-foreground">Tiba ~{trackingProgress.etaTime}</span>
+                            {hudProg.remainingStops} {stopUnitLabel} ·{" "}
+                            <span className="text-foreground">Tiba ~{hudProg.etaTime}</span>
                           </span>
                         </div>
                       );
@@ -4948,7 +5043,7 @@ export default function App() {
                   </div>
 
                   {/* Pilihan kereta lanjutan terdekat (multi-leg) dalam 1 daftar terpadu tanpa kotak bertumpuk */}
-                  {!trackingProgress.isArrived &&
+                  {!hudProg.isArrived &&
                     !hudTransitConfirmed &&
                     hudTransferIdx !== null &&
                     transitHandoffDepartures.length > 0 && (
@@ -4965,13 +5060,13 @@ export default function App() {
                         <div className="divide-y divide-border/50 overflow-hidden rounded-xl border border-border/60 bg-muted/35">
                           {transitHandoffDepartures.slice(0, 2).map((dep) => {
                             const depLine =
-                              activeTrackingSession.transfers?.[hudTransferIdx]?.nextLeg?.line || null;
+                              hudSession.transfers?.[hudTransferIdx]?.nextLeg?.line || null;
                             return (
                               <button
                                 key={dep.id}
                                 type="button"
                                 onClick={() => handleConfirmTransitHandoff(hudTransferIdx, dep)}
-                                className="flex min-h-10 w-full cursor-pointer touch-manipulation items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-muted/80 md:min-h-9"
+                                className="flex min-h-10 w-full cursor-pointer touch-manipulation items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-muted/80 active:bg-muted md:min-h-9"
                               >
                                 <span className="flex min-w-0 items-center gap-1.5">
                                   {depLine && (
@@ -5001,14 +5096,14 @@ export default function App() {
                     )}
 
                   {/* Status konfirmasi leg lanjutan */}
-                  {!trackingProgress.isArrived && hudTransitConfirmed && hudHandoff?.statusText && (
+                  {!hudProg.isArrived && hudTransitConfirmed && hudHandoff?.statusText && (
                     <p className="mt-2 border-t border-border/60 pt-2 text-2xs font-semibold text-primary">
                       {hudHandoff.statusText}
                     </p>
                   )}
 
                   {/* Pilihan kereta lanjutan terdekat di hub (Quick Onboard) 1 kartu swipe horizontal per moda/line */}
-                  {!trackingProgress.isArrived && !hudHandoff && hubTransitStation && (() => {
+                  {!hudProg.isArrived && !hudHandoff && hubTransitStation && (() => {
                     const busToRailArrTime = hubTransitMeta?.arrivalTime || hudPreview?.arrivalTime || "";
                     const busToRailWalkMin = hubTransitMeta?.isBusToRail
                       ? hubTransitMeta.walkMinutes || 3
@@ -5017,7 +5112,7 @@ export default function App() {
                       ? !hubTransitMeta.isAtHub && busToRailArrTime
                         ? busToRailArrTime
                         : null
-                      : !trackingProgress.quickHubTransit
+                      : !hudProg.quickHubTransit
                         ? hudPreview?.arrivalTime || null
                         : null;
                     return (
@@ -5039,8 +5134,12 @@ export default function App() {
           })()}
 
         {/* Kartu Bawah Sudah di Kereta (terpisah dari Rute, gaya swipeable konsisten dengan Stasiun Terdekat) */}
-        {quickOnboard.open && (!isMobile || !sheetOpen) && (
-          <div className="absolute right-16 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-3 z-20 max-w-sm md:top-3 md:right-auto md:bottom-auto md:left-3 md:w-96">
+        {quickOnboardRendered && (
+          <div
+            data-state={quickOnboardVisible ? "open" : "closed"}
+            inert={!quickOnboardVisible}
+            className={`absolute right-16 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-3 max-w-sm md:top-3 md:right-auto md:bottom-auto md:left-3 md:w-96 ${OVERLAY_MOTION_CLS} ${quickOnboardVisible ? "z-20" : "pointer-events-none z-10"}`}
+          >
             <QuickOnboardCard
               quickOnboard={quickOnboard}
               searchIndex={searchIndex}
@@ -5052,8 +5151,12 @@ export default function App() {
         )}
 
         {/* Kartu Bawah Transportasi Terdekat (Pre-Boarding, dipicu tombol lokasi ⊕ saat tidak sedang live tracking) */}
-        {!activeTrackingSession && nearbyRadar.open && (!isMobile || !sheetOpen) && (
-          <div className="absolute right-16 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-3 z-20 max-w-sm md:top-3 md:right-auto md:bottom-auto md:left-3">
+        {nearbyRadarRendered && (
+          <div
+            data-state={nearbyRadarVisible ? "open" : "closed"}
+            inert={!nearbyRadarVisible}
+            className={`absolute right-16 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-3 max-w-sm md:top-3 md:right-auto md:bottom-auto md:left-3 ${OVERLAY_MOTION_CLS} ${nearbyRadarVisible ? "z-20" : "pointer-events-none z-10"}`}
+          >
             <NearbyRadarCard
               radar={nearbyRadar}
               floating
@@ -5082,49 +5185,51 @@ export default function App() {
           </div>
         )}
 
-        {/* Banner Ringkasan Auto-Stop saat Tiba di Tujuan pada Peta */}
-        {!activeTrackingSession &&
-          trackingCompletedSummary &&
-          (isMobile || tab !== "rute" || Boolean(selectedStation || selectedLine)) && (
-            <div
-              role="status"
-              aria-live="polite"
-              className="absolute right-16 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-3 z-20 max-w-sm rounded-2xl border border-primary/40 bg-card/95 p-3 shadow-lg backdrop-blur-md md:top-3 md:right-auto md:bottom-auto md:left-3"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <Badge className="h-5 rounded-full bg-primary px-2 text-2xs font-bold text-primary-foreground">
-                    Tiba di tujuan · {trackingCompletedSummary.arrivedTime}
-                  </Badge>
-                  <p className="mt-1 text-xs font-extrabold text-foreground">
-                    Pelacakan GPS otomatis berhenti
-                  </p>
-                  <p className="mt-0.5 text-2xs text-muted-foreground">
-                    Tiba di {trackingCompletedSummary.stationName}.
-                  </p>
-                </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Tutup ringkasan kedatangan"
-                  onClick={() => setTrackingCompletedSummary(null)}
-                  className="size-10 shrink-0 cursor-pointer rounded-full text-muted-foreground hover:text-foreground md:size-8"
-                >
-                  <X className="size-4" aria-hidden="true" />
-                </Button>
+        {/* Banner Ringkasan Auto-Stop saat Tiba di Tujuan pada Peta (disembunyikan saat QuickOnboard/NearbyRadar/Overlay Gaya Peta terbuka agar tidak menumpuk) */}
+        {completedBannerRendered && displayCompletedSummary && (
+          <div
+            role="status"
+            aria-live="polite"
+            data-state={completedBannerVisible ? "open" : "closed"}
+            inert={!completedBannerVisible}
+            className={`absolute right-16 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-3 max-w-sm rounded-2xl border border-primary/40 bg-card/95 p-3 shadow-lg backdrop-blur-md md:top-3 md:right-auto md:bottom-auto md:left-3 ${OVERLAY_MOTION_CLS} ${completedBannerVisible ? "z-20" : "pointer-events-none z-10"}`}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <Badge className="h-5 rounded-full bg-primary px-2 text-2xs font-bold text-primary-foreground">
+                  Tiba di tujuan · {displayCompletedSummary.arrivedTime}
+                </Badge>
+                <p className="mt-1 text-xs font-extrabold text-foreground">
+                  Pelacakan GPS otomatis berhenti
+                </p>
+                <p className="mt-0.5 text-2xs text-muted-foreground">
+                  Tiba di {displayCompletedSummary.stationName}.
+                </p>
               </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Tutup ringkasan kedatangan"
+                onClick={() => setTrackingCompletedSummary(null)}
+                className="size-10 shrink-0 cursor-pointer rounded-full text-muted-foreground hover:text-foreground md:size-8"
+              >
+                <X className="size-4" aria-hidden="true" />
+              </Button>
             </div>
-          )}
+          </div>
+        )}
 
         {/* Kartu Overlay Gaya Peta & Legenda (offset identik dengan QuickOnboardCard, NearbyRadarCard, dan Live Tracking HUD) */}
-        {mapStyleVisible && (
+        {mapStyleRendered && (
           <div
             ref={mapStyleDialogRef}
             tabIndex={-1}
             role="dialog"
             aria-label="Gaya peta dan legenda"
-            className="ptj-scroll absolute right-16 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-3 z-30 max-h-[min(64dvh,460px)] max-w-sm overflow-y-auto overscroll-contain rounded-3xl border border-border/80 bg-card/95 p-3.5 shadow-lg backdrop-blur-md outline-none focus-visible:ring-2 focus-visible:ring-ring/50 md:top-3 md:right-16 md:bottom-auto md:left-auto md:w-96"
+            data-state={mapStyleVisible ? "open" : "closed"}
+            inert={!mapStyleVisible}
+            className={`ptj-scroll absolute right-16 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-3 max-h-[min(64dvh,460px)] max-w-sm overflow-y-auto overscroll-contain rounded-3xl border border-border/80 bg-card/95 p-3.5 shadow-lg backdrop-blur-md outline-none focus-visible:ring-2 focus-visible:ring-ring/50 md:top-3 md:right-16 md:bottom-auto md:left-auto md:w-96 ${OVERLAY_MOTION_CLS} ${mapStyleVisible ? "z-30" : "pointer-events-none z-20"}`}
           >
             <div className="space-y-3.5">
               {/* Bagian 1: Gaya Peta (paling sering diubah) */}
@@ -5250,42 +5355,47 @@ export default function App() {
                   </span>
                   <span className="inline-flex items-center gap-1 text-2xs font-semibold text-primary">
                     {showLegendLines ? "Tutup" : "Lihat"}
-                    {showLegendLines ? (
-                      <ChevronUp className="size-3.5" aria-hidden="true" />
-                    ) : (
-                      <ChevronDown className="size-3.5" aria-hidden="true" />
-                    )}
+                    <ChevronDown
+                      className={`size-3.5 transition-transform duration-200 ease-out motion-reduce:transition-none ${showLegendLines ? "rotate-180" : ""}`}
+                      aria-hidden="true"
+                    />
                   </span>
                 </button>
-                {showLegendLines && (
-                  <ul className="mt-2 grid grid-cols-2 gap-1.5 text-xs font-medium text-foreground">
-                    {(data?.lines || [])
-                      .slice()
-                      .sort(sortLines)
-                      .map((l) => (
-                        <li key={l.id}>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setMapStyleOpen(false);
-                              handleSelectLine(l.id, { keepOpen: false });
-                            }}
-                            className="flex min-h-9 w-full min-w-0 cursor-pointer touch-manipulation items-center gap-1.5 rounded-xl px-1.5 py-1 text-left transition-colors hover:bg-muted active:bg-muted/80"
-                          >
-                            <ModeRingBadge mode={l.mode} line={l} size="xs" />
-                            <span className="truncate">
-                              {getLineDisplayName(l)
-                                .replace("Commuter Line ", "")
-                                .replace("MRT Jakarta ", "MRT ")
-                                .replace("LRT Jabodebek ", "LRT ")
-                                .replace("LRT Jakarta ", "LRTJ ")
-                                .replace("BSD Link ", "")}
-                            </span>
-                          </button>
-                        </li>
-                      ))}
-                  </ul>
-                )}
+                <div
+                  aria-hidden={!showLegendLines}
+                  inert={!showLegendLines}
+                  className={`grid transition-[grid-template-rows,opacity] motion-reduce:transition-none ${showLegendLines ? "grid-rows-[1fr] opacity-100 duration-200 ease-out" : "grid-rows-[0fr] opacity-0 duration-150 ease-in"}`}
+                >
+                  <div className="min-h-0 overflow-hidden">
+                    <ul className="mt-2 grid grid-cols-2 gap-1.5 text-xs font-medium text-foreground">
+                      {(data?.lines || [])
+                        .slice()
+                        .sort(sortLines)
+                        .map((l) => (
+                          <li key={l.id}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMapStyleOpen(false);
+                                handleSelectLine(l.id, { keepOpen: false });
+                              }}
+                              className="flex min-h-9 w-full min-w-0 cursor-pointer touch-manipulation items-center gap-1.5 rounded-xl px-1.5 py-1 text-left transition-colors hover:bg-muted active:bg-muted/80"
+                            >
+                              <ModeRingBadge mode={l.mode} line={l} size="xs" />
+                              <span className="truncate">
+                                {getLineDisplayName(l)
+                                  .replace("Commuter Line ", "")
+                                  .replace("MRT Jakarta ", "MRT ")
+                                  .replace("LRT Jabodebek ", "LRT ")
+                                  .replace("LRT Jakarta ", "LRTJ ")
+                                  .replace("BSD Link ", "")}
+                              </span>
+                            </button>
+                          </li>
+                        ))}
+                    </ul>
+                  </div>
+                </div>
               </div>
 
               {stats && (
@@ -5487,19 +5597,40 @@ export default function App() {
           </div>
         </div>
 
-        {/* Toast status — di mobile tampil di atas agar tidak menabrak kontrol peta kanan bawah */}
-        {toast && (
-          <div
-            role="status"
-            aria-live="polite"
-            className={`pointer-events-none fixed left-1/2 z-50 max-w-[calc(100%-2rem)] -translate-x-1/2 break-words rounded-full bg-foreground px-4 py-2 text-center text-xs font-bold text-background shadow-lg md:absolute md:top-auto md:bottom-6 ${sheetOpen
-              ? "top-[max(1rem,env(safe-area-inset-top))]"
-              : "top-[calc(env(safe-area-inset-top)+8rem)]"
+        {/* Toast status — di mobile menyesuaikan offset kartu atas agar tidak menabrak kartu tracking/simulasi/offline */}
+        {(() => {
+          const hasTopSimBanner = Boolean(
+            !sheetOpen &&
+              activeTrackingSession?.isSimulation &&
+              simState.active &&
+              simState.guidance
+          );
+          const mobileTopCls = sheetOpen
+            ? "top-[max(1rem,env(safe-area-inset-top))]"
+            : hasTopSimBanner
+              ? isOffline
+                ? "top-[calc(env(safe-area-inset-top)+16.5rem)]"
+                : "top-[calc(env(safe-area-inset-top)+14.5rem)]"
+              : isOffline
+                ? "top-[calc(env(safe-area-inset-top)+10.5rem)]"
+                : activeTrackingSession
+                  ? "top-[calc(env(safe-area-inset-top)+8.5rem)]"
+                  : "top-[calc(env(safe-area-inset-top)+8rem)]";
+          return (
+            <div
+              role="status"
+              aria-live="polite"
+              aria-atomic="true"
+              className={`pointer-events-none fixed left-1/2 z-50 max-w-[calc(100%-2rem)] -translate-x-1/2 break-words rounded-full bg-foreground px-4 py-2 text-center text-xs font-bold text-background shadow-lg transition-[opacity,translate,scale] motion-reduce:transition-none md:absolute md:top-auto md:bottom-6 ${mobileTopCls} ${
+                toast.open
+                  ? "translate-y-0 scale-100 opacity-100 duration-200 ease-out"
+                  : "-translate-y-1.5 scale-95 opacity-0 duration-150 ease-in md:translate-y-1.5"
               }`}
-          >
-            {toast}
-          </div>
-        )}
+            >
+              {toast.text}
+            </div>
+          );
+        })()}
 
         {/* Overlay memuat / galat */}
         {(!mapReady || mapError) && (
