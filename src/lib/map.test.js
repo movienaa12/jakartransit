@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { createTransitMap, find3DBuildingBeforeId, parseMapHash, unwrapAngleDeg } from "./map.js";
+import {
+  computeFollowCameraPadding,
+  createTransitMap,
+  find3DBuildingBeforeId,
+  parseMapHash,
+  safeCssVar,
+  unwrapAngleDeg,
+} from "./map.js";
 import { filterTransitData } from "./transit.js";
 
 const rawData = JSON.parse(
@@ -918,6 +925,241 @@ test("Paket 2 map UX: hover tooltip deduplication, mouseout cursor reset, rail z
     mapInstance._pitch = 10;
     for (const fn of stats.handlers.get("moveend") || []) fn();
     assert.equal(stats.layouts.get("building-3d:visibility"), "none", "3D buildings must hide once pitch drops below 15");
+
+    api.destroy();
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+    globalThis.getComputedStyle = prevGetComputedStyle;
+    globalThis.requestAnimationFrame = prevRaf;
+    globalThis.cancelAnimationFrame = prevCancelRaf;
+  }
+});
+
+test("createTransitMap falls back to minimal offline style without duplicating GPS marker and handles WebGL context lost/restored", async () => {
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  const prevGetComputedStyle = globalThis.getComputedStyle;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevCancelRaf = globalThis.cancelAnimationFrame;
+
+  globalThis.window = { matchMedia: () => ({ matches: false }) };
+  globalThis.document = {
+    documentElement: makeElement(),
+    createElement: () => makeElement(),
+  };
+  globalThis.getComputedStyle = () => ({ getPropertyValue: () => "rgb(15, 23, 42)" });
+  globalThis.requestAnimationFrame = (fn) => {
+    fn();
+    return 1;
+  };
+  globalThis.cancelAnimationFrame = () => {};
+
+  const { mock, stats } = createMockMapLibre();
+  let resizeCount = 0;
+  let repaintCount = 0;
+  const canvasListeners = new Map();
+  const OrigMap = mock.Map;
+  mock.Map = class extends OrigMap {
+    constructor(opts) {
+      super(opts);
+      this._canvas = {
+        style: {},
+        addEventListener(type, fn) {
+          if (!canvasListeners.has(type)) canvasListeners.set(type, new Set());
+          canvasListeners.get(type).add(fn);
+        },
+        removeEventListener(type, fn) {
+          canvasListeners.get(type)?.delete(fn);
+        },
+      };
+    }
+    resize() {
+      resizeCount++;
+    }
+    triggerRepaint() {
+      repaintCount++;
+    }
+  };
+
+  const container = makeElement();
+  let fallbackCount = 0;
+  let webglLostCount = 0;
+  let webglRestoredCount = 0;
+
+  try {
+    const api = await createTransitMap(container, prodData, {
+      initialBasemap: "light",
+      maplibregl: mock,
+      onBasemapFallback: () => {
+        fallbackCount++;
+      },
+      onWebGLContextLost: () => {
+        webglLostCount++;
+      },
+      onWebGLContextRestored: () => {
+        webglRestoredCount++;
+      },
+    });
+
+    api.showUserLocation(-6.2, 106.82, 18, { follow: false });
+    const countGpsMarkers = () =>
+      [...stats.mountedMarkers].filter((m) => m.element?.className === "ptj-gps-marker").length;
+    assert.equal(countGpsMarkers(), 1);
+
+    // Gagal memuat style awal (sebelum style.load) -> fallback ke style kosong minimal 1x saja
+    for (const fn of stats.handlers.get("error") || []) fn({ error: new Error("Failed to fetch") });
+    for (const fn of stats.handlers.get("error") || []) fn({ error: new Error("Failed to fetch 2") });
+    assert.equal(fallbackCount, 1);
+    assert.equal(stats.setStyleCalls.length, 1);
+    assert.deepEqual(stats.setStyleCalls[0].sources, {});
+    assert.equal(stats.setStyleCalls[0].layers[0].id, "ptj-fallback-bg");
+
+    // style.load dari fallback style tetap memasang layer transit tanpa menggandakan marker GPS
+    for (const fn of stats.handlers.get("style.load") || []) fn();
+    assert.ok(stats.sources.get("transit-lines"), "transit layers must attach on offline fallback style");
+    assert.equal(countGpsMarkers(), 1, "GPS marker must stay single after offline fallback");
+
+    // setBasemap dengan nama basemap sama saat masih fallback harus retry (bukan early-return)
+    api.setBasemap("light");
+    assert.equal(stats.setStyleCalls.length, 2);
+    assert.match(String(stats.setStyleCalls[1]), /tiles\.openfreemap\.org\/styles\/liberty/);
+
+    // WebGL context lost & restored
+    let prevented = false;
+    for (const fn of canvasListeners.get("webglcontextlost") || []) {
+      fn({
+        preventDefault() {
+          prevented = true;
+        },
+      });
+    }
+    assert.equal(prevented, true);
+    assert.equal(webglLostCount, 1);
+
+    // Simulasikan source hilang saat konteks hilang, lalu pulih
+    stats.sources.delete("transit-lines");
+    for (const fn of canvasListeners.get("webglcontextrestored") || []) fn({});
+    assert.equal(resizeCount, 1);
+    assert.equal(repaintCount, 1);
+    assert.equal(webglRestoredCount, 1);
+    assert.ok(stats.sources.get("transit-lines"), "transit layers must re-attach after webglcontextrestored");
+    assert.equal(countGpsMarkers(), 1, "GPS marker must stay single after webglcontextrestored");
+
+    api.destroy();
+    assert.equal(canvasListeners.get("webglcontextlost")?.size || 0, 0);
+    assert.equal(canvasListeners.get("webglcontextrestored")?.size || 0, 0);
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+    globalThis.getComputedStyle = prevGetComputedStyle;
+    globalThis.requestAnimationFrame = prevRaf;
+    globalThis.cancelAnimationFrame = prevCancelRaf;
+  }
+});
+
+test("computeFollowCameraPadding clamps vertical padding on small screens, safeCssVar blocks injection, and tracking/3D stop resets padding to zero", async () => {
+  // 1. Mobile 360x800 live tracking pitched & unpitched
+  const mob800 = computeFollowCameraPadding({
+    containerHeight: 800,
+    mobile: true,
+    trackingActive: true,
+    pitched: true,
+  });
+  assert.equal(mob800.top, 104);
+  assert.equal(mob800.bottom, 270);
+  assert.ok(mob800.top + mob800.bottom <= Math.round(800 * 0.58));
+
+  // 2. Layar pendek <= 640px di-clamp agar total padding vertikal <= 58%
+  const mob540 = computeFollowCameraPadding({
+    containerHeight: 540,
+    mobile: true,
+    trackingActive: true,
+    pitched: true,
+  });
+  assert.ok(mob540.top > 0 && mob540.bottom > mob540.top);
+  assert.ok(mob540.top + mob540.bottom <= Math.round(540 * 0.58) + 1);
+
+  // 3. Desktop non-pitched & tinggi 0 -> padding nol
+  assert.deepEqual(
+    computeFollowCameraPadding({ containerHeight: 800, mobile: false, trackingActive: true, pitched: false }),
+    { top: 0, bottom: 0, left: 0, right: 0 }
+  );
+  assert.deepEqual(computeFollowCameraPadding({ containerHeight: 0, mobile: true, trackingActive: true }), {
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: 0,
+  });
+
+  // 4. safeCssVar hanya meloloskan custom property valid
+  assert.equal(safeCssVar("--line-krl-b"), "--line-krl-b");
+  assert.equal(safeCssVar("--x);background:url(evil)"), "--muted-foreground");
+  assert.equal(safeCssVar("red"), "--muted-foreground");
+  assert.equal(safeCssVar(null), "--muted-foreground");
+
+  // 5. Integrasi showUserLocation + setTrackingActive(false) mereset padding ke 0 pada mobile
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  const prevGetComputedStyle = globalThis.getComputedStyle;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevCancelRaf = globalThis.cancelAnimationFrame;
+
+  globalThis.window = { matchMedia: (q) => ({ matches: q.includes("max-width: 767px") }) };
+  globalThis.document = {
+    documentElement: makeElement(),
+    createElement: () => makeElement(),
+  };
+  globalThis.getComputedStyle = () => ({ getPropertyValue: () => "rgb(15, 23, 42)" });
+  globalThis.requestAnimationFrame = (fn) => {
+    fn();
+    return 1;
+  };
+  globalThis.cancelAnimationFrame = () => {};
+
+  const { mock, stats } = createMockMapLibre();
+  const container = makeElement();
+  container.clientHeight = 800;
+  const OrigMap = mock.Map;
+  mock.Map = class extends OrigMap {
+    constructor(opts) {
+      super(opts);
+      this._padding = { top: 0, bottom: 0, left: 0, right: 0 };
+    }
+    getContainer() {
+      return container;
+    }
+    getPadding() {
+      return this._padding;
+    }
+    easeTo(opts) {
+      super.easeTo(opts);
+      if (opts?.padding) this._padding = { ...opts.padding };
+    }
+  };
+
+  try {
+    const api = await createTransitMap(container, prodData, {
+      initialBasemap: "light",
+      maplibregl: mock,
+    });
+    api.showUserLocation(-6.2, 106.82, 15, {
+      follow: true,
+      trackingActive: true,
+      pitch: 52,
+    });
+    const followCall = stats.easeToCalls.at(-1);
+    assert.deepEqual(followCall.padding, { top: 104, bottom: 270, left: 0, right: 0 });
+
+    api.setTrackingActive(false);
+    const resetCall = stats.easeToCalls.at(-1);
+    assert.deepEqual(resetCall.padding, { top: 0, bottom: 0, left: 0, right: 0 });
+
+    // 3D on -> padding mobile, 3D off -> reset padding 0
+    api.set3D(true);
+    assert.deepEqual(stats.easeToCalls.at(-1).padding, { top: 76, bottom: 140, left: 0, right: 0 });
+    api.set3D(false);
+    assert.deepEqual(stats.easeToCalls.at(-1).padding, { top: 0, bottom: 0, left: 0, right: 0 });
 
     api.destroy();
   } finally {

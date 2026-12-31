@@ -7595,3 +7595,87 @@ test("Cisauk -> Kedunggedeh simulation never shows 'Berhenti di Cisauk' on board
     if (i >= 88) assert.notEqual(rawProg.nextStop?.stationName, "BNI City");
   }
 });
+
+test("restoreTrackingSnapshot safely rejects corrupt legs/route/session and prototype-key IDs without throwing", () => {
+  const plainStationById = Object.fromEntries(data.stations.map((s) => [s.id, s]));
+  const plainLineById = Object.fromEntries(data.lines.map((l) => [l.id, l]));
+  const nullStationById = Object.create(null);
+  for (const s of data.stations) nullStationById[s.id] = s;
+  const nullLineById = Object.create(null);
+  for (const l of data.lines) nullLineById[l.id] = l;
+
+  const nowMs = Date.UTC(2026, 11, 9, 2, 0, 0);
+  const lebakBulus = byName("Lebak Bulus");
+  const bundaranHi = byName("Bundaran HI");
+  const validLineId = lebakBulus.lines[0];
+
+  const badSnapshots = [
+    { version: 1, updatedAt: nowMs, route: null, session: {} },
+    { version: 1, updatedAt: nowMs, route: { fromId: lebakBulus.id, toId: bundaranHi.id, legs: [null] }, session: {} },
+    { version: 1, updatedAt: nowMs, route: { fromId: lebakBulus.id, toId: bundaranHi.id, legs: ["bad"] }, session: {} },
+    {
+      version: 1,
+      updatedAt: nowMs,
+      route: { fromId: lebakBulus.id, toId: bundaranHi.id, legs: [{ type: "unknown" }] },
+      session: {},
+    },
+    {
+      version: 1,
+      updatedAt: nowMs,
+      route: { fromId: lebakBulus.id, toId: bundaranHi.id, legs: [{ type: "ride", lineId: validLineId, stopIds: [lebakBulus.id, bundaranHi.id] }] },
+      session: null,
+    },
+    {
+      version: 1,
+      updatedAt: nowMs,
+      route: { fromId: lebakBulus.id, toId: bundaranHi.id, legs: [{ type: "ride", lineId: validLineId, stopIds: [lebakBulus.id, bundaranHi.id] }] },
+      session: "corrupt",
+    },
+    {
+      version: 1,
+      updatedAt: nowMs,
+      route: {
+        fromId: "toString",
+        toId: "constructor",
+        legs: [{ type: "ride", lineId: "constructor", stopIds: ["toString", "valueOf"] }],
+      },
+      session: {},
+    },
+    {
+      version: 1,
+      updatedAt: nowMs,
+      route: {
+        fromId: lebakBulus.id,
+        toId: bundaranHi.id,
+        legs: [{ type: "walk", fromId: "toString", toId: "constructor" }],
+      },
+      session: {},
+    },
+    {
+      version: 1,
+      updatedAt: nowMs,
+      route: {
+        fromId: lebakBulus.id,
+        toId: bundaranHi.id,
+        legs: [{ type: "ride", lineId: "toString", stopIds: [lebakBulus.id, bundaranHi.id] }],
+      },
+      session: {},
+    },
+  ];
+
+  for (const maps of [
+    { stationById: plainStationById, lineById: plainLineById },
+    { stationById: nullStationById, lineById: nullLineById },
+  ]) {
+    for (const bad of badSnapshots) {
+      assert.equal(
+        restoreTrackingSnapshot(JSON.stringify(bad), {
+          ...maps,
+          nowMs,
+          allStations: data.stations,
+        }),
+        null
+      );
+    }
+  }
+});

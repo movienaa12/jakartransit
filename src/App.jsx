@@ -413,14 +413,37 @@ export default function App() {
   const lazyReqRef = useRef({ nonbrt: null, mikrotrans: null });
   const mergedFullDataRef = useRef({ base: null, nb: null, mk: null, data: null });
   const [schedulesLoaded, setSchedulesLoaded] = useState(() => areSchedulesLoaded());
+  const [toast, setToast] = useState({ open: false, text: "" });
+  const toastTimerRef = useRef(null);
+  const showToast = useCallback((msg, ms = 3200) => {
+    clearTimeout(toastTimerRef.current);
+    setToast({ open: true, text: msg });
+    toastTimerRef.current = setTimeout(
+      () => setToast((prev) => (prev.open ? { ...prev, open: false } : prev)),
+      ms
+    );
+  }, []);
 
   const loadSchedules = useCallback(
-    () =>
-      ensureSchedulesLoaded().then((ok) => {
-        setSchedulesLoaded(true);
-        return ok;
-      }),
-    []
+    ({ silent = false } = {}) =>
+      ensureSchedulesLoaded()
+        .then((ok) => {
+          setSchedulesLoaded(true);
+          return Boolean(ok);
+        })
+        .catch((err) => {
+          console.error("[jakartransit] Gagal memuat data jadwal:", err);
+          if (!silent) {
+            showToast(
+              navigator.onLine === false
+                ? "Jadwal gagal dimuat saat offline"
+                : "Gagal memuat data jadwal. Coba muat ulang halaman.",
+              3600
+            );
+          }
+          return false;
+        }),
+    [showToast]
   );
 
   const ensureLazyMode = useCallback((modeId, { commit = true } = {}) => {
@@ -440,7 +463,8 @@ export default function App() {
         }
         return chunk;
       })
-      .catch(() => {
+      .catch((err) => {
+        console.error(`[jakartransit] Gagal memuat data moda ${modeId}:`, err);
         lazyReqRef.current[modeId] = null;
         return null;
       })
@@ -584,6 +608,9 @@ export default function App() {
   const [isOffline, setIsOffline] = useState(() =>
     typeof navigator !== "undefined" ? navigator.onLine === false : false
   );
+  const [swUpdateAvailable, setSwUpdateAvailable] = useState(
+    () => typeof window !== "undefined" && Boolean(window.__PTJ_UPDATE_SW__)
+  );
   const [isPageHidden, setIsPageHidden] = useState(() =>
     typeof document !== "undefined" ? Boolean(document.hidden) : false
   );
@@ -639,17 +666,6 @@ export default function App() {
     }, 30000);
     return () => clearInterval(id);
   }, [activeTrackingSession?.lockedTripId, data]);
-
-  const [toast, setToast] = useState({ open: false, text: "" });
-  const toastTimerRef = useRef(null);
-  const showToast = useCallback((msg, ms = 3200) => {
-    clearTimeout(toastTimerRef.current);
-    setToast({ open: true, text: msg });
-    toastTimerRef.current = setTimeout(
-      () => setToast((prev) => (prev.open ? { ...prev, open: false } : prev)),
-      ms
-    );
-  }, []);
 
   const persistTrackingSnapshot = useCallback((session, progress, { force = false } = {}) => {
     if (!session || session.isSimulation) return;
@@ -727,13 +743,19 @@ export default function App() {
 
   useEffect(() => {
     if (typeof window === "undefined") return undefined;
-    const onOnline = () => setIsOffline(false);
+    const onOnline = () => {
+      setIsOffline(false);
+      mapApiRef.current?.setBasemap(basemapRef.current);
+    };
     const onOffline = () => setIsOffline(true);
+    const onSwNeedRefresh = () => setSwUpdateAvailable(true);
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
+    window.addEventListener("ptj:sw-need-refresh", onSwNeedRefresh);
     return () => {
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
+      window.removeEventListener("ptj:sw-need-refresh", onSwNeedRefresh);
     };
   }, []);
 
@@ -1194,7 +1216,7 @@ export default function App() {
     if (!mapReady || schedulesLoaded) return;
     let cancelled = false;
     const trigger = () => {
-      if (!cancelled) loadSchedules().catch(() => { });
+      if (!cancelled) loadSchedules({ silent: true });
     };
     if (typeof window !== "undefined" && typeof window.requestIdleCallback === "function") {
       const idleId = window.requestIdleCallback(trigger, { timeout: 2000 });
@@ -1214,7 +1236,7 @@ export default function App() {
   useEffect(() => {
     if (schedulesLoaded) return;
     if (tab === "rute" || selectedStationId || selectedLineId || originId || destId) {
-      loadSchedules().catch(() => { });
+      loadSchedules();
     }
   }, [schedulesLoaded, tab, selectedStationId, selectedLineId, originId, destId, loadSchedules]);
 
@@ -1222,7 +1244,7 @@ export default function App() {
     (id, opts = {}) => {
       const st = stationById[id];
       if (!st) return;
-      loadSchedules().catch(() => { });
+      loadSchedules();
       setSelectedLineId(null);
       setSelectedStationId(id);
       setTab("stasiun");
@@ -1411,6 +1433,7 @@ export default function App() {
         lastGpsFixRef.current = null;
         trackingSessionRef.current = null;
         trackingProgressRef.current = null;
+        mapApiRef.current?.setTrackingActive(false);
         clearTrackingSnapshot();
         setHubTransitPreview(null);
         setActiveTrackingSession(null);
@@ -1662,10 +1685,15 @@ export default function App() {
       didRestoreTrackingRef.current = true;
       return;
     }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      clearTrackingSnapshot();
+      didRestoreTrackingRef.current = true;
+      return;
+    }
     const rawLegs = Array.isArray(parsed?.route?.legs) ? parsed.route.legs : [];
     const needsLazy =
-      (parsed?.route?.fromId && !stationById[parsed.route.fromId]) ||
-      (parsed?.route?.toId && !stationById[parsed.route.toId]) ||
+      (typeof parsed?.route?.fromId === "string" && !stationById[parsed.route.fromId]) ||
+      (typeof parsed?.route?.toId === "string" && !stationById[parsed.route.toId]) ||
       rawLegs.some(
         (l) =>
           l?.type === "ride" &&
@@ -1675,51 +1703,72 @@ export default function App() {
 
     let cancelled = false;
     Promise.all([
-      loadSchedules().catch(() => { }),
+      loadSchedules({ silent: true }),
       needsLazy ? ensureAllLazyData().catch(() => null) : Promise.resolve(null),
-    ]).then(([, fullData]) => {
-      if (cancelled) return;
-      const targetData = fullData || data;
-      const targetStationById = fullData
-        ? Object.fromEntries((fullData.stations || []).map((s) => [s.id, s]))
-        : stationById;
-      const targetLineById = fullData
-        ? Object.fromEntries((fullData.lines || []).map((l) => [l.id, l]))
-        : lineById;
-      const nowMs = Date.now();
-      const restored = restoreTrackingSnapshot(raw, {
-        stationById: targetStationById,
-        lineById: targetLineById,
-        nowMs,
-        allStations: targetData.stations,
-      });
-      if (!restored) {
-        const refTs = Number.isFinite(parsed?.updatedAt) ? parsed.updatedAt : parsed?.savedAt;
-        const isExpired = !Number.isFinite(refTs) || nowMs - refTs >= TRACKING_SNAPSHOT_MAX_AGE_MS;
-        const lazyUnavailable =
-          needsLazy && (!lazyChunksRef.current.nonbrt || !lazyChunksRef.current.mikrotrans);
-        if (!isExpired && lazyUnavailable) {
-          // Jangan hapus snapshot yang belum kedaluwarsa bila chunk lazy gagal dimuat (mis. offline tanpa cache).
-          return;
+    ])
+      .then(([, fullData]) => {
+        if (cancelled) return;
+        try {
+          const targetData = fullData || data;
+          const targetStationById = fullData
+            ? (() => {
+                const map = Object.create(null);
+                for (const s of fullData.stations || []) map[s.id] = s;
+                return map;
+              })()
+            : stationById;
+          const targetLineById = fullData
+            ? (() => {
+                const map = Object.create(null);
+                for (const l of fullData.lines || []) map[l.id] = l;
+                return map;
+              })()
+            : lineById;
+          const nowMs = Date.now();
+          const restored = restoreTrackingSnapshot(raw, {
+            stationById: targetStationById,
+            lineById: targetLineById,
+            nowMs,
+            allStations: targetData.stations,
+          });
+          if (!restored) {
+            const refTs = Number.isFinite(parsed?.updatedAt) ? parsed.updatedAt : parsed?.savedAt;
+            const isExpired = !Number.isFinite(refTs) || nowMs - refTs >= TRACKING_SNAPSHOT_MAX_AGE_MS;
+            const lazyUnavailable =
+              needsLazy && (!lazyChunksRef.current.nonbrt || !lazyChunksRef.current.mikrotrans);
+            if (!isExpired && lazyUnavailable) {
+              // Jangan hapus snapshot yang belum kedaluwarsa bila chunk lazy gagal dimuat (mis. offline tanpa cache).
+              return;
+            }
+            clearTrackingSnapshot();
+            didRestoreTrackingRef.current = true;
+            return;
+          }
+          didRestoreTrackingRef.current = true;
+          lastGpsFixRef.current = null;
+          lastHiddenAtRef.current = null;
+          trackingSessionRef.current = restored.session;
+          trackingProgressRef.current = restored.progress;
+          // Prioritaskan rute tracking pulihan di atas hash #lin=/#stasiun= lama saat cold-reload.
+          setSelectedLineId(null);
+          setSelectedStationId(null);
+          setActiveTrackingSession(restored.session);
+          setTrackingProgress(restored.progress);
+          persistTrackingSnapshot(restored.session, restored.progress, { force: true });
+          recenterTrackingMap({ refreshGps: true });
+          showToast(`Sesi live tracking dipulihkan (${restored.session.departureTime})`, 3600);
+        } catch (err) {
+          console.error("[jakartransit] Gagal memulihkan sesi tracking:", err);
+          clearTrackingSnapshot();
+          didRestoreTrackingRef.current = true;
         }
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        console.error("[jakartransit] Gagal memulihkan sesi tracking:", err);
         clearTrackingSnapshot();
         didRestoreTrackingRef.current = true;
-        return;
-      }
-      didRestoreTrackingRef.current = true;
-      lastGpsFixRef.current = null;
-      lastHiddenAtRef.current = null;
-      trackingSessionRef.current = restored.session;
-      trackingProgressRef.current = restored.progress;
-      // Prioritaskan rute tracking pulihan di atas hash #lin=/#stasiun= lama saat cold-reload.
-      setSelectedLineId(null);
-      setSelectedStationId(null);
-      setActiveTrackingSession(restored.session);
-      setTrackingProgress(restored.progress);
-      persistTrackingSnapshot(restored.session, restored.progress, { force: true });
-      recenterTrackingMap({ refreshGps: true });
-      showToast(`Sesi live tracking dipulihkan (${restored.session.departureTime})`, 3600);
-    });
+      });
     return () => {
       cancelled = true;
     };
@@ -2169,7 +2218,7 @@ export default function App() {
       options: [],
     });
 
-    const schedulesTask = loadSchedules().catch(() => { });
+    const schedulesTask = loadSchedules();
 
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
@@ -2303,7 +2352,7 @@ export default function App() {
     async (stationId, { keepNearby = false } = {}) => {
       const st = stationId ? stationById[stationId] : null;
       if (!st) return;
-      await loadSchedules().catch(() => { });
+      await loadSchedules();
       setQuickOnboard((prev) => {
         const nearby = keepNearby ? prev.nearbyStations || [] : [];
         const matched = nearby.find((item) => item.station.id === st.id);
@@ -2520,7 +2569,7 @@ export default function App() {
   const handleOpenHubTransit = useCallback(
     async (station) => {
       if (!station) return;
-      await loadSchedules().catch(() => { });
+      await loadSchedules();
       const currentLineId =
         trackingSessionRef.current?.route?.legs?.find((l) => l.type === "ride")?.line?.id || null;
       const isAtHub = Boolean(trackingProgressRef.current?.quickHubTransit?.station);
@@ -2769,17 +2818,19 @@ export default function App() {
     simDwellUntilRef.current = 0;
     simDwelledIdsRef.current = new Set();
     setSimState({ active: false, playing: false, speed: 1, progress: 0, dwelling: false, guidance: null });
-    if (wasSim) {
-      mapApiRef.current?.clearUserLocation();
-      mapApiRef.current?.set3D(simPrev3DRef.current);
-      setIs3D(simPrev3DRef.current);
-      mapApiRef.current?.resetBearing();
-    }
     lastGpsFixRef.current = null;
     lastHiddenAtRef.current = null;
     trackingSessionRef.current = null;
     trackingProgressRef.current = null;
     mapApiRef.current?.setTrackingActive(false);
+    if (wasSim) {
+      mapApiRef.current?.clearUserLocation();
+      mapApiRef.current?.set3D(simPrev3DRef.current);
+      setIs3D(simPrev3DRef.current);
+      if (simPrev3DRef.current) {
+        mapApiRef.current?.resetBearing();
+      }
+    }
     clearTrackingSnapshot();
     setTrainSwitchOpen(false);
     setHubTransitPreview(null);
@@ -2841,6 +2892,21 @@ export default function App() {
       onMapDragStart: () => mapCallbacksRef.current.onMapDragStart?.(),
       onMapUserInteract: () => mapCallbacksRef.current.onMapUserInteract?.(),
       onPopupChange: (open) => mapCallbacksRef.current.onPopupChange?.(open),
+      onMapError: (err) => {
+        console.error("[jakartransit] Galat MapLibre:", err);
+      },
+      onBasemapFallback: () => {
+        mapCallbacksRef.current.onToast?.(
+          "Peta dasar offline · menampilkan jalur transit saja",
+          4000
+        );
+      },
+      onWebGLContextLost: () => {
+        mapCallbacksRef.current.onToast?.("Tampilan peta terhenti sementara, memulihkan…", 3600);
+      },
+      onWebGLContextRestored: () => {
+        mapCallbacksRef.current.onToast?.("Tampilan peta dipulihkan", 2400);
+      },
       onViewChange: ({ is3D: next3D, bearing }) => {
         const flag = Boolean(next3D);
         setIs3D((prev) => (prev === flag ? prev : flag));
@@ -2872,26 +2938,19 @@ export default function App() {
         if (parsedHash && !trackingSessionRef.current) {
           const { key, val } = parsedHash;
           if (key === "lin") {
-            if (val.startsWith("nbrt-")) {
-              ensureLazyMode("nonbrt").then(() => {
-                if (cancelled) return;
+            if (val.startsWith("nbrt-") || val.startsWith("mikro-")) {
+              const lazyMode = val.startsWith("nbrt-") ? "nonbrt" : "mikrotrans";
+              ensureLazyMode(lazyMode).then((chunk) => {
+                if (cancelled || location.hash !== bootHash) return;
+                if (!chunk?.lines?.some((l) => l.id === val)) return;
                 setTab("jalur");
                 setSelectedLineId(val);
                 setSheetOpen(true);
                 clearTimeout(highlightTimer);
                 highlightTimer = setTimeout(() => {
-                  if (!cancelled) api.highlightLine(val, { fit: true });
-                }, 0);
-              });
-            } else if (val.startsWith("mikro-")) {
-              ensureLazyMode("mikrotrans").then(() => {
-                if (cancelled) return;
-                setTab("jalur");
-                setSelectedLineId(val);
-                setSheetOpen(true);
-                clearTimeout(highlightTimer);
-                highlightTimer = setTimeout(() => {
-                  if (!cancelled) api.highlightLine(val, { fit: true });
+                  if (!cancelled && location.hash === bootHash) {
+                    api.highlightLine(val, { fit: true });
+                  }
                 }, 0);
               });
             } else if (baseData.lines.some((l) => l.id === val)) {
@@ -3119,6 +3178,7 @@ export default function App() {
 
   const handleModeChange = (nextMode) => {
     setMode(nextMode);
+    const hadLazy = !isPlangMode(nextMode) || Boolean(lazyChunksRef.current[nextMode]);
     const lazyPromise = isPlangMode(nextMode) ? ensureLazyMode(nextMode) : null;
     mapApiRef.current?.setMode(nextMode, { fit: nextMode !== "all" && !isPlangMode(nextMode) });
     if (nearbyRadar.open && nearbyRadar.userCoords && data) {
@@ -3159,7 +3219,7 @@ export default function App() {
           }));
         }
       };
-      const schedTask = loadSchedules().catch(() => { });
+      const schedTask = loadSchedules();
       if (lazyPromise) {
         Promise.all([lazyPromise.then(() => ensureAllLazyData()), schedTask]).then(([fullData]) =>
           applyRadar(fullData || data)
@@ -3181,7 +3241,22 @@ export default function App() {
       mapApiRef.current?.clearHighlights();
     }
     if (nextMode !== "all") {
-      showToast(`Menampilkan ${MODE_META[nextMode].label} saja`);
+      if (lazyPromise && !hadLazy) {
+        lazyPromise.then((chunk) => {
+          if (chunk) {
+            showToast(`Menampilkan ${MODE_META[nextMode].label} saja`);
+          } else {
+            showToast(
+              navigator.onLine === false
+                ? `Data ${MODE_META[nextMode].label} gagal dimuat saat offline · cek koneksi lalu coba lagi`
+                : `Gagal memuat data ${MODE_META[nextMode].label} · cek koneksi lalu coba lagi`,
+              3800
+            );
+          }
+        });
+      } else {
+        showToast(`Menampilkan ${MODE_META[nextMode].label} saja`);
+      }
     }
   };
 
@@ -3209,7 +3284,7 @@ export default function App() {
         error: "",
       }));
 
-      const schedulesTask = loadSchedules().catch(() => { });
+      const schedulesTask = loadSchedules();
 
       navigator.geolocation.getCurrentPosition(
         async (pos) => {
@@ -3349,7 +3424,7 @@ export default function App() {
   const handleSelectNearbyRadarStation = useCallback(
     async (stationId) => {
       if (!data || !nearbyRadar.userCoords) return;
-      await loadSchedules().catch(() => { });
+      await loadSchedules();
       const { lat, lng } = nearbyRadar.userCoords;
       const result = getNearestStationRadar(data, lat, lng, {
         lineById,
@@ -3404,7 +3479,7 @@ export default function App() {
   };
 
   const handleTabChange = (nextTab) => {
-    if (nextTab === "rute") loadSchedules().catch(() => { });
+    if (nextTab === "rute") loadSchedules();
     setTab(nextTab);
     setSelectedLineId(null);
     setSelectedStationId(null);
@@ -5670,6 +5745,34 @@ export default function App() {
             </div>
           );
         })()}
+
+        {swUpdateAvailable && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="fixed right-3 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] left-3 z-50 mx-auto flex w-fit max-w-[calc(100%-1.5rem)] items-center gap-2 rounded-full border border-border bg-card/95 py-1.5 pr-1.5 pl-3.5 text-xs font-semibold text-foreground shadow-lg backdrop-blur-md md:top-auto md:right-4 md:bottom-4 md:left-auto md:mx-0"
+          >
+            <span>Versi baru tersedia</span>
+            <Button
+              type="button"
+              size="xs"
+              onClick={() => window.__PTJ_UPDATE_SW__?.()}
+              className="h-7 cursor-pointer rounded-full px-3 text-xs font-bold"
+            >
+              Muat ulang
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              aria-label="Tutup pemberitahuan pembaruan"
+              onClick={() => setSwUpdateAvailable(false)}
+              className="size-7 cursor-pointer rounded-full text-muted-foreground hover:text-foreground"
+            >
+              <X className="size-3.5" aria-hidden="true" />
+            </Button>
+          </div>
+        )}
 
         {/* Overlay memuat / galat */}
         {(!mapReady || mapError) && (

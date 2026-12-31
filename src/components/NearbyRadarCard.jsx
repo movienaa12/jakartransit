@@ -594,7 +594,7 @@ export default function NearbyRadarCard({
                 <div
                   role="tablist"
                   aria-label="Geser stasiun terdekat"
-                  className="flex shrink-0 items-center"
+                  className="flex shrink-0 items-center gap-0.5"
                 >
                   {slides.map((item, idx) => {
                     const active = idx === safeIdx;
@@ -606,7 +606,7 @@ export default function NearbyRadarCard({
                         aria-selected={active}
                         aria-label={`${item.station.name} (${formatDistanceLabel(item.meters)})`}
                         onClick={() => scrollToSlide(idx)}
-                        className="group relative flex min-h-11 min-w-8 cursor-pointer touch-manipulation items-center justify-center after:absolute after:-inset-x-1.5 after:inset-y-0 after:content-[''] md:min-h-8 md:min-w-6 md:after:inset-0"
+                        className="group relative flex min-h-11 min-w-8 cursor-pointer touch-manipulation items-center justify-center after:absolute after:-inset-y-2 after:inset-x-0 after:content-[''] md:min-h-8 md:min-w-6 md:after:inset-0"
                       >
                         <span
                           className={`block h-1.5 rounded-full transition-colors duration-150 ${

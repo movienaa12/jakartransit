@@ -96,6 +96,23 @@ function resolveWebGLColor(varName, fallback = "rgb(100, 116, 139)") {
   return out;
 }
 
+function makeOfflineFallbackStyle() {
+  colorCache.clear();
+  return {
+    version: 8,
+    sources: {},
+    layers: [
+      {
+        id: "ptj-fallback-bg",
+        type: "background",
+        paint: {
+          "background-color": resolveWebGLColor("--background"),
+        },
+      },
+    ],
+  };
+}
+
 function lineStroke(line) {
   const vis = getLineVisual(line, line?.mode);
   return resolveWebGLColor(vis.varName);
@@ -105,6 +122,50 @@ function escapeHtml(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])
   );
+}
+
+export function safeCssVar(varName, fallback = "--muted-foreground") {
+  const s = typeof varName === "string" ? varName.trim() : "";
+  return /^--[a-zA-Z0-9_-]+$/.test(s) ? s : fallback;
+}
+
+const ZERO_CAMERA_PADDING = Object.freeze({ top: 0, bottom: 0, left: 0, right: 0 });
+
+// Hitung padding vertikal kamera follow GPS / 3D terhadap tinggi kanvas agar titik biru tidak tertutup HUD atas/bawah.
+export function computeFollowCameraPadding({
+  containerHeight = 0,
+  mobile = false,
+  trackingActive = false,
+  pitched = false,
+} = {}) {
+  if (!Number.isFinite(containerHeight) || containerHeight <= 0) {
+    return { ...ZERO_CAMERA_PADDING };
+  }
+  if (!mobile) {
+    if (pitched && trackingActive) {
+      const top = Math.min(Math.round(containerHeight * 0.14), 120);
+      return { top, bottom: 0, left: 0, right: 0 };
+    }
+    return { ...ZERO_CAMERA_PADDING };
+  }
+
+  const desiredTop = trackingActive ? 104 : 76;
+  const desiredBottom = trackingActive ? (pitched ? 270 : 250) : pitched ? 140 : 0;
+  if (desiredBottom === 0 && !trackingActive) {
+    return { ...ZERO_CAMERA_PADDING };
+  }
+  const maxTotal = Math.round(containerHeight * 0.58);
+  const rawTotal = desiredTop + desiredBottom;
+  if (rawTotal <= maxTotal) {
+    return { top: desiredTop, bottom: desiredBottom, left: 0, right: 0 };
+  }
+  const scale = maxTotal / rawTotal;
+  return {
+    top: Math.round(desiredTop * scale),
+    bottom: Math.round(desiredBottom * scale),
+    left: 0,
+    right: 0,
+  };
 }
 
 function toLngLat(pt) {
@@ -222,6 +283,9 @@ export async function createTransitMap(container, data, callbacks = {}) {
   const initialBasemap = BASEMAPS[callbacks.initialBasemap] ? callbacks.initialBasemap : "light";
   let currentData = data;
   let currentBasemap = initialBasemap;
+  let styleLoaded = false;
+  let usingOfflineFallback = false;
+  let notifiedOfflineFallback = false;
   let currentMode = "all";
   let selectedLineId = null;
   let selectedDirectionIdx = null;
@@ -245,6 +309,7 @@ export async function createTransitMap(container, data, callbacks = {}) {
   let lastViewIs3D = false;
   let lastViewBearing = 0;
   let targetPitch = 0;
+  let hasNonZeroFollowPadding = false;
   let lastZoomStateKey = "";
   let dataVersion = 0;
   let colorVersion = 0;
@@ -283,6 +348,24 @@ export async function createTransitMap(container, data, callbacks = {}) {
 
   map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-right");
   map.addControl(new maplibregl.ScaleControl({ maxWidth: 100, unit: "metric" }), "bottom-right");
+
+  const canvas = map.getCanvas?.();
+  const onWebGLContextLost = (ev) => {
+    ev?.preventDefault?.();
+    callbacks.onWebGLContextLost?.();
+  };
+  const onWebGLContextRestored = () => {
+    map.resize?.();
+    if (!map.getSource("transit-lines") && map.getStyle?.()) {
+      attachTransitLayers();
+    } else if (userLocState) {
+      syncUserLocationSource({ forceAcc: true });
+    }
+    map.triggerRepaint?.();
+    callbacks.onWebGLContextRestored?.();
+  };
+  canvas?.addEventListener?.("webglcontextlost", onWebGLContextLost, false);
+  canvas?.addEventListener?.("webglcontextrestored", onWebGLContextRestored, false);
 
   const hoverTooltip = new maplibregl.Popup({
     closeButton: false,
@@ -1189,6 +1272,10 @@ export async function createTransitMap(container, data, callbacks = {}) {
   }
 
   function attachTransitLayers() {
+    styleLoaded = true;
+    if (!usingOfflineFallback) {
+      notifiedOfflineFallback = false;
+    }
     tune3DBuildings();
     if (map.getSource("transit-lines")) {
       updateLinePaintAndFilter();
@@ -1557,7 +1644,7 @@ export async function createTransitMap(container, data, callbacks = {}) {
         const shapeCls = r.isSquare ? " ptj-popup-ring--square" : "";
         const filledCls = r.isFilled && isOperational ? " ptj-popup-ring--filled" : "";
         const inactiveCls = !isOperational ? " ptj-popup-ring--inactive" : "";
-        const borderVar = isOperational ? r.varName : "--muted-foreground";
+        const borderVar = safeCssVar(isOperational ? r.varName : "--muted-foreground");
         const colorStyle =
           r.isFilled && isOperational
             ? `border-color:var(${borderVar});background:var(${borderVar})`
@@ -1692,18 +1779,21 @@ export async function createTransitMap(container, data, callbacks = {}) {
           const renderTjBadge = (c) => {
             const pre = escapeHtml(c.prefix || "");
             const num = escapeHtml(c.number || "");
-            return `<span class="ptj-stn-badge ptj-stn-badge--filled" style="--ptj-badge-color:var(${c.visual?.varName || topo.primaryVar})"><span class="ptj-stn-prefix">${pre}</span><span class="ptj-stn-num">${num}</span></span>`;
+            const badgeVar = safeCssVar(c.visual?.varName || topo.primaryVar);
+            return `<span class="ptj-stn-badge ptj-stn-badge--filled" style="--ptj-badge-color:var(${badgeVar})"><span class="ptj-stn-prefix">${pre}</span><span class="ptj-stn-num">${num}</span></span>`;
           };
           markerHtml =
             tjCodes.length >= 2
               ? `<div class="ptj-stn ptj-stn--transit ptj-stn--transit-tj">${tjCodes.map(renderTjBadge).join("")}</div>`
               : `<div class="ptj-stn ptj-stn--coded">${renderTjBadge(tjCodes[0])}</div>`;
         } else {
-          markerHtml = `<div class="ptj-stn ptj-stn--halte-tj" style="--ptj-marker-color:var(${topo.primaryVar})"></div>`;
+          const markerVar = safeCssVar(topo.primaryVar);
+          markerHtml = `<div class="ptj-stn ptj-stn--halte-tj" style="--ptj-marker-color:var(${markerVar})"></div>`;
         }
       } else {
-        const iconPath = getModeIconPath(st.mode);
-        markerHtml = `<div class="ptj-map-icon ptj-map-icon--halte" style="--ptj-marker-color:var(${topo.primaryVar});background:var(${topo.primaryVar})"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="${iconPath}"/></svg></div>`;
+        const iconPath = escapeHtml(getModeIconPath(st.mode));
+        const markerVar = safeCssVar(topo.primaryVar);
+        markerHtml = `<div class="ptj-map-icon ptj-map-icon--halte" style="--ptj-marker-color:var(${markerVar});background:var(${markerVar})"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="${iconPath}"/></svg></div>`;
       }
     } else if (!isOperational) {
       zOff = 5;
@@ -1714,7 +1804,8 @@ export async function createTransitMap(container, data, callbacks = {}) {
         const sq = c.visual?.shape === "square" ? " ptj-stn-badge--square" : "";
         const pre = escapeHtml(c.prefix || "");
         const num = escapeHtml(c.number || "");
-        return `<span class="ptj-stn-badge${sq}" style="--ptj-badge-color:var(${c.visual?.varName || topo.primaryVar})"><span class="ptj-stn-prefix">${pre}</span><span class="ptj-stn-num">${num}</span></span>`;
+        const badgeVar = safeCssVar(c.visual?.varName || topo.primaryVar);
+        return `<span class="ptj-stn-badge${sq}" style="--ptj-badge-color:var(${badgeVar})"><span class="ptj-stn-prefix">${pre}</span><span class="ptj-stn-num">${num}</span></span>`;
       };
 
       if (codes.length >= 2) {
@@ -1730,12 +1821,13 @@ export async function createTransitMap(container, data, callbacks = {}) {
       } else if (topo.isTransit) {
         const dots = topo.dots.slice(0, 3);
         const dotsHtml = dots
-          .map((d) => `<span class="ptj-stn-dot" style="background:var(${d.varName})"></span>`)
+          .map((d) => `<span class="ptj-stn-dot" style="background:var(${safeCssVar(d.varName)})"></span>`)
           .join("");
         zOff = 30;
         markerHtml = `<div class="ptj-stn ptj-stn--transit">${dotsHtml}</div>`;
       } else {
-        markerHtml = `<div class="ptj-stn ptj-stn--regular" style="--ptj-marker-color:var(${topo.primaryVar})"></div>`;
+        const markerVar = safeCssVar(topo.primaryVar);
+        markerHtml = `<div class="ptj-stn ptj-stn--regular" style="--ptj-marker-color:var(${markerVar})"></div>`;
       }
     }
 
@@ -2038,8 +2130,28 @@ export async function createTransitMap(container, data, callbacks = {}) {
     }
   });
 
+  function activateOfflineFallback() {
+    if (usingOfflineFallback) return;
+    usingOfflineFallback = true;
+    styleLoaded = false;
+    map.setStyle(makeOfflineFallbackStyle(), { diff: false });
+    if (!notifiedOfflineFallback) {
+      notifiedOfflineFallback = true;
+      callbacks.onBasemapFallback?.({ basemap: currentBasemap });
+    }
+  }
+
   map.on("error", (ev) => {
-    callbacks.onMapError?.(ev?.error || ev);
+    const err = ev?.error || ev;
+    callbacks.onMapError?.(err);
+    const isOfflineOsmTileError =
+      currentBasemap === "osm" &&
+      ev?.sourceId === "ptj-raster" &&
+      typeof navigator !== "undefined" &&
+      navigator.onLine === false;
+    if (!usingOfflineFallback && (!styleLoaded || isOfflineOsmTileError)) {
+      activateOfflineFallback();
+    }
   });
 
   map.on("style.load", attachTransitLayers);
@@ -2092,8 +2204,10 @@ export async function createTransitMap(container, data, callbacks = {}) {
 
   function setBasemap(kind) {
     const resolved = BASEMAPS[kind] ? kind : "light";
-    if (currentBasemap === resolved) return;
+    if (currentBasemap === resolved && !usingOfflineFallback) return;
     currentBasemap = resolved;
+    usingOfflineFallback = false;
+    styleLoaded = false;
     const cfg = BASEMAPS[resolved];
     map.setStyle(cfg.url || cfg.getStyle(), { diff: false });
   }
@@ -2102,6 +2216,9 @@ export async function createTransitMap(container, data, callbacks = {}) {
     colorCache.clear();
     colorVersion++;
     const bg = resolveWebGLColor("--background");
+    if (map.getLayer("ptj-fallback-bg")) {
+      map.setPaintProperty("ptj-fallback-bg", "background-color", bg);
+    }
     const src = map.getSource("transit-lines");
     if (src) {
       const coreData = buildLinesGeoJson({ onlyPlang: false });
@@ -2388,7 +2505,7 @@ export async function createTransitMap(container, data, callbacks = {}) {
           el.style.zIndex = "95";
           el.innerHTML = `<div class="ptj-route-leg-badge${
             isSquare ? " ptj-route-leg-badge--square" : ""
-          }" style="border-color:var(${vis.varName})">${codeLabel}</div>`;
+          }" style="border-color:var(${safeCssVar(vis.varName)})">${codeLabel}</div>`;
           routeMarkers.push(
             new maplibregl.Marker({ element: el, anchor: "center" })
               .setLngLat(toLngLat(midPt))
@@ -2408,7 +2525,7 @@ export async function createTransitMap(container, data, callbacks = {}) {
       el.style.cursor = "pointer";
       el.setAttribute("role", "button");
       el.setAttribute("tabindex", "0");
-      el.innerHTML = `<div class="ptj-route-transfer"><span class="ptj-route-transfer-dot" style="background:var(${tp.fromVis.varName})"></span><span class="ptj-route-transfer-dot" style="background:var(${tp.toVis.varName})"></span></div>`;
+      el.innerHTML = `<div class="ptj-route-transfer"><span class="ptj-route-transfer-dot" style="background:var(${safeCssVar(tp.fromVis.varName)})"></span><span class="ptj-route-transfer-dot" style="background:var(${safeCssVar(tp.toVis.varName)})"></span></div>`;
       const walkTxt = tp.walkMeters > 0 ? ` · jalan ~${tp.walkMeters} m` : "";
       const tipText = `Transit: ${tp.station.name} (${tp.fromVis.code || ""} → ${tp.toVis.code || ""})${walkTxt}`;
       el.setAttribute("aria-label", tipText);
@@ -2515,6 +2632,15 @@ export async function createTransitMap(container, data, callbacks = {}) {
     if (fit) fitPoints(fitPts, { maxZoom: 15 });
   }
 
+  function getContainerHeight() {
+    return map.getContainer?.()?.clientHeight || container?.clientHeight || 0;
+  }
+
+  function hasActiveMapPadding() {
+    const p = map.getPadding?.();
+    return Boolean(p && (p.top || p.bottom || p.left || p.right));
+  }
+
   function showUserLocation(
     lat,
     lng,
@@ -2529,6 +2655,7 @@ export async function createTransitMap(container, data, callbacks = {}) {
       heading = null,
       trackingActive = null,
       instant = false,
+      padding = null,
       activeLegIndex = null,
       previousStopIndex = null,
       nextStopIndex = null,
@@ -2565,11 +2692,26 @@ export async function createTransitMap(container, data, callbacks = {}) {
     if (follow) {
       const targetZoom = Math.max(map.getZoom(), trackingLiveActive ? 15.5 : 14);
       const effectivePitch = Number.isFinite(pitch) ? pitch : targetPitch > 0 ? targetPitch : null;
+      const isPitched =
+        (Number.isFinite(effectivePitch) ? effectivePitch : map.getPitch?.() || 0) >= 15;
+      const pad =
+        padding && typeof padding === "object"
+          ? padding
+          : computeFollowCameraPadding({
+              containerHeight: getContainerHeight(),
+              mobile: isMobile(),
+              trackingActive: trackingLiveActive,
+              pitched: isPitched,
+            });
+      const hasPad = Boolean(pad.top || pad.bottom || pad.left || pad.right);
+      const shouldSendPadding = hasPad || hasNonZeroFollowPadding || hasActiveMapPadding();
+      hasNonZeroFollowPadding = hasPad;
       const camOpts = {
         center: [lng, lat],
         zoom: targetZoom,
         ...(Number.isFinite(effectivePitch) ? { pitch: effectivePitch } : {}),
         ...(Number.isFinite(bearing) ? { bearing } : {}),
+        ...(shouldSendPadding ? { padding: pad } : {}),
       };
       if (instant) {
         map.jumpTo(camOpts);
@@ -2581,9 +2723,13 @@ export async function createTransitMap(container, data, callbacks = {}) {
 
   function setTrackingActive(enabled) {
     const next = Boolean(enabled);
-    if (trackingLiveActive === next) return;
+    const changed = trackingLiveActive !== next;
     trackingLiveActive = next;
-    if (activeRoute) syncRouteSource();
+    if (!next && (hasNonZeroFollowPadding || hasActiveMapPadding())) {
+      hasNonZeroFollowPadding = false;
+      map.easeTo({ padding: { ...ZERO_CAMERA_PADDING }, duration: animMs(350) });
+    }
+    if (changed && activeRoute) syncRouteSource();
   }
 
   function clearUserLocation() {
@@ -2607,9 +2753,19 @@ export async function createTransitMap(container, data, callbacks = {}) {
     if (on) {
       sync3DBuildingsVisibility(true);
     }
+    const pad = computeFollowCameraPadding({
+      containerHeight: getContainerHeight(),
+      mobile: isMobile(),
+      trackingActive: trackingLiveActive,
+      pitched: on,
+    });
+    const hasPad = Boolean(pad.top || pad.bottom || pad.left || pad.right);
+    const shouldSendPadding = hasPad || hasNonZeroFollowPadding || hasActiveMapPadding();
+    hasNonZeroFollowPadding = hasPad;
     map.easeTo({
       pitch: targetPitch,
       ...(on ? { zoom: Math.max(map.getZoom(), 15) } : { bearing: 0 }),
+      ...(shouldSendPadding ? { padding: pad } : {}),
       duration,
     });
     // Tunda penyembunyian gedung 3D hingga pitch turun (< 15°) di emitViewChange/moveend agar tidak pop-out instan.
@@ -2645,6 +2801,8 @@ export async function createTransitMap(container, data, callbacks = {}) {
     zoomOut: () => map.zoomOut({ duration: animMs(250) }),
     invalidateSize: () => map.resize(),
     destroy: () => {
+      canvas?.removeEventListener?.("webglcontextlost", onWebGLContextLost, false);
+      canvas?.removeEventListener?.("webglcontextrestored", onWebGLContextRestored, false);
       if (reducedMotionMq?.removeEventListener) {
         reducedMotionMq.removeEventListener("change", onReducedMotionChange);
       } else if (reducedMotionMq?.removeListener) {

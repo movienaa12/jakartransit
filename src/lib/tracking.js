@@ -3920,12 +3920,17 @@ export function restoreTrackingSnapshot(
       return null;
     }
   }
+  const isPlainObj = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+  const ownGet = (mapObj, id) =>
+    typeof id === "string" && id && mapObj && Object.prototype.hasOwnProperty.call(mapObj, id)
+      ? mapObj[id]
+      : null;
+
   if (
-    !snap ||
-    typeof snap !== "object" ||
+    !isPlainObj(snap) ||
     snap.version !== TRACKING_SNAPSHOT_VERSION ||
-    !snap.route ||
-    !snap.session ||
+    !isPlainObj(snap.route) ||
+    !isPlainObj(snap.session) ||
     !Array.isArray(snap.route.legs) ||
     snap.route.legs.length === 0
   ) {
@@ -3937,15 +3942,16 @@ export function restoreTrackingSnapshot(
     return null;
   }
 
-  const from = snap.route.fromId ? stationById[snap.route.fromId] : null;
-  const to = snap.route.toId ? stationById[snap.route.toId] : null;
+  const from = ownGet(stationById, snap.route.fromId);
+  const to = ownGet(stationById, snap.route.toId);
   if (!from || !to) return null;
 
   const rehydratedLegs = [];
   for (const leg of snap.route.legs) {
+    if (!isPlainObj(leg)) return null;
     if (leg.type === "walk") {
-      const legFrom = leg.fromId ? stationById[leg.fromId] : null;
-      const legTo = leg.toId ? stationById[leg.toId] : null;
+      const legFrom = ownGet(stationById, leg.fromId);
+      const legTo = ownGet(stationById, leg.toId);
       if (!legFrom || !legTo) return null;
       rehydratedLegs.push({
         type: "walk",
@@ -3959,9 +3965,9 @@ export function restoreTrackingSnapshot(
         arriveTime: leg.arriveTime ?? undefined,
       });
     } else if (leg.type === "ride") {
-      const line = leg.lineId ? lineById[leg.lineId] : null;
+      const line = ownGet(lineById, leg.lineId);
       const stops = Array.isArray(leg.stopIds)
-        ? leg.stopIds.map((id) => stationById[id]).filter(Boolean)
+        ? leg.stopIds.map((id) => ownGet(stationById, id)).filter(Boolean)
         : [];
       if (!line || stops.length < 2 || stops.length !== leg.stopIds.length) return null;
       rehydratedLegs.push({
@@ -3982,6 +3988,8 @@ export function restoreTrackingSnapshot(
         waitMinutes: leg.waitMinutes ?? 0,
         isFullRacket: Boolean(leg.isFullRacket),
       });
+    } else {
+      return null;
     }
   }
   if (rehydratedLegs.length === 0) return null;
@@ -4002,8 +4010,8 @@ export function restoreTrackingSnapshot(
     legs: rehydratedLegs,
   };
 
-  const rawBoarding = snap.session.boardingStop;
-  const boardingStation = rawBoarding?.stationId ? stationById[rawBoarding.stationId] : null;
+  const rawBoarding = isPlainObj(snap.session.boardingStop) ? snap.session.boardingStop : null;
+  const boardingStation = rawBoarding ? ownGet(stationById, rawBoarding.stationId) : null;
   const restoredBoardingStop = boardingStation
     ? {
         station: boardingStation,
@@ -4018,7 +4026,7 @@ export function restoreTrackingSnapshot(
   const restoredCorridorStops = Array.isArray(snap.session.corridorStops)
     ? snap.session.corridorStops
         .map((s) => {
-          const st = s?.stationId ? stationById[s.stationId] : null;
+          const st = isPlainObj(s) ? ownGet(stationById, s.stationId) : null;
           if (!st) return null;
           return {
             station: st,
@@ -4034,7 +4042,7 @@ export function restoreTrackingSnapshot(
     startedAt: Number.isFinite(snap.session.startedAt) ? snap.session.startedAt : refTs,
     isFollowingMap: true, // Selalu aktifkan follow saat reload agar kamera kembali ke titik GPS.
     isQuickOnboard: Boolean(snap.session.isQuickOnboard),
-    confirmedTransfers: snap.session.confirmedTransfers || {},
+    confirmedTransfers: isPlainObj(snap.session.confirmedTransfers) ? snap.session.confirmedTransfers : {},
     lockedTripIdOverride: snap.session.lockedTripId || null,
     initialTrainId: snap.session.initialTrainId ?? null,
     originalLegBaselines: snap.session.originalLegBaselines || null,
@@ -4047,7 +4055,7 @@ export function restoreTrackingSnapshot(
   });
   if (!session) return null;
 
-  const sp = snap.progress || {};
+  const sp = isPlainObj(snap.progress) ? snap.progress : {};
   const seedProgress = {
     passedStopIndex: Number.isFinite(sp.passedStopIndex) ? sp.passedStopIndex : 0,
     activeLegIndex: Number.isInteger(sp.activeLegIndex) ? sp.activeLegIndex : undefined,
@@ -4060,8 +4068,11 @@ export function restoreTrackingSnapshot(
     speedLabel: sp.speedLabel ?? null,
     isStopped: Boolean(sp.isStopped),
     speedSamples: Array.isArray(sp.speedSamples) ? sp.speedSamples : [],
-    lastSpeedFix: sp.lastSpeedFix || null,
-    coords: sp.coords || null,
+    lastSpeedFix: isPlainObj(sp.lastSpeedFix) ? sp.lastSpeedFix : null,
+    coords:
+      isPlainObj(sp.coords) && Number.isFinite(sp.coords.lat) && Number.isFinite(sp.coords.lng)
+        ? sp.coords
+        : null,
     accuracy: Number.isFinite(sp.accuracy) ? sp.accuracy : null,
     updatedAt: Number.isFinite(sp.updatedAt) ? sp.updatedAt : refTs,
   };
