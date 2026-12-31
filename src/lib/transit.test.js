@@ -615,14 +615,14 @@ test("LRT Jabodebek and LRT Jakarta official schedules and per-station departure
     assert.equal(daWd.items[1].dest, "Harjamukti");
     assert.equal(daWd.items[1].rows[0].time, "06:09");
 
-    // Velodrome (S06): 05:40 -> Arah Manggarai (05:44) & Arah Kelapa Gading (05:45)
+    // Velodrome (S06): 05:40 -> Arah Manggarai (05:44) & Arah Kelapa Gading (05:46)
     const vel = data.stations.find((s) => s.mode === "lrt-jakarta" && s.name === "Velodrome");
     const velBoard = getStationBoard(vel, lineById, { sec: 5 * 3600 + 40 * 60, dow: 2, d: 1, m: 12, y: 2026 });
     assert.equal(velBoard.items.length, 2);
     assert.equal(velBoard.items[0].dest, "Manggarai");
     assert.equal(velBoard.items[0].rows[0].time, "05:44");
     assert.equal(velBoard.items[1].dest, "Kelapa Gading");
-    assert.equal(velBoard.items[1].rows[0].time, "05:45");
+    assert.equal(velBoard.items[1].rows[0].time, "05:46");
     assert.match(velBoard.srcText, /lrtjakarta\.co\.id/);
   } finally {
     globalThis.window = prevWindow;
@@ -943,7 +943,7 @@ test("getMapTopologyMeta classifies transit hubs, termini, regular stations, and
   assert.equal(stationMeta[byName("Sudirman").id].isConnecting, true);
 });
 
-test("LRT Jakarta (lrt-S) includes all 11 stations with Manggarai & Rawamangun active and Matraman & Proklamasi inactive", () => {
+test("LRT Jakarta (lrt-S) includes all 11 operational stations from Kelapa Gading to Manggarai", () => {
   const stById = Object.fromEntries(data.stations.map((s) => [s.id, s]));
   const lrtS = lineById["lrt-S"];
   assert.ok(lrtS);
@@ -971,7 +971,7 @@ test("LRT Jakarta (lrt-S) includes all 11 stations with Manggarai & Rawamangun a
     ["S11", "S10", "S09", "S08", "S07", "S06", "S05", "S04", "S03", "S02", "S01"]
   );
 
-  // Manggarai & Rawamangun aktif; Proklamasi & Matraman belum beroperasi
+  // Seluruh 11 stasiun LRT Jakarta aktif (Matraman & Proklamasi resmi dibuka 28 Des 2026)
   const lrtMri = stops[0];
   const lrtProk = stops[1];
   const lrtMtr = stops[2];
@@ -979,21 +979,19 @@ test("LRT Jakarta (lrt-S) includes all 11 stations with Manggarai & Rawamangun a
   const lrtRwm = stops[4];
   const lrtKg = stops[10];
 
-  assert.equal(isStationOperational(lrtMri), true);
-  assert.equal(isStationOperational(lrtRwm), true);
-  assert.equal(isStationOperational(lrtPrm), true);
-  assert.equal(isStationOperational(lrtProk), false);
-  assert.equal(isStationOperational(lrtMtr), false);
+  for (const st of stops) {
+    assert.equal(isStationOperational(st), true, `${st.name} should be operational`);
+  }
 
-  // Topologi peta menandai stasiun belum beroperasi sebagai inactive, terminus tetap aktif di Manggarai & Kelapa Gading
+  // Topologi peta menandai terminus di Manggarai & Kelapa Gading, stasiun antara sebagai regular
   const { stationMeta } = getMapTopologyMeta(data);
   assert.equal(stationMeta[lrtMri.id].role, "terminus");
   assert.equal(stationMeta[lrtKg.id].role, "terminus");
   assert.equal(stationMeta[lrtRwm.id].role, "regular");
-  assert.equal(stationMeta[lrtProk.id].role, "inactive");
-  assert.equal(stationMeta[lrtMtr.id].role, "inactive");
+  assert.equal(stationMeta[lrtProk.id].role, "regular");
+  assert.equal(stationMeta[lrtMtr.id].role, "regular");
 
-  // Pencarian rute operasional melewati stasiun belum beroperasi dari Kelapa Gading hingga Manggarai
+  // Pencarian rute operasional mencakup seluruh 11 stasiun dari Kelapa Gading hingga Manggarai
   const kgToMri = findRoute(data, lrtKg.id, lrtMri.id);
   assert.ok(kgToMri);
   assert.equal(kgToMri.transfers, 0);
@@ -1009,45 +1007,83 @@ test("LRT Jakarta (lrt-S) includes all 11 stations with Manggarai & Rawamangun a
       "Velodrome",
       "Rawamangun",
       "Pramuka",
+      "Matraman",
+      "Proklamasi",
       "Manggarai",
     ]
   );
   assert.ok(extractLegPath(lrtS, kgToMri.legs[0].stops).length > 50);
 
-  // Stasiun belum beroperasi tidak bisa dipilih sebagai asal/tujuan rute maupun pencarian operationalOnly
-  assert.equal(findRoute(data, lrtKg.id, lrtProk.id), null);
-  assert.equal(findRoute(data, lrtMtr.id, lrtMri.id), null);
+  // Stasiun Proklamasi & Matraman kini bisa dipilih sebagai asal/tujuan rute & pencarian operationalOnly
+  const kgToProk = findRoute(data, lrtKg.id, lrtProk.id);
+  assert.ok(kgToProk);
+  assert.equal(kgToProk.legs[0].stops.at(-1).id, lrtProk.id);
+  const mtrToMri = findRoute(data, lrtMtr.id, lrtMri.id);
+  assert.ok(mtrToMri);
+  assert.deepEqual(
+    mtrToMri.legs[0].stops.map((s) => s.name),
+    ["Matraman", "Proklamasi", "Manggarai"]
+  );
   const idx = buildSearchIndex(data);
   assert.ok(runSearch(idx, "proklamasi", { type: "station" }).some((x) => x.id === lrtProk.id));
   assert.equal(
     runSearch(idx, "proklamasi", { type: "station", operationalOnly: true }).some(
       (x) => x.id === lrtProk.id
     ),
+    true
+  );
+
+  // Stasiun yang masih belum beroperasi (mis. Lumpang Parayasa) tetap ditandai inactive & tidak bisa dipilih rute
+  const krlLmp = stById["g26-lmp"];
+  assert.ok(krlLmp);
+  assert.equal(isStationOperational(krlLmp), false);
+  assert.equal(stationMeta[krlLmp.id].role, "inactive");
+  assert.equal(findRoute(data, byName("Tanah Abang").id, krlLmp.id), null);
+  assert.equal(
+    runSearch(idx, "lumpang parayasa", { type: "station", operationalOnly: true }).some(
+      (x) => x.id === krlLmp.id
+    ),
     false
   );
 
-  // Jadwal resmi LRT Jakarta aktif di Manggarai & Rawamangun, nonaktif di Proklamasi & Matraman
+  // Jadwal resmi LRT Jakarta aktif di seluruh stasiun termasuk Proklamasi & Matraman (waktu tempuh 29 mnt)
   const ttTxt = fs.readFileSync(new URL("../../js/timetables.js", import.meta.url), "utf8");
   const tt = JSON.parse(ttTxt.slice(ttTxt.indexOf("{"), ttTxt.lastIndexOf("}") + 1));
   const prevWindow = globalThis.window;
   globalThis.window = { TRANSIT_TIMETABLES: tt };
   try {
-    const mriBoard = getStationBoard(lrtMri, lineById, { sec: 5 * 3600 + 30 * 60, dow: 2, d: 2, m: 12, y: 2026 });
+    const mriBoard = getStationBoard(lrtMri, lineById, { sec: 5 * 3600 + 30 * 60, dow: 4, d: 31, m: 12, y: 2026 });
     assert.equal(mriBoard.items.length, 1);
     assert.equal(mriBoard.items[0].dest, "Kelapa Gading");
     assert.equal(mriBoard.items[0].rows[0].time, "05:31");
 
-    const rwmBoard = getStationBoard(lrtRwm, lineById, { sec: 5 * 3600 + 40 * 60, dow: 2, d: 2, m: 12, y: 2026 });
+    const rwmBoard = getStationBoard(lrtRwm, lineById, { sec: 5 * 3600 + 40 * 60, dow: 4, d: 31, m: 12, y: 2026 });
     assert.equal(rwmBoard.items.length, 2);
     assert.equal(rwmBoard.items[0].dest, "Kelapa Gading");
-    assert.equal(rwmBoard.items[0].rows[0].time, "05:41");
+    assert.equal(rwmBoard.items[0].rows[0].time, "05:43");
     assert.equal(rwmBoard.items[1].dest, "Manggarai");
     assert.equal(rwmBoard.items[1].rows[0].time, "05:47");
 
-    const prokBoard = getStationBoard(lrtProk, lineById, { sec: 6 * 3600, dow: 2, d: 2, m: 12, y: 2026 });
-    assert.equal(prokBoard.hasData, false);
-    assert.equal(prokBoard.operational, false);
-    assert.equal(prokBoard.items.length, 0);
+    const mtrBoard = getStationBoard(lrtMtr, lineById, { sec: 5 * 3600 + 40 * 60, dow: 4, d: 31, m: 12, y: 2026 });
+    assert.equal(mtrBoard.hasData, true);
+    assert.equal(mtrBoard.items.length, 2);
+    assert.equal(mtrBoard.items[0].dest, "Kelapa Gading");
+    assert.equal(mtrBoard.items[0].rows[0].time, "05:50");
+    assert.equal(mtrBoard.items[1].dest, "Manggarai");
+    assert.equal(mtrBoard.items[1].rows[0].time, "05:52");
+
+    const prokBoard = getStationBoard(lrtProk, lineById, { sec: 5 * 3600 + 40 * 60, dow: 4, d: 31, m: 12, y: 2026 });
+    assert.equal(prokBoard.hasData, true);
+    assert.equal(prokBoard.items.length, 2);
+    assert.equal(prokBoard.items[0].dest, "Kelapa Gading");
+    assert.equal(prokBoard.items[0].rows[0].time, "05:46");
+    assert.equal(prokBoard.items[1].dest, "Manggarai");
+    assert.equal(prokBoard.items[1].rows[0].time, "05:56");
+
+    const lmpBoard = getStationBoard(krlLmp, lineById, { sec: 6 * 3600, dow: 4, d: 31, m: 12, y: 2026 });
+    assert.equal(lmpBoard.hasData, false);
+    assert.equal(lmpBoard.operational, false);
+    assert.equal(lmpBoard.items.length, 0);
   } finally {
     globalThis.window = prevWindow;
   }

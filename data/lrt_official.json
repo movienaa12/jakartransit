@@ -893,6 +893,7 @@
     ]
   },
   "lrt-S": {
+    "fetched": "2026-12-31",
     "src": "PT LRT Jakarta (lrtjakarta.co.id/schedule)",
     "srcUrl": "https://www.lrtjakarta.co.id/schedule",
     "stats": {
@@ -1019,9 +1020,9 @@
           "velodrome": 14,
           "rawamangun": 17,
           "pramuka": 19,
-          "matraman": 21,
-          "proklamasi": 24,
-          "manggarai": 27
+          "matraman": 22,
+          "proklamasi": 26,
+          "manggarai": 29
         }
       },
       {
@@ -1120,15 +1121,15 @@
         "offsetsMin": {
           "manggarai": 0,
           "proklamasi": 3,
-          "matraman": 5,
-          "pramuka": 8,
-          "rawamangun": 10,
-          "velodrome": 14,
-          "equestrian": 16,
-          "pulomas": 18,
-          "boulevard selatan": 20,
-          "boulevard utara summarecon mall": 22,
-          "kelapa gading": 27
+          "matraman": 7,
+          "pramuka": 10,
+          "rawamangun": 12,
+          "velodrome": 15,
+          "equestrian": 17,
+          "pulomas": 19,
+          "boulevard selatan": 21,
+          "boulevard utara summarecon mall": 24,
+          "kelapa gading": 29
         }
       }
     ]

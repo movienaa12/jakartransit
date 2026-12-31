@@ -3260,7 +3260,7 @@ window.TRANSIT_SCHEDULES = {
   "note": "Jadwal resmi per stasiun dari lrtjabodebek.kai.id; pada lintas bersama Cawang – Dukuh Atas BNI headway gabungan ~4 mnt (hari biasa) / ~7 mnt (akhir pekan)."
  },
  "lrt-S": {
-  "src": "PT LRT Jakarta (lrtjakarta.co.id/schedule) · diunduh 2026-12-01",
+  "src": "PT LRT Jakarta (lrtjakarta.co.id/schedule) · diunduh 2026-12-31",
   "srcUrl": "https://www.lrtjakarta.co.id/schedule",
   "groups": [
    {
@@ -3464,7 +3464,7 @@ window.TRANSIT_SCHEDULES = {
     ]
    }
   ],
-  "note": "Jadwal resmi dari lrtjakarta.co.id/schedule (headway tetap 12 mnt, waktu tempuh Kelapa Gading – Manggarai 27 mnt)."
+  "note": "Jadwal resmi dari lrtjakarta.co.id/schedule (headway tetap 12 mnt, waktu tempuh Kelapa Gading – Manggarai 29 mnt)."
  },
  "mrt-M": {
   "src": "PT MRT Jakarta (jakartamrt.co.id/jadwal-keberangkatan) · diunduh 2026-12-04",

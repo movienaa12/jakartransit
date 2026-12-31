@@ -345,7 +345,7 @@ def build_manual():
         if "all" in st:
             groups.append({"day": "Setiap hari", "dirs": attach_times(st["all"], "all")})
         return {
-            "src": f"{info['src']} · diunduh {lrt_fetched}",
+            "src": f"{info['src']} · diunduh {info.get('fetched') or lrt_fetched}",
             "srcUrl": info["srcUrl"],
             "groups": groups or fallback_groups,
             "note": note,
@@ -388,7 +388,7 @@ def build_manual():
         "lrt-S": lrt_entry(
             "lrt-S",
             [{"day": "Setiap hari", "lines": ["05:30 – 22:43 WIB", "Headway 12 mnt"]}],
-            "Jadwal resmi dari lrtjakarta.co.id/schedule (headway tetap 12 mnt, waktu tempuh Kelapa Gading – Manggarai 27 mnt).",
+            "Jadwal resmi dari lrtjakarta.co.id/schedule (headway tetap 12 mnt, waktu tempuh Kelapa Gading – Manggarai 29 mnt).",
         ),
         # krl-A (KA Bandara) kini dibangun dari Gapeka 2026 — lihat build_krl
     }
