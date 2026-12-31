@@ -1,0 +1,53 @@
+// Kalender hari libur nasional (SKB 3 Menteri) & override jadwal khusus berbasis tanggal.
+// Entri di `events` aktif hanya pada tanggal `date` (YYYY-MM-DD WIB) dan otomatis tidak berlaku setelahnya.
+window.TRANSIT_SPECIAL_SCHEDULES = {
+  // shortcut: daftar tanggal merah manual per tahun, update tiap SKB 3 Menteri tahun berikutnya terbit
+  holidays: [
+    // 2026
+    "2026-01-01",
+    "2026-01-16",
+    "2026-02-17",
+    "2026-03-19",
+    "2026-03-21",
+    "2026-03-22",
+    "2026-04-03",
+    "2026-04-05",
+    "2026-05-01",
+    "2026-05-14",
+    "2026-05-27",
+    "2026-05-31",
+    "2026-06-01",
+    "2026-06-16",
+    "2026-08-17",
+    "2026-08-25",
+    "2026-12-25",
+    // 2027 (SKB 3 Menteri No. 1205/2026)
+    "2027-01-01",
+    "2027-01-05",
+    "2027-02-06",
+    "2027-03-08",
+    "2027-03-10",
+    "2027-03-11",
+    "2027-03-26",
+    "2027-03-28",
+    "2027-05-01",
+    "2027-05-06",
+    "2027-05-17",
+    "2027-05-20",
+    "2027-06-01",
+    "2027-06-06",
+    "2027-08-15",
+    "2027-08-17",
+    "2027-12-25",
+    "2027-12-26",
+  ],
+  // Format entri event:
+  // {
+  //   lineId: "mrt-M",
+  //   date: "2026-12-31",
+  //   label: "Jadwal Khusus Malam Tahun Baru",
+  //   note: "Operasi diperpanjang hingga 02:00 WIB (headway 10 mnt)",
+  //   windows: [[18000, 93600, 600]] // atau deps: { "0": [19800, ...], "1": [...] }
+  // }
+  events: [],
+};

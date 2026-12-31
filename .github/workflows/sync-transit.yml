@@ -1,0 +1,95 @@
+name: Daily Transit Sync
+
+on:
+  schedule:
+    # 06:00 WIB setiap hari (23:00 UTC)
+    - cron: "0 23 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: "sync-transit"
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Fetch open alert issues for deduplication
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh issue list --label transit-alert --state open --limit 30 --json title,body > open_issues.json || echo "[]" > open_issues.json
+
+      - name: Sync LRT Jakarta & check transit news RSS
+        id: sync
+        run: |
+          python sync_transit_daily.py --sync-lrt --check-news news_alerts.md --existing-issues open_issues.json
+          if [ -n "$(git status --porcelain -- data/ js/)" ]; then
+            echo "has_changes=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [ -s news_alerts.md ]; then
+            echo "has_news=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_news=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Node & verify changed data
+        if: steps.sync.outputs.has_changes == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Run test & build
+        if: steps.sync.outputs.has_changes == 'true'
+        id: verify
+        continue-on-error: true
+        run: |
+          npm ci
+          npm test
+          npm run build
+
+      - name: Open or update Pull Request
+        if: steps.sync.outputs.has_changes == 'true'
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: bot/sync-transit
+          delete-branch: true
+          commit-message: "chore(data): sync transit schedule and station status"
+          title: "chore(data): sync jadwal & status stasiun transit"
+          body: |
+            Sinkronisasi otomatis harian dari API resmi operator (0 AI credit).
+
+            - Status `npm test && npm run build`: **${{ steps.verify.outcome }}**
+            - Jika ada perubahan jadwal khusus 1 hari (mis. hari besar), hanya ditulis ke `js/specialSchedules.js` agar jadwal reguler tetap aman.
+            - Review diff sebelum merge ke `main`.
+          add-paths: |
+            data/
+            js/
+
+      - name: Create GitHub Issue for transit news alerts
+        if: steps.sync.outputs.has_news == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          DATE_WIB=$(TZ=Asia/Jakarta date +%Y-%m-%d)
+          gh label create transit-alert --color "0E8A16" --description "Notifikasi berita jadwal/stasiun transit" 2>/dev/null || true
+          gh issue create \
+            --label transit-alert \
+            --title "Pantauan berita transit ($DATE_WIB)" \
+            --body "$(cat news_alerts.md)"

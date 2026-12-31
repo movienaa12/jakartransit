@@ -151,14 +151,57 @@ async function loadMapLibre() {
   return maplibregl;
 }
 
+// Pilih titik sisip layer gedung 3D setelah poligon bangunan 2D & jalan, sebelum label tempat/jalan dan layer transit.
+export function find3DBuildingBeforeId(layers = []) {
+  if (!Array.isArray(layers) || layers.length === 0) return undefined;
+  let afterIdx = -1;
+  for (let i = 0; i < layers.length; i++) {
+    const l = layers[i];
+    if (!l || l.type === "symbol") continue;
+    const srcLayer = l["source-layer"] || "";
+    const id = l.id || "";
+    if (
+      srcLayer === "building" ||
+      srcLayer === "transportation" ||
+      /(?:^|[-_])(building|highway|road|railway)(?:$|[-_])/i.test(id)
+    ) {
+      afterIdx = i;
+    }
+  }
+  for (let i = afterIdx + 1; i < layers.length; i++) {
+    const l = layers[i];
+    if (!l) continue;
+    const srcLayer = l["source-layer"] || "";
+    const id = l.id || "";
+    if (
+      id === "plang-lines-casing" ||
+      id === "transit-lines-tjb-casing" ||
+      id === "transit-lines-casing" ||
+      (l.type === "symbol" &&
+        (srcLayer === "transportation_name" ||
+          srcLayer === "place" ||
+          srcLayer === "poi" ||
+          /(?:^|[-_])(place|label|poi|road_label|highway.?name)(?:$|[-_])/i.test(id)))
+    ) {
+      return id;
+    }
+  }
+  for (let i = afterIdx + 1; i < layers.length; i++) {
+    const l = layers[i];
+    if (l?.type === "symbol" && l.layout?.["text-field"]) return l.id;
+  }
+  return layers.find((l) => l?.id === "plang-lines-casing" || l?.id === "transit-lines-main")?.id;
+}
+
 export async function createTransitMap(container, data, callbacks = {}) {
   if (!container) return null;
   const maplibregl = callbacks.maplibregl || (await loadMapLibre());
   if (!maplibregl) return null;
 
-  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const isReducedMotion = () =>
+    Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
   const isMobile = () => window.matchMedia("(max-width: 767px)").matches;
-  const animMs = (ms) => (reduceMotion ? 0 : ms);
+  const animMs = (ms) => (isReducedMotion() ? 0 : ms);
 
   const initialBasemap = BASEMAPS[callbacks.initialBasemap] ? callbacks.initialBasemap : "light";
   let currentData = data;
@@ -176,6 +219,7 @@ export async function createTransitMap(container, data, callbacks = {}) {
   let userLocationEl = null;
   let lastViewIs3D = false;
   let lastViewBearing = 0;
+  let targetPitch = 0;
   let lastZoomStateKey = "";
   let dataVersion = 0;
   let colorVersion = 0;
@@ -237,8 +281,10 @@ export async function createTransitMap(container, data, callbacks = {}) {
       popupTimerId = null;
     }
     if (activePopup) {
-      activePopup.remove();
+      const prev = activePopup;
       activePopup = null;
+      prev.remove();
+      callbacks.onPopupChange?.(false);
     }
   }
 
@@ -603,7 +649,7 @@ export async function createTransitMap(container, data, callbacks = {}) {
   function tune3DBuildings() {
     const style = map.getStyle();
     if (!style || !Array.isArray(style.layers)) return;
-    const show3D = map.getPitch() >= 15;
+    const show3D = map.getPitch() >= 15 || targetPitch >= 15;
     let hasExtrusion = false;
 
     for (const layer of style.layers) {
@@ -620,7 +666,7 @@ export async function createTransitMap(container, data, callbacks = {}) {
 
     // Tambahkan layer gedung 3D halus untuk style vektor OpenFreeMap tanpa fill-extrusion bawaan (mis. Positron/Bright/Gelap 3D).
     if (!hasExtrusion && style.sources?.openmaptiles && !map.getLayer("ptj-3d-buildings")) {
-      const labelLayer = style.layers.find((l) => l.type === "symbol" && l.layout?.["text-field"]);
+      const beforeId = find3DBuildingBeforeId(style.layers);
       const buildingColor =
         currentBasemap === "dark" || currentBasemap === "dark3d"
           ? "rgb(45, 62, 88)"
@@ -644,7 +690,7 @@ export async function createTransitMap(container, data, callbacks = {}) {
               "fill-extrusion-opacity": 0.72,
             },
           },
-          labelLayer?.id
+          beforeId
         );
       } catch {
         // Abaikan jika source-layer building tidak tersedia.
@@ -1468,9 +1514,13 @@ export async function createTransitMap(container, data, callbacks = {}) {
       .setHTML(buildPopup(st))
       .addTo(map);
     activePopup = popup;
+    callbacks.onPopupChange?.(true);
     bindPopupActions(popup.getElement());
     popup.on("close", () => {
-      if (activePopup === popup) activePopup = null;
+      if (activePopup === popup) {
+        activePopup = null;
+        callbacks.onPopupChange?.(false);
+      }
     });
   }
 
@@ -1835,10 +1885,30 @@ export async function createTransitMap(container, data, callbacks = {}) {
 
   map.on("style.load", attachTransitLayers);
   map.on("zoom", () => updateZoomDependent(false));
-  map.on("pitch", emitViewChange);
+  map.on("pitch", (e) => {
+    if (e?.originalEvent) targetPitch = map.getPitch() >= 15 ? map.getPitch() : 0;
+    emitViewChange();
+  });
   map.on("rotate", emitViewChange);
   map.on("moveend", emitViewChange);
-  map.on("dragstart", () => callbacks.onMapDragStart?.());
+  map.on("dragstart", (e) => {
+    if (e?.originalEvent) {
+      callbacks.onMapDragStart?.();
+      callbacks.onMapUserInteract?.();
+    }
+  });
+  map.on("dragend", (e) => {
+    if (e?.originalEvent) callbacks.onMapUserInteract?.();
+  });
+  map.on("zoomstart", (e) => {
+    if (e?.originalEvent) {
+      callbacks.onMapDragStart?.();
+      callbacks.onMapUserInteract?.();
+    }
+  });
+  map.on("zoomend", (e) => {
+    if (e?.originalEvent) callbacks.onMapUserInteract?.();
+  });
   updateZoomDependent(true);
 
   function fitPoints(points, { maxZoom = 15 } = {}) {
@@ -2273,10 +2343,11 @@ export async function createTransitMap(container, data, callbacks = {}) {
 
     if (follow) {
       const targetZoom = Math.max(map.getZoom(), trackingLiveActive ? 15.5 : 14);
+      const effectivePitch = Number.isFinite(pitch) ? pitch : targetPitch > 0 ? targetPitch : null;
       const camOpts = {
         center: [lng, lat],
         zoom: targetZoom,
-        ...(Number.isFinite(pitch) ? { pitch } : {}),
+        ...(Number.isFinite(effectivePitch) ? { pitch: effectivePitch } : {}),
         ...(Number.isFinite(bearing) ? { bearing } : {}),
       };
       if (instant) {
@@ -2309,10 +2380,12 @@ export async function createTransitMap(container, data, callbacks = {}) {
   }
 
   function set3D(enabled) {
-    sync3DBuildingsVisibility(Boolean(enabled));
+    const on = Boolean(enabled);
+    targetPitch = on ? 52 : 0;
+    sync3DBuildingsVisibility(on);
     map.easeTo({
-      pitch: enabled ? 52 : 0,
-      ...(enabled ? {} : { bearing: 0 }),
+      pitch: targetPitch,
+      ...(on ? { zoom: Math.max(map.getZoom(), 15) } : { bearing: 0 }),
       duration: animMs(500),
     });
   }

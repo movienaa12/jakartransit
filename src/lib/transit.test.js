@@ -96,6 +96,7 @@ import {
   resolveTrackableRoute,
   resolveTrackingStopWindow,
   resolveTransitLookupNow,
+  requestCurrentPositionWithFallback,
   restoreTrackingSnapshot,
   resyncTrackingAfterResume,
   runSearch,
@@ -7305,4 +7306,154 @@ test("computeBearingDeg spherical and formatDistanceLabel shared geo helpers han
   assert.equal(formatDistanceLabel(1500), "~1,5 km");
   assert.equal(formatDistanceLabel(NaN), "");
   assert.equal(formatDistanceLabel(null), "");
+});
+
+test("TRANSIT_SPECIAL_SCHEDULES applies holiday weekend rules and date-scoped event overrides without leaking to other dates", () => {
+  const ttTxt = fs.readFileSync(new URL("../../js/timetables.js", import.meta.url), "utf8");
+  const tt = JSON.parse(ttTxt.slice(ttTxt.indexOf("{"), ttTxt.lastIndexOf("}") + 1));
+  const spTxt = fs.readFileSync(new URL("../../js/specialSchedules.js", import.meta.url), "utf8");
+  const spCtx = { window: {} };
+  new Function("window", spTxt)(spCtx.window);
+  const special = structuredClone(spCtx.window.TRANSIT_SPECIAL_SCHEDULES);
+  special.events.push({
+    lineId: "mrt-M",
+    date: "2026-12-31",
+    label: "Jadwal Khusus Malam Tahun Baru",
+    note: "Operasi hingga 02:00 WIB (headway 10 mnt)",
+    windows: [[5 * 3600, 26 * 3600, 600]],
+  });
+
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    TRANSIT_TIMETABLES: tt,
+    TRANSIT_SPECIAL_SCHEDULES: special,
+    TRANSIT_GAPEKA: {
+      stations: {
+        [byName("Manggarai").id]: [
+          { l: "bogor", d: "Jakarta Kota", r: [[23 * 60 + 50, "1150F"], [23 * 60 + 55, "1152"]] },
+        ],
+      },
+      lintas: { bogor: { line: "krl-B", name: "krl-B" } },
+    },
+    TRANSIT_RELASI: {
+      "1150F": ["Jakk", 0, "Sabtu/Minggu/Libur Nasional Batal", 0],
+      "1152": ["Jakk", 0, "Tiap Hari", 0],
+    },
+  };
+  try {
+    // 1. Tanggal merah di hari kerja (Jumat 1 Jan 2027): LRT Jabodebek pakai pola weekend, KA F batal, tarif LRT off-peak
+    const jatimulya = data.stations.find((s) => s.mode === "lrt-jabodebek" && s.name === "Jatimulya");
+    const holLrt = getStationBoard(jatimulya, lineById, { sec: 5 * 3600 + 20 * 60, dow: 5, d: 1, m: 1, y: 2027 });
+    assert.deepEqual(holLrt.items[0].rows.map((r) => r.time), ["05:25", "05:44", "06:03"]);
+    assert.ok(holLrt.notes.some((n) => n.includes("Hari libur nasional")));
+
+    const holKrl = getStationBoard(byName("Manggarai"), lineById, { sec: 23 * 3600 + 45 * 60, dow: 5, d: 1, m: 1, y: 2027 });
+    assert.deepEqual(holKrl.items[0].rows.map((r) => r.tid), ["1152"]);
+
+    const lrtRoute = findRoute(data, jatimulya.id, data.stations.find((s) => s.mode === "lrt-jabodebek" && s.name.includes("Dukuh Atas")).id);
+    const holFare = estimateRouteFare(lrtRoute, { sec: 7 * 3600 + 30 * 60, dow: 5, d: 1, m: 1, y: 2027 });
+    assert.ok(holFare.totalFare <= 10000, `expected off-peak holiday fare <= 10000, got ${holFare.totalFare}`);
+
+    // 2. Event khusus MRT (31 Des 2026) aktif lewat tengah malam, dan otomatis kembali normal pada 1 Jan 2027
+    const lebakBulus = data.stations.find((s) => s.mode === "mrt" && s.name.includes("Lebak Bulus"));
+    const nyeBoard = getStationBoard(lebakBulus, lineById, { sec: 23 * 3600 + 55 * 60, dow: 4, d: 31, m: 12, y: 2026 });
+    assert.ok(nyeBoard.notes.some((n) => n.includes("Jadwal Khusus Malam Tahun Baru")));
+    assert.ok(nyeBoard.items[0].rows.some((r) => r.time === "00:00" || r.time === "00:10"));
+
+    const nextDayBoard = getStationBoard(lebakBulus, lineById, { sec: 23 * 3600 + 55 * 60, dow: 5, d: 1, m: 1, y: 2027 });
+    assert.equal(nextDayBoard.notes.some((n) => n.includes("Jadwal Khusus Malam Tahun Baru")), false);
+  } finally {
+    globalThis.window = prevWindow;
+  }
+});
+
+test("restoreTrackingSnapshot forces isFollowingMap true even when saved snapshot had isFollowingMap false", () => {
+  const stById = Object.fromEntries(data.stations.map((s) => [s.id, s]));
+  const lebakBulus = byName("Lebak Bulus");
+  const bundaranHi = byName("Bundaran HI");
+  const route = findRoute(data, lebakBulus.id, bundaranHi.id);
+  const baseMs = Date.UTC(2026, 11, 9, 1, 0, 0);
+  const session = createTrackingSession(route, { startedAt: baseMs, isFollowingMap: false });
+  assert.equal(session.isFollowingMap, false);
+
+  const snap = serializeTrackingSnapshot(session, null, { savedAt: baseMs });
+  assert.equal(snap.session.isFollowingMap, false);
+
+  const restored = restoreTrackingSnapshot(JSON.stringify(snap), {
+    stationById: stById,
+    lineById,
+    nowMs: baseMs + 60_000,
+    nowSec: 8 * 3600 + 60,
+    allStations: data.stations,
+  });
+  assert.ok(restored);
+  assert.equal(restored.session.isFollowingMap, true);
+});
+
+test("requestCurrentPositionWithFallback retries with standard accuracy on timeout, stops on permission denied, and supports cancel", () => {
+  const calls = [];
+  let gotPos = null;
+  let gotErr = null;
+
+  // 1. Timeout (code 3) pada high-accuracy memicu fallback akurasi standar
+  const geoFallback = {
+    getCurrentPosition(ok, err, opts) {
+      calls.push(opts);
+      if (opts.enableHighAccuracy) err({ code: 3, message: "Timeout" });
+      else ok({ coords: { latitude: -6.2, longitude: 106.82, accuracy: 45 } });
+    },
+  };
+  requestCurrentPositionWithFallback(
+    geoFallback,
+    (p) => {
+      gotPos = p;
+    },
+    (e) => {
+      gotErr = e;
+    }
+  );
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].enableHighAccuracy, true);
+  assert.equal(calls[0].timeout, 7000);
+  assert.equal(calls[1].enableHighAccuracy, false);
+  assert.equal(calls[1].maximumAge, 30000);
+  assert.equal(calls[1].timeout, 10000);
+  assert.equal(gotPos?.coords?.latitude, -6.2);
+  assert.equal(gotErr, null);
+
+  // 2. Permission denied (code 1) langsung melaporkan error tanpa fallback
+  const deniedCalls = [];
+  let deniedErr = null;
+  requestCurrentPositionWithFallback(
+    {
+      getCurrentPosition(_ok, err, opts) {
+        deniedCalls.push(opts);
+        err({ code: 1, message: "Permission denied" });
+      },
+    },
+    () => {},
+    (e) => {
+      deniedErr = e;
+    }
+  );
+  assert.equal(deniedCalls.length, 1);
+  assert.equal(deniedErr?.code, 1);
+
+  // 3. cancel() membatalkan callback yang datang terlambat
+  let lateOk = null;
+  let savedSuccess = null;
+  const cancel = requestCurrentPositionWithFallback(
+    {
+      getCurrentPosition(ok) {
+        savedSuccess = ok;
+      },
+    },
+    (p) => {
+      lateOk = p;
+    },
+    () => {}
+  );
+  cancel();
+  savedSuccess?.({ coords: { latitude: -6.2, longitude: 106.82, accuracy: 10 } });
+  assert.equal(lateOk, null);
 });

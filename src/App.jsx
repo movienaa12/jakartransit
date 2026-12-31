@@ -128,6 +128,7 @@ import {
   resolveTrackableRoute,
   resolveTrackingStopWindow,
   resolveTransitLookupNow,
+  requestCurrentPositionWithFallback,
   restoreTrackingSnapshot,
   resyncTrackingAfterResume,
   sampleSimulationTrack,
@@ -175,6 +176,7 @@ function removeStorage(key) {
 }
 
 const TRACKING_SNAPSHOT_THROTTLE_MS = 8000;
+const AUTO_RECENTER_IDLE_MS = 10000;
 
 function formatTrackingRouteCode(session, progress) {
   const legs = session?.route?.legs || [];
@@ -562,6 +564,10 @@ export default function App() {
   const [isOffline, setIsOffline] = useState(() =>
     typeof navigator !== "undefined" ? navigator.onLine === false : false
   );
+  const [isPageHidden, setIsPageHidden] = useState(() =>
+    typeof document !== "undefined" ? Boolean(document.hidden) : false
+  );
+  const [mapPopupOpen, setMapPopupOpen] = useState(false);
   const watchIdRef = useRef(null);
   const trackingSessionRef = useRef(null);
   const trackingProgressRef = useRef(null);
@@ -571,11 +577,22 @@ export default function App() {
   const lastHiddenAtRef = useRef(null);
   const lastResumeAtRef = useRef(0);
   const didRestoreTrackingRef = useRef(false);
+  const autoRecenterTimerRef = useRef(null);
+  const canAutoRecenterRef = useRef(false);
+  const pendingUserLocationRef = useRef(null);
+  const cancelResumeGeoRef = useRef(null);
   const wakeLockSentinelRef = useRef(null);
   const keepScreenOnRef = useRef(false);
   trackingSessionRef.current = activeTrackingSession;
   trackingProgressRef.current = trackingProgress;
   keepScreenOnRef.current = keepScreenOn;
+
+  const clearAutoRecenterTimer = useCallback(() => {
+    if (autoRecenterTimerRef.current !== null) {
+      clearTimeout(autoRecenterTimerRef.current);
+      autoRecenterTimerRef.current = null;
+    }
+  }, []);
 
   useEffect(() => {
     if (scheduleTimeFilter) return;
@@ -701,13 +718,16 @@ export default function App() {
       clearTimeout(toastTimerRef.current);
       clearTimeout(mapResizeTimerRef.current);
       clearTimeout(focusTimerRef.current);
+      clearAutoRecenterTimer();
+      cancelResumeGeoRef.current?.();
+      cancelResumeGeoRef.current = null;
       if (watchIdRef.current !== null && navigator.geolocation) {
         navigator.geolocation.clearWatch(watchIdRef.current);
         watchIdRef.current = null;
       }
       releaseWakeLock();
     };
-  }, [releaseWakeLock]);
+  }, [releaseWakeLock, clearAutoRecenterTimer]);
 
   useEffect(() => {
     setSelectedRouteVia(null);
@@ -1092,7 +1112,7 @@ export default function App() {
     if (!mapReady || schedulesLoaded) return;
     let cancelled = false;
     const trigger = () => {
-      if (!cancelled) loadSchedules().catch(() => {});
+      if (!cancelled) loadSchedules().catch(() => { });
     };
     if (typeof window !== "undefined" && typeof window.requestIdleCallback === "function") {
       const idleId = window.requestIdleCallback(trigger, { timeout: 2000 });
@@ -1112,7 +1132,7 @@ export default function App() {
   useEffect(() => {
     if (schedulesLoaded) return;
     if (tab === "rute" || selectedStationId || selectedLineId || originId || destId) {
-      loadSchedules().catch(() => {});
+      loadSchedules().catch(() => { });
     }
   }, [schedulesLoaded, tab, selectedStationId, selectedLineId, originId, destId, loadSchedules]);
 
@@ -1120,7 +1140,7 @@ export default function App() {
     (id, opts = {}) => {
       const st = stationById[id];
       if (!st) return;
-      loadSchedules().catch(() => {});
+      loadSchedules().catch(() => { });
       setSelectedLineId(null);
       setSelectedStationId(id);
       setTab("stasiun");
@@ -1276,14 +1296,26 @@ export default function App() {
       const displayPos = !lowAccuracy
         ? softSnapGpsToRouteSegment(fix, activeSession.route, stopWindow)
         : { lat: fix.lat, lng: fix.lng, snapped: false };
-      mapApiRef.current?.showUserLocation(displayPos.lat, displayPos.lng, fix.accuracy, {
+      const locOpts = {
         follow: activeSession.isFollowingMap,
         lowAccuracy,
         snapped: displayPos.snapped,
         heading: fix.heading,
         trackingActive: true,
         ...stopWindow,
-      });
+      };
+      if (mapApiRef.current) {
+        pendingUserLocationRef.current = null;
+        mapApiRef.current.showUserLocation(displayPos.lat, displayPos.lng, fix.accuracy, locOpts);
+      } else {
+        // Buffer saat cold-reload bila fix GPS tiba sebelum MapLibre selesai inisialisasi.
+        pendingUserLocationRef.current = {
+          lat: displayPos.lat,
+          lng: displayPos.lng,
+          accuracy: fix.accuracy,
+          opts: locOpts,
+        };
+      }
 
       if (nextProgress?.shouldAutoStop) {
         if (watchIdRef.current !== null && navigator.geolocation) {
@@ -1362,6 +1394,84 @@ export default function App() {
     return true;
   }, [applyGpsPosition, handleGpsWatchError]);
 
+  const recenterTrackingMap = useCallback(
+    ({ refreshGps = false } = {}) => {
+      clearAutoRecenterTimer();
+      const session = trackingSessionRef.current;
+      if (!session) return;
+      let updatedSession = session;
+      if (!session.isFollowingMap) {
+        updatedSession = { ...session, isFollowingMap: true };
+        trackingSessionRef.current = updatedSession;
+        setActiveTrackingSession((prev) => (prev ? { ...prev, isFollowingMap: true } : null));
+      }
+      if (!updatedSession.isSimulation) {
+        persistTrackingSnapshot(updatedSession, trackingProgressRef.current, { force: true });
+      }
+      const prog = trackingProgressRef.current;
+      const fix = lastGpsFixRef.current;
+      const fallbackStop =
+        prog?.currentStop?.stationId && stationById[prog.currentStop.stationId]
+          ? stationById[prog.currentStop.stationId]
+          : updatedSession.route?.from;
+      const rawCoords =
+        (fix && Number.isFinite(fix.lat) && Number.isFinite(fix.lng) ? fix : null) ||
+        (prog?.coords && Number.isFinite(prog.coords.lat) && Number.isFinite(prog.coords.lng)
+          ? prog.coords
+          : null) ||
+        (fallbackStop && Number.isFinite(fallbackStop.lat) && Number.isFinite(fallbackStop.lng)
+          ? fallbackStop
+          : null);
+      if (rawCoords) {
+        const stopWin = resolveTrackingStopWindow(updatedSession, prog);
+        const acc =
+          (fix && Number.isFinite(fix.accuracy) ? fix.accuracy : null) ??
+          prog?.accuracy ??
+          30;
+        const lowAcc = !fix || (Number.isFinite(acc) && acc > GPS_LOW_ACCURACY_METERS);
+        const pos = !lowAcc
+          ? softSnapGpsToRouteSegment(rawCoords, updatedSession.route, stopWin)
+          : { lat: rawCoords.lat, lng: rawCoords.lng, snapped: false };
+        const payload = {
+          lat: pos.lat,
+          lng: pos.lng,
+          accuracy: acc,
+          opts: {
+            follow: true,
+            lowAccuracy: lowAcc,
+            snapped: pos.snapped || Boolean(prog?.coords),
+            heading: fix?.heading ?? null,
+            trackingActive: true,
+            ...stopWin,
+          },
+        };
+        if (mapApiRef.current) {
+          pendingUserLocationRef.current = null;
+          mapApiRef.current.showUserLocation(payload.lat, payload.lng, payload.accuracy, payload.opts);
+        } else {
+          pendingUserLocationRef.current = payload;
+        }
+      }
+      if (refreshGps && !updatedSession.isSimulation && navigator.geolocation) {
+        startGpsWatch();
+        cancelResumeGeoRef.current?.();
+        cancelResumeGeoRef.current = requestCurrentPositionWithFallback(
+          navigator.geolocation,
+          applyGpsPosition,
+          handleGpsWatchError
+        );
+      }
+    },
+    [
+      clearAutoRecenterTimer,
+      persistTrackingSnapshot,
+      stationById,
+      startGpsWatch,
+      applyGpsPosition,
+      handleGpsWatchError,
+    ]
+  );
+
   const beginTrackingForRoute = useCallback(
     (
       resolvedRoute,
@@ -1412,7 +1522,7 @@ export default function App() {
       persistTrackingSnapshot(session, initialProgress, { force: true });
       const hasInitialAnchor = Boolean(
         (prevFix && Number.isFinite(prevFix.lat) && Number.isFinite(prevFix.lng)) ||
-          (Number.isFinite(session.route?.from?.lat) && Number.isFinite(session.route?.from?.lng))
+        (Number.isFinite(session.route?.from?.lat) && Number.isFinite(session.route?.from?.lng))
       );
       mapApiRef.current?.highlightRoute(session.route, { fit: !hasInitialAnchor, trackingActive: true });
       mapApiRef.current?.setTrackingActive(true);
@@ -1476,7 +1586,7 @@ export default function App() {
 
     let cancelled = false;
     Promise.all([
-      loadSchedules().catch(() => {}),
+      loadSchedules().catch(() => { }),
       needsLazy ? ensureAllLazyData().catch(() => null) : Promise.resolve(null),
     ]).then(([, fullData]) => {
       if (cancelled) return;
@@ -1512,17 +1622,13 @@ export default function App() {
       lastHiddenAtRef.current = null;
       trackingSessionRef.current = restored.session;
       trackingProgressRef.current = restored.progress;
+      // Prioritaskan rute tracking pulihan di atas hash #lin=/#stasiun= lama saat cold-reload.
+      setSelectedLineId(null);
+      setSelectedStationId(null);
       setActiveTrackingSession(restored.session);
       setTrackingProgress(restored.progress);
       persistTrackingSnapshot(restored.session, restored.progress, { force: true });
-      if (navigator.geolocation) {
-        startGpsWatch();
-        navigator.geolocation.getCurrentPosition(
-          applyGpsPosition,
-          handleGpsWatchError,
-          { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
-        );
-      }
+      recenterTrackingMap({ refreshGps: true });
       showToast(`Sesi live tracking dipulihkan (${restored.session.departureTime})`, 3600);
     });
     return () => {
@@ -1536,15 +1642,14 @@ export default function App() {
     ensureAllLazyData,
     clearTrackingSnapshot,
     persistTrackingSnapshot,
-    startGpsWatch,
-    applyGpsPosition,
-    handleGpsWatchError,
+    recenterTrackingMap,
     showToast,
   ]);
 
   // Instant re-sync pasca layar terkunci / pindah aplikasi (visibilitychange & pageshow) + manajemen Wake Lock
   useEffect(() => {
     const handleResume = () => {
+      setIsPageHidden(false);
       const nowMs = Date.now();
       if (nowMs - lastResumeAtRef.current < 500) return;
       lastResumeAtRef.current = nowMs;
@@ -1566,19 +1671,17 @@ export default function App() {
       if (resynced.progress) {
         trackingProgressRef.current = resynced.progress;
         setTrackingProgress(resynced.progress);
-        persistTrackingSnapshot(session, resynced.progress, { force: true });
       }
-      if (navigator.geolocation) {
-        startGpsWatch();
-        navigator.geolocation.getCurrentPosition(
-          applyGpsPosition,
-          handleGpsWatchError,
-          { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
-        );
-      }
+      // Paksa follow aktif & langsung pusatkan peta ke koordinat terakhir sambil mengambil fix GPS baru (high-acc -> fallback).
+      recenterTrackingMap({ refreshGps: true });
     };
 
     const handleHide = () => {
+      setIsPageHidden(true);
+      clearAutoRecenterTimer();
+      cancelResumeGeoRef.current?.();
+      cancelResumeGeoRef.current = null;
+      lastResumeAtRef.current = 0;
       releaseWakeLock();
       const session = trackingSessionRef.current;
       if (!session || session.isSimulation) return;
@@ -1614,13 +1717,53 @@ export default function App() {
     };
   }, [
     data,
+    clearAutoRecenterTimer,
     persistTrackingSnapshot,
-    startGpsWatch,
-    applyGpsPosition,
-    handleGpsWatchError,
+    recenterTrackingMap,
     requestWakeLock,
     releaseWakeLock,
   ]);
+
+  // Auto-recenter 10 detik idle khusus saat live GPS tracking aktif dan tidak terhalang sheet/dialog/popup/background
+  const canAutoRecenter = Boolean(
+    activeTrackingSession &&
+    !activeTrackingSession.isSimulation &&
+    !activeTrackingSession.isFollowingMap &&
+    !trackingProgress?.isArrived &&
+    !isPageHidden &&
+    !(isMobile && sheetOpen) &&
+    !aboutOpen &&
+    !trainSwitchOpen &&
+    !hubTransitPreview &&
+    !mapStyleOpen &&
+    !mapPopupOpen
+  );
+  canAutoRecenterRef.current = canAutoRecenter;
+
+  const scheduleAutoRecenter = useCallback(() => {
+    clearAutoRecenterTimer();
+    if (!canAutoRecenterRef.current) return;
+    autoRecenterTimerRef.current = setTimeout(() => {
+      autoRecenterTimerRef.current = null;
+      if (!canAutoRecenterRef.current) return;
+      recenterTrackingMap({ refreshGps: false });
+    }, AUTO_RECENTER_IDLE_MS);
+  }, [clearAutoRecenterTimer, recenterTrackingMap]);
+
+  useEffect(() => {
+    if (!canAutoRecenter) {
+      clearAutoRecenterTimer();
+      return undefined;
+    }
+    scheduleAutoRecenter();
+    return clearAutoRecenterTimer;
+  }, [canAutoRecenter, scheduleAutoRecenter, clearAutoRecenterTimer]);
+
+  const handleMapUserInteract = useCallback(() => {
+    if (canAutoRecenterRef.current) {
+      scheduleAutoRecenter();
+    }
+  }, [scheduleAutoRecenter]);
 
   const handleStartTracking = useCallback(
     (targetRoute) => {
@@ -1882,7 +2025,7 @@ export default function App() {
       options: [],
     });
 
-    const schedulesTask = loadSchedules().catch(() => {});
+    const schedulesTask = loadSchedules().catch(() => { });
 
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
@@ -2016,7 +2159,7 @@ export default function App() {
     async (stationId, { keepNearby = false } = {}) => {
       const st = stationId ? stationById[stationId] : null;
       if (!st) return;
-      await loadSchedules().catch(() => {});
+      await loadSchedules().catch(() => { });
       setQuickOnboard((prev) => {
         const nearby = keepNearby ? prev.nearbyStations || [] : [];
         const matched = nearby.find((item) => item.station.id === st.id);
@@ -2233,7 +2376,7 @@ export default function App() {
   const handleOpenHubTransit = useCallback(
     async (station) => {
       if (!station) return;
-      await loadSchedules().catch(() => {});
+      await loadSchedules().catch(() => { });
       const currentLineId =
         trackingSessionRef.current?.route?.legs?.find((l) => l.type === "ride")?.line?.id || null;
       const isAtHub = Boolean(trackingProgressRef.current?.quickHubTransit?.station);
@@ -2315,7 +2458,7 @@ export default function App() {
       persistTrackingSnapshot(nextSession, nextProgress, { force: true });
       showToast(
         nextSession.trainAdjustment?.summaryText ||
-          `Jadwal diganti ke keberangkatan ${candidate.departTime}.`,
+        `Jadwal diganti ke keberangkatan ${candidate.departTime}.`,
         3200
       );
     },
@@ -2371,13 +2514,13 @@ export default function App() {
     if (canChangeDest) {
       baseStops =
         Array.isArray(activeTrackingSession.corridorStops) &&
-        activeTrackingSession.corridorStops.length >= (activeTrackingSession.stops?.length || 0)
+          activeTrackingSession.corridorStops.length >= (activeTrackingSession.stops?.length || 0)
           ? activeTrackingSession.corridorStops
           : (activeTrackingSession.stops || []).map((s) => ({
-              station: s.station,
-              time: s.time,
-              relSec: s.relSec,
-            }));
+            station: s.station,
+            time: s.time,
+            relSec: s.relSec,
+          }));
     } else {
       const matchingEntries = (activeTrackingSession.stops || [])
         .map((s, globalIdx) => ({ ...s, globalIdx }))
@@ -2407,11 +2550,11 @@ export default function App() {
         const isCurrentDest = s.station.id === currentDestId;
         const estSec = !isPassed
           ? estimateTrackingStopEtaSec(
-              activeTrackingSession,
-              trackingProgress,
-              globalIdx,
-              canChangeDest ? baseStops : null
-            )
+            activeTrackingSession,
+            trackingProgress,
+            globalIdx,
+            canChangeDest ? baseStops : null
+          )
           : null;
         const etaLabel = Number.isFinite(estSec)
           ? `~${clockOf(((Math.round(estSec) % 86400) + 86400) % 86400)}`
@@ -2470,6 +2613,10 @@ export default function App() {
       navigator.geolocation.clearWatch(watchIdRef.current);
       watchIdRef.current = null;
     }
+    clearAutoRecenterTimer();
+    cancelResumeGeoRef.current?.();
+    cancelResumeGeoRef.current = null;
+    pendingUserLocationRef.current = null;
     releaseWakeLock();
     setKeepScreenOn(false);
     simTrackRef.current = null;
@@ -2494,32 +2641,22 @@ export default function App() {
     setActiveTrackingSession(null);
     setTrackingProgress(null);
     showToast(wasSim ? "Simulasi perjalanan dihentikan" : "Live tracking dihentikan · kembali ke filter jadwal");
-  }, [showToast, clearTrackingSnapshot, releaseWakeLock]);
+  }, [showToast, clearTrackingSnapshot, releaseWakeLock, clearAutoRecenterTimer]);
 
   const handleToggleFollowMap = useCallback(() => {
-    setActiveTrackingSession((prev) => {
-      if (!prev) return null;
-      const nextFollow = !prev.isFollowingMap;
-      if (nextFollow && lastGpsFixRef.current) {
-        const fix = lastGpsFixRef.current;
-        const lowAccuracy =
-          Number.isFinite(fix.accuracy) && fix.accuracy > GPS_LOW_ACCURACY_METERS;
-        const stopWin = resolveTrackingStopWindow(prev, trackingProgressRef.current);
-        const displayPos = !lowAccuracy
-          ? softSnapGpsToRouteSegment(fix, prev.route, stopWin)
-          : { lat: fix.lat, lng: fix.lng, snapped: false };
-        mapApiRef.current?.showUserLocation(displayPos.lat, displayPos.lng, fix.accuracy, {
-          follow: true,
-          lowAccuracy,
-          snapped: displayPos.snapped,
-          ...stopWin,
-        });
-      }
-      const nextSession = { ...prev, isFollowingMap: nextFollow };
+    const session = trackingSessionRef.current;
+    if (!session) return;
+    if (!session.isFollowingMap) {
+      recenterTrackingMap({ refreshGps: false });
+      return;
+    }
+    const nextSession = { ...session, isFollowingMap: false };
+    trackingSessionRef.current = nextSession;
+    setActiveTrackingSession((prev) => (prev ? { ...prev, isFollowingMap: false } : null));
+    if (!nextSession.isSimulation) {
       persistTrackingSnapshot(nextSession, trackingProgressRef.current, { force: true });
-      return nextSession;
-    });
-  }, [persistTrackingSnapshot]);
+    }
+  }, [persistTrackingSnapshot, recenterTrackingMap]);
 
   const mapCallbacksRef = useRef({});
   mapCallbacksRef.current = {
@@ -2530,9 +2667,12 @@ export default function App() {
     onToast: showToast,
     onMapDragStart: () => {
       if (trackingSessionRef.current?.isFollowingMap) {
+        trackingSessionRef.current = { ...trackingSessionRef.current, isFollowingMap: false };
         setActiveTrackingSession((prev) => (prev ? { ...prev, isFollowingMap: false } : null));
       }
     },
+    onMapUserInteract: handleMapUserInteract,
+    onPopupChange: (open) => setMapPopupOpen(Boolean(open)),
   };
 
   useEffect(() => {
@@ -2554,6 +2694,8 @@ export default function App() {
       onSetDest: (id) => mapCallbacksRef.current.onSetDest?.(id),
       onToast: (msg, ms) => mapCallbacksRef.current.onToast?.(msg, ms),
       onMapDragStart: () => mapCallbacksRef.current.onMapDragStart?.(),
+      onMapUserInteract: () => mapCallbacksRef.current.onMapUserInteract?.(),
+      onPopupChange: (open) => mapCallbacksRef.current.onPopupChange?.(open),
       onViewChange: ({ is3D: next3D, bearing }) => {
         const flag = Boolean(next3D);
         setIs3D((prev) => (prev === flag ? prev : flag));
@@ -2573,11 +2715,16 @@ export default function App() {
           api.updateData(dataRef.current);
         }
         api.setBasemap(basemapRef.current);
+        if (pendingUserLocationRef.current) {
+          const pending = pendingUserLocationRef.current;
+          pendingUserLocationRef.current = null;
+          api.showUserLocation(pending.lat, pending.lng, pending.accuracy, pending.opts);
+        }
         setMapReady(true);
 
         const bootHash = location.hash;
         const parsedHash = parseMapHash(bootHash);
-        if (parsedHash) {
+        if (parsedHash && !trackingSessionRef.current) {
           const { key, val } = parsedHash;
           if (key === "lin") {
             if (val.startsWith("nbrt-")) {
@@ -2694,29 +2841,29 @@ export default function App() {
         const anchor =
           freshFix && Number.isFinite(freshFix.lat) && Number.isFinite(freshFix.lng)
             ? {
-                lat: freshFix.lat,
-                lng: freshFix.lng,
-                accuracy: freshFix.accuracy,
-                heading: freshFix.heading ?? null,
-                isFresh: true,
-              }
+              lat: freshFix.lat,
+              lng: freshFix.lng,
+              accuracy: freshFix.accuracy,
+              heading: freshFix.heading ?? null,
+              isFresh: true,
+            }
             : savedCoords && Number.isFinite(savedCoords.lat) && Number.isFinite(savedCoords.lng)
               ? {
-                  lat: savedCoords.lat,
-                  lng: savedCoords.lng,
-                  accuracy: trackingProgressRef.current?.accuracy ?? GPS_LOW_ACCURACY_METERS + 1,
+                lat: savedCoords.lat,
+                lng: savedCoords.lng,
+                accuracy: trackingProgressRef.current?.accuracy ?? GPS_LOW_ACCURACY_METERS + 1,
+                heading: null,
+                isFresh: false,
+              }
+              : Number.isFinite(activeTrackingSession.route?.from?.lat) &&
+                Number.isFinite(activeTrackingSession.route?.from?.lng)
+                ? {
+                  lat: activeTrackingSession.route.from.lat,
+                  lng: activeTrackingSession.route.from.lng,
+                  accuracy: GPS_LOW_ACCURACY_METERS + 1,
                   heading: null,
                   isFresh: false,
                 }
-              : Number.isFinite(activeTrackingSession.route?.from?.lat) &&
-                  Number.isFinite(activeTrackingSession.route?.from?.lng)
-                ? {
-                    lat: activeTrackingSession.route.from.lat,
-                    lng: activeTrackingSession.route.from.lng,
-                    accuracy: GPS_LOW_ACCURACY_METERS + 1,
-                    heading: null,
-                    isFresh: false,
-                  }
                 : null;
         if (anchor) {
           const stopWin = resolveTrackingStopWindow(activeTrackingSession, trackingProgressRef.current);
@@ -2819,7 +2966,7 @@ export default function App() {
           }));
         }
       };
-      const schedTask = loadSchedules().catch(() => {});
+      const schedTask = loadSchedules().catch(() => { });
       if (lazyPromise) {
         Promise.all([lazyPromise.then(() => ensureAllLazyData()), schedTask]).then(([fullData]) =>
           applyRadar(fullData || data)
@@ -2869,7 +3016,7 @@ export default function App() {
         error: "",
       }));
 
-      const schedulesTask = loadSchedules().catch(() => {});
+      const schedulesTask = loadSchedules().catch(() => { });
 
       navigator.geolocation.getCurrentPosition(
         async (pos) => {
@@ -2953,36 +3100,7 @@ export default function App() {
   const handleLocate = (forOrigin = false) => {
     if (!forOrigin && trackingSessionRef.current) {
       // Saat live tracking aktif: pusatkan peta ke posisi terakhir, simpan follow=true, dan segarkan GPS.
-      const session = trackingSessionRef.current;
-      let updatedSession = session;
-      if (!session.isFollowingMap) {
-        updatedSession = { ...session, isFollowingMap: true };
-        trackingSessionRef.current = updatedSession;
-        setActiveTrackingSession((prev) => (prev ? { ...prev, isFollowingMap: true } : null));
-      }
-      if (!updatedSession.isSimulation) {
-        persistTrackingSnapshot(updatedSession, trackingProgressRef.current, { force: true });
-      }
-      const trainCoords = trackingProgressRef.current?.coords || lastGpsFixRef.current;
-      if (trainCoords && Number.isFinite(trainCoords.lat) && Number.isFinite(trainCoords.lng)) {
-        const stopWin = resolveTrackingStopWindow(updatedSession, trackingProgressRef.current);
-        const acc = trackingProgressRef.current?.accuracy ?? lastGpsFixRef.current?.accuracy ?? 30;
-        mapApiRef.current?.showUserLocation(trainCoords.lat, trainCoords.lng, acc, {
-          follow: true,
-          lowAccuracy: !lastGpsFixRef.current || (Number.isFinite(acc) && acc > GPS_LOW_ACCURACY_METERS),
-          snapped: Boolean(trackingProgressRef.current?.coords),
-          trackingActive: true,
-          ...stopWin,
-        });
-      }
-      if (!updatedSession.isSimulation && navigator.geolocation) {
-        startGpsWatch();
-        navigator.geolocation.getCurrentPosition(
-          applyGpsPosition,
-          handleGpsWatchError,
-          { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
-        );
-      }
+      recenterTrackingMap({ refreshGps: true });
       return;
     }
 
@@ -3037,7 +3155,7 @@ export default function App() {
   const handleSelectNearbyRadarStation = useCallback(
     async (stationId) => {
       if (!data || !nearbyRadar.userCoords) return;
-      await loadSchedules().catch(() => {});
+      await loadSchedules().catch(() => { });
       const { lat, lng } = nearbyRadar.userCoords;
       const result = getNearestStationRadar(data, lat, lng, {
         lineById,
@@ -3092,7 +3210,7 @@ export default function App() {
   };
 
   const handleTabChange = (nextTab) => {
-    if (nextTab === "rute") loadSchedules().catch(() => {});
+    if (nextTab === "rute") loadSchedules().catch(() => { });
     setTab(nextTab);
     setSelectedLineId(null);
     setSelectedStationId(null);
@@ -3534,9 +3652,9 @@ export default function App() {
                       setPickedDeparture((prev) =>
                         prev?.originalRoute
                           ? {
-                              departSec: prev.originalRoute.departSec,
-                              arriveSec: prev.originalRoute.arriveSec,
-                            }
+                            departSec: prev.originalRoute.departSec,
+                            arriveSec: prev.originalRoute.arriveSec,
+                          }
                           : null
                       );
                     }}
@@ -3932,8 +4050,24 @@ export default function App() {
           ref={mapContainerRef}
           role="application"
           aria-label="Peta transportasi umum Jakarta"
+          onPointerDown={handleMapUserInteract}
+          onTouchStart={handleMapUserInteract}
           className="isolate z-0 size-full"
         />
+
+        {/* Pill "Pusatkan kembali" khusus desktop saat live tracking aktif dan user menggeser peta */}
+        {activeTrackingSession && !activeTrackingSession.isFollowingMap && (
+          <Button
+            type="button"
+            variant="default"
+            size="sm"
+            onClick={() => recenterTrackingMap({ refreshGps: !activeTrackingSession.isSimulation })}
+            className="hidden h-9 cursor-pointer touch-manipulation items-center gap-1.5 rounded-full px-3.5 text-xs font-bold shadow-lg md:absolute md:top-3 md:left-1/2 md:z-20 md:inline-flex md:-translate-x-1/2"
+          >
+            <Crosshair className="size-3.5 shrink-0" aria-hidden="true" />
+            <span>Pusatkan kembali</span>
+          </Button>
+        )}
 
         {/* Bar Pencarian / Kartu Origin-Destination & Filter Moda Mengambang Khusus Mobile (saat peta tampil penuh) */}
         <div
@@ -3945,10 +4079,10 @@ export default function App() {
             const isActiveTrip = Boolean(activeTrackingSession && trackingProgress);
             const isRoutePreview = Boolean(
               !activeTrackingSession &&
-                originId &&
-                destId &&
-                !quickOnboard.open &&
-                !nearbyRadar.open
+              originId &&
+              destId &&
+              !quickOnboard.open &&
+              !nearbyRadar.open
             );
             const showTopTripCard = isActiveTrip || isRoutePreview;
 
@@ -3994,27 +4128,27 @@ export default function App() {
 
             const destName = isActiveTrip
               ? trackingProgress.destinationStationName ||
-                activeTrackingSession.route.to?.name ||
-                "Tujuan"
+              activeTrackingSession.route.to?.name ||
+              "Tujuan"
               : stationById[destId]?.name || "Tujuan";
             const isArrived = isActiveTrip && Boolean(trackingProgress.isArrived);
             const activeWalkTransfer = isActiveTrip
               ? (() => {
-                  const handoff = trackingProgress.transitHandoff;
-                  if (handoff?.phase !== "at_station") return null;
-                  const tr = activeTrackingSession.transfers?.[handoff.transferIndex];
-                  if (!tr || !tr.alightStation || !tr.boardStation) return null;
-                  if (tr.alightStation.id === tr.boardStation.id) return null;
-                  const passedIdx = trackingProgress.passedStopIndex ?? 0;
-                  if (passedIdx < tr.alightStopIndex || passedIdx > tr.stopIndex) return null;
-                  const walkLeg = (activeTrackingSession.route?.legs || []).find(
-                    (l, idx) => l.type === "walk" && idx > tr.fromLegIndex && idx < tr.toLegIndex
-                  );
-                  return {
-                    hubName: shortTransitHubName(tr.boardStation.name),
-                    walkMinutes: walkLeg?.minutes || 3,
-                  };
-                })()
+                const handoff = trackingProgress.transitHandoff;
+                if (handoff?.phase !== "at_station") return null;
+                const tr = activeTrackingSession.transfers?.[handoff.transferIndex];
+                if (!tr || !tr.alightStation || !tr.boardStation) return null;
+                if (tr.alightStation.id === tr.boardStation.id) return null;
+                const passedIdx = trackingProgress.passedStopIndex ?? 0;
+                if (passedIdx < tr.alightStopIndex || passedIdx > tr.stopIndex) return null;
+                const walkLeg = (activeTrackingSession.route?.legs || []).find(
+                  (l, idx) => l.type === "walk" && idx > tr.fromLegIndex && idx < tr.toLegIndex
+                );
+                return {
+                  hubName: shortTransitHubName(tr.boardStation.name),
+                  walkMinutes: walkLeg?.minutes || 3,
+                };
+              })()
               : null;
             const isTransferWalkPhase =
               isActiveTrip &&
@@ -4024,8 +4158,8 @@ export default function App() {
                   (Boolean(activeWalkTransfer) ||
                     Boolean(
                       hubTransitMeta?.isBusToRail &&
-                        hubTransitMeta?.isAtHub &&
-                        hubTransitMeta?.hasArrivedAtAlightStop
+                      hubTransitMeta?.isAtHub &&
+                      hubTransitMeta?.hasArrivedAtAlightStop
                     ))));
             const walkHubName =
               activeWalkTransfer?.hubName ||
@@ -4056,9 +4190,9 @@ export default function App() {
                   : isStoppedAtStation
                     ? stopStatus.stationName
                     : trackingProgress.nextStop?.stationName ||
-                      trackingProgress.currentStop?.stationName ||
-                      activeTrackingSession.route.from?.name ||
-                      "Asal"
+                    trackingProgress.currentStop?.stationName ||
+                    activeTrackingSession.route.from?.name ||
+                    "Asal"
               : stationById[originId]?.name || "Asal";
 
             const handleTopCardEdit = () => {
@@ -4107,20 +4241,18 @@ export default function App() {
                     )}
                     <div className="min-w-0 flex-1">
                       <span
-                        className={`block text-3xs leading-none ${
-                          isStoppedAtStation
+                        className={`block text-3xs leading-none ${isStoppedAtStation
                             ? "font-bold text-primary"
                             : "font-semibold text-muted-foreground"
-                        }`}
+                          }`}
                       >
                         {topRowLabel}
                       </span>
                       <p
-                        className={`mt-0.5 truncate text-sm leading-snug ${
-                          isStoppedAtStation
+                        className={`mt-0.5 truncate text-sm leading-snug ${isStoppedAtStation
                             ? "font-extrabold text-primary"
                             : "font-bold text-foreground"
-                        }`}
+                          }`}
                       >
                         {topRowText}
                       </p>
@@ -4298,394 +4430,422 @@ export default function App() {
                 handleChangeSimSpeed(nextSpd);
               };
               return (
-                <div
-                  role="region"
-                  aria-label="Kontrol simulasi perjalanan"
-                  className="absolute right-16 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-3 z-20 max-h-[min(56dvh,420px)] max-w-sm space-y-2 overflow-y-auto overscroll-contain rounded-2xl border border-border/80 bg-card/95 px-3 py-2.5 shadow-lg backdrop-blur-md md:top-3 md:right-auto md:bottom-auto md:left-3"
-                >
-                  <button
-                    type="button"
-                    aria-expanded={showHudDetails}
-                    aria-label="Tampilkan detail progres simulasi"
-                    onClick={() => setShowHudDetails((v) => !v)}
-                    className="-mx-1 flex w-[calc(100%+0.5rem)] cursor-pointer items-baseline justify-between gap-2 rounded-xl px-1 py-0.5 text-left transition-colors hover:bg-muted/60"
-                  >
-                    <span className="flex min-w-0 items-center gap-1.5 text-xs font-extrabold text-foreground">
-                      {simState.progress >= 0.999 ? (
-                        <span className="truncate">Tiba · {hudDestName}</span>
-                      ) : simStopStatus.isStoppedAtStation ? (
-                        <>
-                          <span
-                            aria-hidden="true"
-                            className="size-2 shrink-0 rounded-full bg-primary animate-pulse motion-reduce:animate-none"
-                          />
-                          <span className="truncate text-primary">
-                            Berhenti di {simStopStatus.stationName}
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <CornerDownRight
-                            className="size-3 shrink-0 text-muted-foreground"
-                            aria-label="Berikutnya"
-                          />
-                          <span className="truncate">{nextName}</span>
-                        </>
-                      )}
-                    </span>
-                    <span className="flex shrink-0 items-center gap-1 text-2xs font-semibold tabular-nums text-muted-foreground">
-                      <span>
-                        {remCount !== null && remCount > 0 ? `${remCount} ${stopUnitLabel} · ` : ""}
-                        {trackingProgress.etaTime ? `~${trackingProgress.etaTime}` : activeTrackingSession.arriveTime}
-                      </span>
-                      {showHudDetails ? (
-                        <ChevronUp className="size-3.5 shrink-0" aria-hidden="true" />
-                      ) : (
-                        <ChevronDown className="size-3.5 shrink-0" aria-hidden="true" />
-                      )}
-                    </span>
-                  </button>
-
-                  {showHudDetails && (
-                    <div className="space-y-1.5 rounded-xl bg-muted/50 px-2.5 py-2 text-2xs text-muted-foreground">
-                      {scheduleIdentity && (
-                        <p className="truncate font-semibold tabular-nums text-foreground">
-                          {scheduleIdentity}
-                        </p>
-                      )}
-                      <MiniPidsRouteStrip
-                        session={activeTrackingSession}
-                        progress={trackingProgress}
-                        stationById={stationById}
-                        isStoppedAtStation={simStopStatus.isStoppedAtStation}
-                        compact
-                      />
-                    </div>
-                  )}
-
-                  <div className="flex items-center justify-between gap-1.5">
-                    <div className="flex items-center gap-1.5">
-                      <Button
-                        type="button"
-                        variant="default"
-                        size="icon"
-                        aria-label={
-                          simState.playing
-                            ? "Jeda simulasi"
-                            : simState.progress >= 0.999
-                              ? "Putar ulang simulasi"
-                              : "Lanjutkan simulasi"
-                        }
-                        onClick={handleToggleSimPlay}
-                        className="size-10 cursor-pointer touch-manipulation rounded-full md:size-8"
-                      >
-                        {simState.playing ? (
-                          <Pause className="size-3.5" aria-hidden="true" />
-                        ) : (
-                          <Play className="size-3.5" aria-hidden="true" />
-                        )}
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="icon"
-                        disabled={simState.progress >= 0.999}
-                        onClick={handleSkipSimStop}
-                        aria-label="Lompat ke stasiun berikutnya"
-                        className="size-10 cursor-pointer touch-manipulation rounded-full md:size-8"
-                      >
-                        <SkipForward className="size-3.5" aria-hidden="true" />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="xs"
-                        onClick={cycleSpeed}
-                        aria-label={`Kecepatan simulasi ${simState.speed} kali, ketuk untuk ubah`}
-                        className="h-10 min-w-11 cursor-pointer touch-manipulation rounded-full px-2.5 text-xs font-bold tabular-nums md:h-8"
-                      >
-                        {simState.speed}×
-                      </Button>
-                    </div>
+                <div className="pointer-events-none absolute right-16 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-3 z-20 flex max-w-sm flex-col items-start gap-2 md:top-3 md:right-auto md:bottom-auto md:left-3">
+                  {!activeTrackingSession.isFollowingMap && (
                     <Button
                       type="button"
-                      variant="secondary"
-                      size="xs"
-                      onClick={handleStopTracking}
-                      className="h-10 shrink-0 cursor-pointer touch-manipulation rounded-full px-3.5 text-xs font-bold md:h-8"
+                      variant="default"
+                      size="sm"
+                      onClick={() => recenterTrackingMap({ refreshGps: false })}
+                      className="pointer-events-auto h-11 cursor-pointer touch-manipulation gap-1.5 rounded-full px-3.5 text-xs font-bold shadow-lg md:hidden"
                     >
-                      Selesai
+                      <Crosshair className="size-3.5 shrink-0" aria-hidden="true" />
+                      <span>Pusatkan kembali</span>
                     </Button>
+                  )}
+                  <div
+                    role="region"
+                    aria-label="Kontrol simulasi perjalanan"
+                    className="pointer-events-auto max-h-[min(56dvh,420px)] w-full space-y-2 overflow-y-auto overscroll-contain rounded-2xl border border-border/80 bg-card/95 px-3 py-2.5 shadow-lg backdrop-blur-md"
+                  >
+                    <button
+                      type="button"
+                      aria-expanded={showHudDetails}
+                      aria-label="Tampilkan detail progres simulasi"
+                      onClick={() => setShowHudDetails((v) => !v)}
+                      className="-mx-1 flex w-[calc(100%+0.5rem)] cursor-pointer items-baseline justify-between gap-2 rounded-xl px-1 py-0.5 text-left transition-colors hover:bg-muted/60"
+                    >
+                      <span className="flex min-w-0 items-center gap-1.5 text-xs font-extrabold text-foreground">
+                        {simState.progress >= 0.999 ? (
+                          <span className="truncate">Tiba · {hudDestName}</span>
+                        ) : simStopStatus.isStoppedAtStation ? (
+                          <>
+                            <span
+                              aria-hidden="true"
+                              className="size-2 shrink-0 rounded-full bg-primary animate-pulse motion-reduce:animate-none"
+                            />
+                            <span className="truncate text-primary">
+                              Berhenti di {simStopStatus.stationName}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <CornerDownRight
+                              className="size-3 shrink-0 text-muted-foreground"
+                              aria-label="Berikutnya"
+                            />
+                            <span className="truncate">{nextName}</span>
+                          </>
+                        )}
+                      </span>
+                      <span className="flex shrink-0 items-center gap-1 text-2xs font-semibold tabular-nums text-muted-foreground">
+                        <span>
+                          {remCount !== null && remCount > 0 ? `${remCount} ${stopUnitLabel} · ` : ""}
+                          {trackingProgress.etaTime ? `~${trackingProgress.etaTime}` : activeTrackingSession.arriveTime}
+                        </span>
+                        {showHudDetails ? (
+                          <ChevronUp className="size-3.5 shrink-0" aria-hidden="true" />
+                        ) : (
+                          <ChevronDown className="size-3.5 shrink-0" aria-hidden="true" />
+                        )}
+                      </span>
+                    </button>
+
+                    {showHudDetails && (
+                      <div className="space-y-1.5 rounded-xl bg-muted/50 px-2.5 py-2 text-2xs text-muted-foreground">
+                        {scheduleIdentity && (
+                          <p className="truncate font-semibold tabular-nums text-foreground">
+                            {scheduleIdentity}
+                          </p>
+                        )}
+                        <MiniPidsRouteStrip
+                          session={activeTrackingSession}
+                          progress={trackingProgress}
+                          stationById={stationById}
+                          isStoppedAtStation={simStopStatus.isStoppedAtStation}
+                          compact
+                        />
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between gap-1.5">
+                      <div className="flex items-center gap-1.5">
+                        <Button
+                          type="button"
+                          variant="default"
+                          size="icon"
+                          aria-label={
+                            simState.playing
+                              ? "Jeda simulasi"
+                              : simState.progress >= 0.999
+                                ? "Putar ulang simulasi"
+                                : "Lanjutkan simulasi"
+                          }
+                          onClick={handleToggleSimPlay}
+                          className="size-10 cursor-pointer touch-manipulation rounded-full md:size-8"
+                        >
+                          {simState.playing ? (
+                            <Pause className="size-3.5" aria-hidden="true" />
+                          ) : (
+                            <Play className="size-3.5" aria-hidden="true" />
+                          )}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="icon"
+                          disabled={simState.progress >= 0.999}
+                          onClick={handleSkipSimStop}
+                          aria-label="Lompat ke stasiun berikutnya"
+                          className="size-10 cursor-pointer touch-manipulation rounded-full md:size-8"
+                        >
+                          <SkipForward className="size-3.5" aria-hidden="true" />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          onClick={cycleSpeed}
+                          aria-label={`Kecepatan simulasi ${simState.speed} kali, ketuk untuk ubah`}
+                          className="h-10 min-w-11 cursor-pointer touch-manipulation rounded-full px-2.5 text-xs font-bold tabular-nums md:h-8"
+                        >
+                          {simState.speed}×
+                        </Button>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="xs"
+                        onClick={handleStopTracking}
+                        className="h-10 shrink-0 cursor-pointer touch-manipulation rounded-full px-3.5 text-xs font-bold md:h-8"
+                      >
+                        Selesai
+                      </Button>
+                    </div>
                   </div>
                 </div>
               );
             }
 
             return (
-              <div
-                role="region"
-                aria-label="Status live GPS tracking"
-                className="absolute right-16 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-3 z-20 max-h-[min(56dvh,420px)] max-w-sm overflow-y-auto overscroll-contain rounded-3xl border border-border/80 bg-card/95 p-3 shadow-lg backdrop-blur-md md:top-3 md:right-auto md:bottom-auto md:left-3"
-              >
-                {/* Baris 1: Status Live / Tertahan + Arah terminus (ketuk untuk detail teknis & nomor KA) */}
-                <div className="flex items-center justify-between gap-2">
-                  <button
+              <div className="pointer-events-none absolute right-16 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] left-3 z-20 flex max-w-sm flex-col items-start gap-2 md:top-3 md:right-auto md:bottom-auto md:left-3">
+                {!activeTrackingSession.isFollowingMap && (
+                  <Button
                     type="button"
-                    aria-expanded={showHudDetails}
-                    aria-label={
-                      isStalled
-                        ? `Status Tertahan, arah ${hudTerminus}. Ketuk untuk detail.`
-                        : isLowGps
-                          ? `Status Live, sinyal GPS lemah, arah ${hudTerminus}. Ketuk untuk detail.`
-                          : `Status Live, GPS akurat, arah ${hudTerminus}. Ketuk untuk detail.`
-                    }
-                    onClick={() => setShowHudDetails((v) => !v)}
-                    className="-ml-1.5 flex min-h-10 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-xl px-1.5 py-1 text-left text-2xs font-semibold text-muted-foreground transition-colors hover:bg-muted/60 md:min-h-8"
+                    variant="default"
+                    size="sm"
+                    onClick={() => recenterTrackingMap({ refreshGps: true })}
+                    className="pointer-events-auto h-11 cursor-pointer touch-manipulation gap-1.5 rounded-full px-3.5 text-xs font-bold shadow-lg md:hidden"
                   >
-                    <span
-                      className={`size-2 shrink-0 rounded-full ${isLowGps || isStalled
+                    <Crosshair className="size-3.5 shrink-0" aria-hidden="true" />
+                    <span>Pusatkan kembali</span>
+                  </Button>
+                )}
+                <div
+                  role="region"
+                  aria-label="Status live GPS tracking"
+                  className="pointer-events-auto max-h-[min(56dvh,420px)] w-full overflow-y-auto overscroll-contain rounded-3xl border border-border/80 bg-card/95 p-3 shadow-lg backdrop-blur-md"
+                >
+                  {/* Baris 1: Status Live / Tertahan + Arah terminus (ketuk untuk detail teknis & nomor KA) */}
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      aria-expanded={showHudDetails}
+                      aria-label={
+                        isStalled
+                          ? `Status Tertahan, arah ${hudTerminus}. Ketuk untuk detail.`
+                          : isLowGps
+                            ? `Status Live, sinyal GPS lemah, arah ${hudTerminus}. Ketuk untuk detail.`
+                            : `Status Live, GPS akurat, arah ${hudTerminus}. Ketuk untuk detail.`
+                      }
+                      onClick={() => setShowHudDetails((v) => !v)}
+                      className="-ml-1.5 flex min-h-10 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-xl px-1.5 py-1 text-left text-2xs font-semibold text-muted-foreground transition-colors hover:bg-muted/60 md:min-h-8"
+                    >
+                      <span
+                        className={`size-2 shrink-0 rounded-full ${isLowGps || isStalled
                           ? "bg-status-warn"
                           : "bg-status-live animate-pulse motion-reduce:animate-none"
-                        }`}
-                      aria-hidden="true"
-                    />
-                    <span
-                      className={`shrink-0 font-bold ${isStalled ? "text-status-warn" : "text-foreground"}`}
-                    >
-                      {isStalled ? "Tertahan" : "Live"}
-                    </span>
-                    <span className="min-w-0 truncate">· Arah {hudTerminus}</span>
-                    {showHudDetails ? (
-                      <ChevronUp className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                    ) : (
-                      <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                    )}
-                  </button>
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    {!trackingProgress.isArrived && (
+                          }`}
+                        aria-hidden="true"
+                      />
+                      <span
+                        className={`shrink-0 font-bold ${isStalled ? "text-status-warn" : "text-foreground"}`}
+                      >
+                        {isStalled ? "Tertahan" : "Live"}
+                      </span>
+                      <span className="min-w-0 truncate">· Arah {hudTerminus}</span>
+                      {showHudDetails ? (
+                        <ChevronUp className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                      ) : (
+                        <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                      )}
+                    </button>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {!trackingProgress.isArrived && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          aria-label="Ubah tujuan atau arah"
+                          title="Ubah tujuan atau arah"
+                          onClick={() => setTrainSwitchOpen(true)}
+                          className="hidden shrink-0 cursor-pointer touch-manipulation rounded-full px-2.5 text-2xs font-semibold md:inline-flex md:h-7"
+                        >
+                          <ArrowLeftRight className="size-3" aria-hidden="true" />
+                          <span>Ubah</span>
+                        </Button>
+                      )}
                       <Button
                         type="button"
-                        variant="outline"
+                        variant="secondary"
                         size="xs"
-                        aria-label="Ubah tujuan atau arah"
-                        title="Ubah tujuan atau arah"
-                        onClick={() => setTrainSwitchOpen(true)}
-                        className="hidden shrink-0 cursor-pointer touch-manipulation rounded-full px-2.5 text-2xs font-semibold md:inline-flex md:h-7"
+                        onClick={handleStopTracking}
+                        className="min-h-10 shrink-0 cursor-pointer touch-manipulation rounded-full px-3 text-2xs font-semibold md:h-7 md:min-h-0 md:px-2.5"
                       >
-                        <ArrowLeftRight className="size-3" aria-hidden="true" />
-                        <span>Ubah</span>
+                        Selesai
                       </Button>
-                    )}
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="xs"
-                      onClick={handleStopTracking}
-                      className="min-h-10 shrink-0 cursor-pointer touch-manipulation rounded-full px-3 text-2xs font-semibold md:h-7 md:min-h-0 md:px-2.5"
-                    >
-                      Selesai
-                    </Button>
+                    </div>
                   </div>
-                </div>
 
-                {isStalled && trackingProgress.stallStatusLabel ? (
-                  <p className="mt-1 text-2xs font-semibold tabular-nums text-status-warn">
-                    {trackingProgress.stallStatusLabel} · ETA diperbarui otomatis
-                  </p>
-                ) : trackingProgress.delayStatusLabel ? (
-                  <p
-                    className={`mt-1 text-2xs font-semibold tabular-nums ${trackingProgress.delayOffsetMinutes > 0
+                  {isStalled && trackingProgress.stallStatusLabel ? (
+                    <p className="mt-1 text-2xs font-semibold tabular-nums text-status-warn">
+                      {trackingProgress.stallStatusLabel} · ETA diperbarui otomatis
+                    </p>
+                  ) : trackingProgress.delayStatusLabel ? (
+                    <p
+                      className={`mt-1 text-2xs font-semibold tabular-nums ${trackingProgress.delayOffsetMinutes > 0
                         ? "text-status-warn"
                         : "text-status-live"
-                      }`}
-                  >
-                    {trackingProgress.delayStatusLabel}
-                  </p>
-                ) : activeTrackingSession.trainAdjustment?.summaryText ? (
-                  <p className="mt-1 truncate text-2xs font-semibold text-primary">
-                    {activeTrackingSession.trainAdjustment.summaryText}
-                  </p>
-                ) : null}
+                        }`}
+                    >
+                      {trackingProgress.delayStatusLabel}
+                    </p>
+                  ) : activeTrackingSession.trainAdjustment?.summaryText ? (
+                    <p className="mt-1 truncate text-2xs font-semibold text-primary">
+                      {activeTrackingSession.trainAdjustment.summaryText}
+                    </p>
+                  ) : null}
 
-                {trackingProgress.shortTurnWarning && (
-                  <p className="mt-1 text-2xs font-semibold leading-snug text-status-warn">
-                    {trackingProgress.shortTurnWarning}
-                  </p>
-                )}
+                  {trackingProgress.shortTurnWarning && (
+                    <p className="mt-1 text-2xs font-semibold leading-snug text-status-warn">
+                      {trackingProgress.shortTurnWarning}
+                    </p>
+                  )}
 
-                {showHudDetails && (
-                  <div className="mt-2 space-y-2 rounded-2xl bg-muted/50 px-3 py-2 text-2xs text-muted-foreground">
-                    <div className="space-y-1">
-                      <p className="flex min-w-0 items-center gap-1.5 font-medium tabular-nums text-foreground">
-                        <span
-                          className={`size-1.5 shrink-0 rounded-full ${isLowGps || isStaleGps || isStalled ? "bg-status-warn" : "bg-status-live"
-                            }`}
-                          aria-hidden="true"
-                        />
-                        <span className="truncate">
-                          {isLowGps
-                            ? "Sinyal GPS lemah · progres dipertahankan"
-                            : isStaleGps
-                              ? "Sinyal GPS tertunda · menunggu pembaruan"
-                              : isStalled
-                                ? `${trackingProgress.stallStatusLabel || "Tertahan"} · di luar ${stopUnitLabel}`
-                                : `GPS akurat${trackingProgress.speedLabel
-                                  ? ` · ${trackingProgress.speedLabel}`
-                                  : ""
-                                }`}
-                        </span>
-                      </p>
-                      {scheduleIdentity && (
-                        <p className="truncate font-semibold tabular-nums text-foreground">
-                          {scheduleIdentity}
-                        </p>
-                      )}
-                      <p className="truncate tabular-nums">
-                        {activeTrackingSession.route.from?.name}{" "}
-                        {activeTrackingSession.departureTime} → {hudDestName}{" "}
-                        {activeTrackingSession.arriveTime}
-                      </p>
-                    </div>
-                    <MiniPidsRouteStrip
-                      session={activeTrackingSession}
-                      progress={trackingProgress}
-                      stationById={stationById}
-                      isStoppedAtStation={
-                        getTrackingStopStatus(activeTrackingSession, trackingProgress, simState)
-                          .isStoppedAtStation
-                      }
-                      compact
-                    />
-                  </div>
-                )}
-
-                {/* Baris 2: Pemberhentian berikutnya + ringkasan ETA */}
-                <div className="mt-2">
-                  {trackingProgress.isArrived ? (
-                    <div className="flex items-baseline justify-between gap-2">
-                      <p className="min-w-0 truncate text-sm font-extrabold text-foreground">
-                        Tiba di {hudDestName}
-                      </p>
-                      <span className="shrink-0 text-xs font-bold tabular-nums text-primary">
-                        {trackingProgress.etaTime}
-                      </span>
-                    </div>
-                  ) : (() => {
-                    const hudNextStopName =
-                      trackingProgress.nextStop?.stationName ||
-                      trackingProgress.currentStop?.stationName ||
-                      null;
-                    return (
-                      <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 tabular-nums">
-                        <span className="flex min-w-0 items-baseline gap-1 text-xs font-extrabold text-primary">
-                          {hudNextStopName && (
-                            <span className="truncate text-foreground">{hudNextStopName}</span>
-                          )}
-                          <span className="shrink-0">
-                            {hudNextStopName ? "· " : ""}Tiba ~
-                            {trackingProgress.nextStopEtaTime || trackingProgress.etaTime}
+                  {showHudDetails && (
+                    <div className="mt-2 space-y-2 rounded-2xl bg-muted/50 px-3 py-2 text-2xs text-muted-foreground">
+                      <div className="space-y-1">
+                        <p className="flex min-w-0 items-center gap-1.5 font-medium tabular-nums text-foreground">
+                          <span
+                            className={`size-1.5 shrink-0 rounded-full ${isLowGps || isStaleGps || isStalled ? "bg-status-warn" : "bg-status-live"
+                              }`}
+                            aria-hidden="true"
+                          />
+                          <span className="truncate">
+                            {isLowGps
+                              ? "Sinyal GPS lemah · progres dipertahankan"
+                              : isStaleGps
+                                ? "Sinyal GPS tertunda · menunggu pembaruan"
+                                : isStalled
+                                  ? `${trackingProgress.stallStatusLabel || "Tertahan"} · di luar ${stopUnitLabel}`
+                                  : `GPS akurat${trackingProgress.speedLabel
+                                    ? ` · ${trackingProgress.speedLabel}`
+                                    : ""
+                                  }`}
                           </span>
-                          {Number.isFinite(trackingProgress.nextStopRemainingMinutes) && (
-                            <span className="shrink-0 text-2xs font-semibold text-muted-foreground">
-                              · {trackingProgress.nextStopRemainingMinutes} mnt
-                            </span>
-                          )}
-                        </span>
-                        <span className="shrink-0 text-2xs font-semibold text-muted-foreground">
-                          {trackingProgress.remainingStops} {stopUnitLabel} ·{" "}
-                          <span className="text-foreground">Tiba ~{trackingProgress.etaTime}</span>
-                        </span>
+                        </p>
+                        {scheduleIdentity && (
+                          <p className="truncate font-semibold tabular-nums text-foreground">
+                            {scheduleIdentity}
+                          </p>
+                        )}
+                        <p className="truncate tabular-nums">
+                          {activeTrackingSession.route.from?.name}{" "}
+                          {activeTrackingSession.departureTime} → {hudDestName}{" "}
+                          {activeTrackingSession.arriveTime}
+                        </p>
                       </div>
-                    );
-                  })()}
-                </div>
-
-                {/* Pilihan kereta lanjutan terdekat (multi-leg) dalam 1 daftar terpadu tanpa kotak bertumpuk */}
-                {!trackingProgress.isArrived &&
-                  !hudTransitConfirmed &&
-                  hudTransferIdx !== null &&
-                  transitHandoffDepartures.length > 0 && (
-                    <div className="mt-2.5 border-t border-border/60 pt-2">
-                      <span className="mb-1.5 flex min-w-0 items-center gap-1 text-2xs font-semibold leading-snug text-muted-foreground tabular-nums">
-                        <Repeat className="size-3 shrink-0 text-primary" aria-label="Lanjutan" />
-                        <span className="truncate">
-                          {shortTransitHubName(hudTransitName)}
-                          {hudHandoff?.phase !== "at_station" && hudPreview?.arrivalTime
-                            ? ` · ~${hudPreview.arrivalTime}`
-                            : ""}
-                        </span>
-                      </span>
-                      <div className="divide-y divide-border/50 overflow-hidden rounded-xl border border-border/60 bg-muted/35">
-                        {transitHandoffDepartures.slice(0, 2).map((dep) => {
-                          const depLine =
-                            activeTrackingSession.transfers?.[hudTransferIdx]?.nextLeg?.line || null;
-                          return (
-                            <button
-                              key={dep.id}
-                              type="button"
-                              onClick={() => handleConfirmTransitHandoff(hudTransferIdx, dep)}
-                              className="flex min-h-10 w-full cursor-pointer touch-manipulation items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-muted/80 md:min-h-9"
-                            >
-                              <span className="flex min-w-0 items-center gap-1.5">
-                                {depLine && (
-                                  <ModeRingBadge
-                                    mode={depLine.mode || "krl"}
-                                    line={depLine}
-                                    size="xs"
-                                  />
-                                )}
-                                <span className="truncate font-semibold text-foreground">
-                                  {dep.dest || hudPreview?.dest || "Lanjutan"}
-                                </span>
-                                {dep.trainId && (
-                                  <span className="shrink-0 text-2xs font-medium tabular-nums text-muted-foreground">
-                                    KA {dep.trainId}
-                                  </span>
-                                )}
-                              </span>
-                              <span className="shrink-0 font-bold tabular-nums text-primary">
-                                {dep.departTime}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
+                      <MiniPidsRouteStrip
+                        session={activeTrackingSession}
+                        progress={trackingProgress}
+                        stationById={stationById}
+                        isStoppedAtStation={
+                          getTrackingStopStatus(activeTrackingSession, trackingProgress, simState)
+                            .isStoppedAtStation
+                        }
+                        compact
+                      />
                     </div>
                   )}
 
-                {/* Status konfirmasi leg lanjutan */}
-                {!trackingProgress.isArrived && hudTransitConfirmed && hudHandoff?.statusText && (
-                  <p className="mt-2 border-t border-border/60 pt-2 text-2xs font-semibold text-primary">
-                    {hudHandoff.statusText}
-                  </p>
-                )}
+                  {/* Baris 2: Pemberhentian berikutnya + ringkasan ETA */}
+                  <div className="mt-2">
+                    {trackingProgress.isArrived ? (
+                      <div className="flex items-baseline justify-between gap-2">
+                        <p className="min-w-0 truncate text-sm font-extrabold text-foreground">
+                          Tiba di {hudDestName}
+                        </p>
+                        <span className="shrink-0 text-xs font-bold tabular-nums text-primary">
+                          {trackingProgress.etaTime}
+                        </span>
+                      </div>
+                    ) : (() => {
+                      const hudNextStopName =
+                        trackingProgress.nextStop?.stationName ||
+                        trackingProgress.currentStop?.stationName ||
+                        null;
+                      return (
+                        <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 tabular-nums">
+                          <span className="flex min-w-0 items-baseline gap-1 text-xs font-extrabold text-primary">
+                            {hudNextStopName && (
+                              <span className="truncate text-foreground">{hudNextStopName}</span>
+                            )}
+                            <span className="shrink-0">
+                              {hudNextStopName ? "· " : ""}Tiba ~
+                              {trackingProgress.nextStopEtaTime || trackingProgress.etaTime}
+                            </span>
+                            {Number.isFinite(trackingProgress.nextStopRemainingMinutes) && (
+                              <span className="shrink-0 text-2xs font-semibold text-muted-foreground">
+                                · {trackingProgress.nextStopRemainingMinutes} mnt
+                              </span>
+                            )}
+                          </span>
+                          <span className="shrink-0 text-2xs font-semibold text-muted-foreground">
+                            {trackingProgress.remainingStops} {stopUnitLabel} ·{" "}
+                            <span className="text-foreground">Tiba ~{trackingProgress.etaTime}</span>
+                          </span>
+                        </div>
+                      );
+                    })()}
+                  </div>
 
-                {/* Pilihan kereta lanjutan terdekat di hub (Quick Onboard) 1 kartu swipe horizontal per moda/line */}
-                {!trackingProgress.isArrived && !hudHandoff && hubTransitStation && (() => {
-                  const busToRailArrTime = hubTransitMeta?.arrivalTime || hudPreview?.arrivalTime || "";
-                  const busToRailWalkMin = hubTransitMeta?.isBusToRail
-                    ? hubTransitMeta.walkMinutes || 3
-                    : null;
-                  const resolvedArrivalTime = hubTransitMeta?.isBusToRail
-                    ? !hubTransitMeta.isAtHub && busToRailArrTime
-                      ? busToRailArrTime
-                      : null
-                    : !trackingProgress.quickHubTransit
-                      ? hudPreview?.arrivalTime || null
+                  {/* Pilihan kereta lanjutan terdekat (multi-leg) dalam 1 daftar terpadu tanpa kotak bertumpuk */}
+                  {!trackingProgress.isArrived &&
+                    !hudTransitConfirmed &&
+                    hudTransferIdx !== null &&
+                    transitHandoffDepartures.length > 0 && (
+                      <div className="mt-2.5 border-t border-border/60 pt-2">
+                        <span className="mb-1.5 flex min-w-0 items-center gap-1 text-2xs font-semibold leading-snug text-muted-foreground tabular-nums">
+                          <Repeat className="size-3 shrink-0 text-primary" aria-label="Lanjutan" />
+                          <span className="truncate">
+                            {shortTransitHubName(hudTransitName)}
+                            {hudHandoff?.phase !== "at_station" && hudPreview?.arrivalTime
+                              ? ` · ~${hudPreview.arrivalTime}`
+                              : ""}
+                          </span>
+                        </span>
+                        <div className="divide-y divide-border/50 overflow-hidden rounded-xl border border-border/60 bg-muted/35">
+                          {transitHandoffDepartures.slice(0, 2).map((dep) => {
+                            const depLine =
+                              activeTrackingSession.transfers?.[hudTransferIdx]?.nextLeg?.line || null;
+                            return (
+                              <button
+                                key={dep.id}
+                                type="button"
+                                onClick={() => handleConfirmTransitHandoff(hudTransferIdx, dep)}
+                                className="flex min-h-10 w-full cursor-pointer touch-manipulation items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-muted/80 md:min-h-9"
+                              >
+                                <span className="flex min-w-0 items-center gap-1.5">
+                                  {depLine && (
+                                    <ModeRingBadge
+                                      mode={depLine.mode || "krl"}
+                                      line={depLine}
+                                      size="xs"
+                                    />
+                                  )}
+                                  <span className="truncate font-semibold text-foreground">
+                                    {dep.dest || hudPreview?.dest || "Lanjutan"}
+                                  </span>
+                                  {dep.trainId && (
+                                    <span className="shrink-0 text-2xs font-medium tabular-nums text-muted-foreground">
+                                      KA {dep.trainId}
+                                    </span>
+                                  )}
+                                </span>
+                                <span className="shrink-0 font-bold tabular-nums text-primary">
+                                  {dep.departTime}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                  {/* Status konfirmasi leg lanjutan */}
+                  {!trackingProgress.isArrived && hudTransitConfirmed && hudHandoff?.statusText && (
+                    <p className="mt-2 border-t border-border/60 pt-2 text-2xs font-semibold text-primary">
+                      {hudHandoff.statusText}
+                    </p>
+                  )}
+
+                  {/* Pilihan kereta lanjutan terdekat di hub (Quick Onboard) 1 kartu swipe horizontal per moda/line */}
+                  {!trackingProgress.isArrived && !hudHandoff && hubTransitStation && (() => {
+                    const busToRailArrTime = hubTransitMeta?.arrivalTime || hudPreview?.arrivalTime || "";
+                    const busToRailWalkMin = hubTransitMeta?.isBusToRail
+                      ? hubTransitMeta.walkMinutes || 3
                       : null;
-                  return (
-                    <HubTransitSwipeCard
-                      station={hubTransitStation}
-                      arrivalTime={resolvedArrivalTime}
-                      walkMinutes={busToRailWalkMin}
-                      showCatchStatus={Boolean(hubTransitMeta?.isBusToRail)}
-                      groups={hubTransitGroups}
-                      onSelectOption={handlePreviewHubTransitOption}
-                      onOpenMore={handleOpenHubTransit}
-                      compact
-                    />
-                  );
-                })()}
+                    const resolvedArrivalTime = hubTransitMeta?.isBusToRail
+                      ? !hubTransitMeta.isAtHub && busToRailArrTime
+                        ? busToRailArrTime
+                        : null
+                      : !trackingProgress.quickHubTransit
+                        ? hudPreview?.arrivalTime || null
+                        : null;
+                    return (
+                      <HubTransitSwipeCard
+                        station={hubTransitStation}
+                        arrivalTime={resolvedArrivalTime}
+                        walkMinutes={busToRailWalkMin}
+                        showCatchStatus={Boolean(hubTransitMeta?.isBusToRail)}
+                        groups={hubTransitGroups}
+                        onSelectOption={handlePreviewHubTransitOption}
+                        onOpenMore={handleOpenHubTransit}
+                        compact
+                      />
+                    );
+                  })()}
+                </div>
               </div>
             );
           })()}
@@ -4778,38 +4938,43 @@ export default function App() {
           >
             <div className="space-y-3.5">
               {/* Bagian 1: Gaya Peta (paling sering diubah) */}
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-foreground">Gaya peta</span>
-                <div className="flex items-center gap-1.5">
-                  <Select value={basemap} onValueChange={setBasemap}>
-                    <SelectTrigger
-                      size="sm"
-                      aria-label="Pilih gaya basemap"
-                      className="w-36 rounded-xl bg-background text-xs"
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-foreground">Gaya peta</span>
+                  <div className="flex items-center gap-1.5">
+                    <Select value={basemap} onValueChange={setBasemap}>
+                      <SelectTrigger
+                        size="sm"
+                        aria-label="Pilih gaya basemap"
+                        className="w-36 rounded-xl bg-background text-xs"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent position="popper" className="z-50">
+                        <SelectItem value="light">Terang</SelectItem>
+                        <SelectItem value="dark">Gelap</SelectItem>
+                        <SelectItem value="positron">Kalem</SelectItem>
+                        <SelectItem value="bright">Cerah</SelectItem>
+                        <SelectItem value="liberty">Modern</SelectItem>
+                        <SelectItem value="dark3d">Malam</SelectItem>
+                        <SelectItem value="osm">OpenStreetMap (2D)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="Tutup gaya peta dan legenda"
+                      onClick={() => setMapStyleOpen(false)}
+                      className="size-9 shrink-0 cursor-pointer touch-manipulation rounded-full text-muted-foreground hover:text-foreground md:size-8"
                     >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent position="popper" className="z-50">
-                      <SelectItem value="light">Terang</SelectItem>
-                      <SelectItem value="dark">Gelap</SelectItem>
-                      <SelectItem value="positron">Kalem (3D)</SelectItem>
-                      <SelectItem value="bright">Cerah (3D)</SelectItem>
-                      <SelectItem value="liberty">Modern (3D)</SelectItem>
-                      <SelectItem value="dark3d">Gelap (3D)</SelectItem>
-                      <SelectItem value="osm">OpenStreetMap</SelectItem>
-                    </SelectContent>
-                  </Select>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Tutup gaya peta dan legenda"
-                    onClick={() => setMapStyleOpen(false)}
-                    className="size-9 shrink-0 cursor-pointer touch-manipulation rounded-full text-muted-foreground hover:text-foreground md:size-8"
-                  >
-                    <X className="size-4 md:size-3.5" aria-hidden="true" />
-                  </Button>
+                      <X className="size-4 md:size-3.5" aria-hidden="true" />
+                    </Button>
+                  </div>
                 </div>
+                <p className="text-2xs leading-snug text-muted-foreground">
+                  Gaya vektor mendukung gedung 3D lewat tombol 3D (OpenStreetMap hanya 2D).
+                </p>
               </div>
 
               <Separator />
@@ -4959,9 +5124,8 @@ export default function App() {
               aria-pressed={quickOnboard.open}
               disabled={quickOnboard.locating}
               onClick={handleToggleQuickOnboard}
-              className={`h-11 w-11 cursor-pointer touch-manipulation rounded-full border border-primary bg-primary text-primary-foreground shadow-md backdrop-blur-md hover:bg-primary/90 md:size-10 ${
-                quickOnboard.open ? "ring-2 ring-primary/40 ring-offset-2 ring-offset-background" : ""
-              }`}
+              className={`h-11 w-11 cursor-pointer touch-manipulation rounded-full border border-primary bg-primary text-primary-foreground shadow-md backdrop-blur-md hover:bg-primary/90 md:size-10 ${quickOnboard.open ? "ring-2 ring-primary/40 ring-offset-2 ring-offset-background" : ""
+                }`}
             >
               <Navigation
                 className={`size-4 fill-current ${quickOnboard.locating ? "animate-pulse" : ""}`}
@@ -4992,13 +5156,12 @@ export default function App() {
             aria-pressed={activeTrackingSession ? activeTrackingSession.isFollowingMap : nearbyRadar.open}
             disabled={locating || (!activeTrackingSession && nearbyRadar.locating)}
             onClick={() => handleLocate(false)}
-            className={`h-11 w-11 cursor-pointer touch-manipulation rounded-2xl border shadow-md backdrop-blur-md md:size-10 md:rounded-xl ${
-              activeTrackingSession && activeTrackingSession.isFollowingMap
+            className={`h-11 w-11 cursor-pointer touch-manipulation rounded-2xl border shadow-md backdrop-blur-md md:size-10 md:rounded-xl ${activeTrackingSession && activeTrackingSession.isFollowingMap
                 ? "border-primary bg-primary text-primary-foreground hover:bg-primary/90"
                 : !activeTrackingSession && nearbyRadar.open
                   ? "border-primary bg-accent text-primary ring-2 ring-primary/25 hover:bg-accent/90"
                   : "border-border/80 bg-card/95 text-foreground hover:bg-muted dark:hover:bg-muted"
-            }`}
+              }`}
           >
             <Crosshair
               className={`size-4 ${locating || (!activeTrackingSession && nearbyRadar.locating) ? "animate-spin" : ""}`}
@@ -5022,8 +5185,8 @@ export default function App() {
             }
             onClick={handleToggleKeepScreenOn}
             className={`relative h-11 w-11 cursor-pointer touch-manipulation rounded-2xl border shadow-md backdrop-blur-md md:size-10 md:rounded-xl ${keepScreenOn
-                ? "border-primary bg-primary text-primary-foreground hover:bg-primary/90"
-                : "border-border/80 bg-card/95 text-foreground hover:bg-muted dark:hover:bg-muted"
+              ? "border-primary bg-primary text-primary-foreground hover:bg-primary/90"
+              : "border-border/80 bg-card/95 text-foreground hover:bg-muted dark:hover:bg-muted"
               }`}
           >
             <Lightbulb className="size-4" aria-hidden="true" />
@@ -5071,10 +5234,16 @@ export default function App() {
               aria-pressed={is3D}
               title={is3D ? "Kembali ke tampilan 2D" : "Ubah ke tampilan 3D"}
               aria-label={is3D ? "Kembali ke tampilan 2D" : "Ubah ke tampilan 3D"}
-              onClick={() => mapApiRef.current?.set3D(!is3D)}
+              onClick={() => {
+                const next3D = !is3D;
+                if (next3D && basemap === "osm") {
+                  showToast("Gaya OpenStreetMap tidak mendukung gedung 3D");
+                }
+                mapApiRef.current?.set3D(next3D);
+              }}
               className={`size-11 cursor-pointer rounded-none text-xs font-extrabold tracking-tight md:size-10 ${is3D
-                  ? "bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground"
-                  : "text-foreground hover:bg-muted dark:hover:bg-muted"
+                ? "bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground"
+                : "text-foreground hover:bg-muted dark:hover:bg-muted"
                 }`}
             >
               {is3D ? "2D" : "3D"}
@@ -5117,11 +5286,10 @@ export default function App() {
                   return next;
                 });
               }}
-              className={`size-11 cursor-pointer rounded-none md:size-10 ${
-                mapStyleOpen
+              className={`size-11 cursor-pointer rounded-none md:size-10 ${mapStyleOpen
                   ? "bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground"
                   : "text-foreground hover:bg-muted dark:hover:bg-muted"
-              }`}
+                }`}
             >
               <Layers className="size-4" aria-hidden="true" />
             </Button>
@@ -5236,9 +5404,8 @@ export default function App() {
                         type="button"
                         aria-pressed={cand.isCurrentTrain}
                         onClick={() => handleSelectTrackingTrainCandidate(cand)}
-                        className={`flex min-h-11 w-full cursor-pointer touch-manipulation items-center justify-between gap-2.5 px-3 py-2 text-left transition-colors ${
-                          cand.isCurrentTrain ? "bg-primary/10" : "hover:bg-muted/60"
-                        }`}
+                        className={`flex min-h-11 w-full cursor-pointer touch-manipulation items-center justify-between gap-2.5 px-3 py-2 text-left transition-colors ${cand.isCurrentTrain ? "bg-primary/10" : "hover:bg-muted/60"
+                          }`}
                       >
                         <span className="flex min-w-0 items-center gap-2.5">
                           <span className="shrink-0 text-xs font-extrabold tabular-nums text-primary">
@@ -5272,11 +5439,10 @@ export default function App() {
                         </span>
                         <span className="flex shrink-0 items-center gap-1">
                           <span
-                            className={`rounded-md px-1.5 py-0.5 text-3xs font-bold tabular-nums ${
-                              cand.deltaMinutes >= 0 && cand.deltaMinutes <= 6
+                            className={`rounded-md px-1.5 py-0.5 text-3xs font-bold tabular-nums ${cand.deltaMinutes >= 0 && cand.deltaMinutes <= 6
                                 ? "bg-accent text-accent-foreground"
                                 : "bg-muted text-muted-foreground"
-                            }`}
+                              }`}
                           >
                             {deltaLabel}
                           </span>
@@ -5303,9 +5469,8 @@ export default function App() {
                       type="button"
                       aria-pressed={opt.isActive}
                       onClick={() => handleSelectTrackingBranch(opt)}
-                      className={`flex min-h-11 w-full cursor-pointer touch-manipulation items-center justify-between gap-2.5 px-3 py-2 text-left transition-colors ${
-                        opt.isActive ? "bg-primary/10" : "hover:bg-muted/60"
-                      }`}
+                      className={`flex min-h-11 w-full cursor-pointer touch-manipulation items-center justify-between gap-2.5 px-3 py-2 text-left transition-colors ${opt.isActive ? "bg-primary/10" : "hover:bg-muted/60"
+                        }`}
                     >
                       <span className="flex min-w-0 items-center gap-2.5">
                         {opt.line && (
@@ -5374,33 +5539,30 @@ export default function App() {
                             onClick={() =>
                               !disabled && handleChangeTrackingDestination(item.station.id)
                             }
-                            className={`flex min-h-11 w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left text-xs transition-colors md:min-h-10 ${
-                              item.isPassed
+                            className={`flex min-h-11 w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left text-xs transition-colors md:min-h-10 ${item.isPassed
                                 ? "cursor-default opacity-50"
                                 : item.isCurrentDest
                                   ? "cursor-pointer bg-primary/10 font-bold text-foreground"
                                   : editModalTimeline.canChangeDest
                                     ? "cursor-pointer touch-manipulation hover:bg-muted/70"
                                     : "cursor-default"
-                            }`}
+                              }`}
                           >
                             <span className="relative flex w-8 shrink-0 items-center justify-center self-stretch">
                               {!isFirst && (
                                 <span
                                   aria-hidden="true"
-                                  className={`absolute top-0 bottom-1/2 w-[2.5px] rounded-full ${
-                                    item.isPassed ? "bg-border" : `opacity-70 ${vis.bgClass}`
-                                  }`}
+                                  className={`absolute top-0 bottom-1/2 w-[2.5px] rounded-full ${item.isPassed ? "bg-border" : `opacity-70 ${vis.bgClass}`
+                                    }`}
                                 />
                               )}
                               {!isLast && (
                                 <span
                                   aria-hidden="true"
-                                  className={`absolute top-1/2 bottom-0 w-[2.5px] rounded-full ${
-                                    item.isPassed && !item.isCurrentPosition
+                                  className={`absolute top-1/2 bottom-0 w-[2.5px] rounded-full ${item.isPassed && !item.isCurrentPosition
                                       ? "bg-border"
                                       : `opacity-70 ${vis.bgClass}`
-                                  }`}
+                                    }`}
                                 />
                               )}
                               {primaryCode ? (
@@ -5416,22 +5578,20 @@ export default function App() {
                               ) : (
                                 <span
                                   aria-hidden="true"
-                                  className={`relative z-10 size-2.5 rounded-full border-2 bg-card ${
-                                    item.isPassed ? "border-muted-foreground/50" : vis.borderClass
-                                  }`}
+                                  className={`relative z-10 size-2.5 rounded-full border-2 bg-card ${item.isPassed ? "border-muted-foreground/50" : vis.borderClass
+                                    }`}
                                 />
                               )}
                             </span>
 
                             <span className="min-w-0 flex-1">
                               <span
-                                className={`block truncate ${
-                                  item.isCurrentDest || item.isCurrentPosition
+                                className={`block truncate ${item.isCurrentDest || item.isCurrentPosition
                                     ? "font-bold text-foreground"
                                     : item.isPassed
                                       ? "font-medium text-muted-foreground"
                                       : "font-medium text-foreground"
-                                }`}
+                                  }`}
                               >
                                 {item.station.name}
                               </span>
@@ -5455,13 +5615,12 @@ export default function App() {
                             )}
 
                             <span
-                              className={`shrink-0 text-xs tabular-nums ${
-                                item.isPassed
+                              className={`shrink-0 text-xs tabular-nums ${item.isPassed
                                   ? "text-muted-foreground"
                                   : item.isCurrentDest
                                     ? "font-bold text-primary"
                                     : "font-semibold text-muted-foreground"
-                              }`}
+                                }`}
                             >
                               {item.isPassed
                                 ? item.isCurrentPosition
@@ -5549,8 +5708,8 @@ export default function App() {
                       />
                       <span
                         className={`truncate ${isFirst || isLast
-                            ? "font-bold text-foreground"
-                            : "font-medium text-foreground/90"
+                          ? "font-bold text-foreground"
+                          : "font-medium text-foreground/90"
                           }`}
                       >
                         {st.stationName}
@@ -5558,8 +5717,8 @@ export default function App() {
                     </span>
                     <span
                       className={`shrink-0 tabular-nums ${isFirst || isLast
-                          ? "font-extrabold text-primary"
-                          : "font-semibold text-muted-foreground"
+                        ? "font-extrabold text-primary"
+                        : "font-semibold text-muted-foreground"
                         }`}
                     >
                       {st.time ? (st.exact || isFirst ? st.time : `~${st.time}`) : "—"}

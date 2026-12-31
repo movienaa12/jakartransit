@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { createTransitMap, parseMapHash } from "./map.js";
+import { createTransitMap, find3DBuildingBeforeId, parseMapHash } from "./map.js";
 import { filterTransitData } from "./transit.js";
 
 const rawData = JSON.parse(
@@ -452,6 +452,96 @@ test("highlightRoute with trackingActive preserves live split/arrows across re-h
     const splitAfterBasemap = stats.sources.get("active-route-lines")?.data?.features || [];
     assert.ok(splitAfterBasemap.some((f) => f.properties?.kind === "ride-passed"));
     assert.ok(splitAfterBasemap.some((f) => f.properties?.kind === "ride"));
+
+    api.destroy();
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+    globalThis.getComputedStyle = prevGetComputedStyle;
+    globalThis.requestAnimationFrame = prevRaf;
+    globalThis.cancelAnimationFrame = prevCancelRaf;
+  }
+});
+
+test("find3DBuildingBeforeId inserts 3D buildings after flat buildings and roads, before road/place labels and transit lines", () => {
+  // Urutan layer aktual OpenFreeMap dark: water_name (symbol) muncul SEBELUM building & jalan
+  const darkLayers = [
+    { id: "background", type: "background" },
+    { id: "water_name", type: "symbol", "source-layer": "water_name", layout: { "text-field": "{name}" } },
+    { id: "building", type: "fill", "source-layer": "building" },
+    { id: "highway_major_inner", type: "line", "source-layer": "transportation" },
+    { id: "railway_dashline", type: "line", "source-layer": "transportation" },
+    { id: "highway_name_other", type: "symbol", "source-layer": "transportation_name", layout: { "text-field": "{name}" } },
+    { id: "place_city", type: "symbol", "source-layer": "place", layout: { "text-field": "{name}" } },
+  ];
+  assert.equal(find3DBuildingBeforeId(darkLayers), "highway_name_other");
+
+  // Bila style tanpa symbol label pasca-jalan, sisipkan sebelum layer transit agar tidak menutupi jalur
+  const minimalLayers = [
+    { id: "building", type: "fill", "source-layer": "building" },
+    { id: "highway_minor", type: "line", "source-layer": "transportation" },
+    { id: "plang-lines-casing", type: "line" },
+  ];
+  assert.equal(find3DBuildingBeforeId(minimalLayers), "plang-lines-casing");
+});
+
+test("set3D zooms to >=15 in one easeTo, preserves target pitch during GPS follow, respects reduced motion, and dragstart ignores programmatic moves", async () => {
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  const prevGetComputedStyle = globalThis.getComputedStyle;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevCancelRaf = globalThis.cancelAnimationFrame;
+
+  let reducedMotion = false;
+  globalThis.window = {
+    matchMedia: (q) => ({
+      matches: q.includes("prefers-reduced-motion") ? reducedMotion : false,
+    }),
+  };
+  globalThis.document = {
+    documentElement: makeElement(),
+    createElement: () => makeElement(),
+  };
+  globalThis.getComputedStyle = () => ({ getPropertyValue: () => "rgb(15, 23, 42)" });
+  globalThis.requestAnimationFrame = (fn) => {
+    fn();
+    return 1;
+  };
+  globalThis.cancelAnimationFrame = () => {};
+
+  const { mock, stats } = createMockMapLibre();
+  const container = makeElement();
+  let dragStarts = 0;
+
+  try {
+    const api = await createTransitMap(container, prodData, {
+      initialBasemap: "light",
+      maplibregl: mock,
+      onMapDragStart: () => {
+        dragStarts++;
+      },
+    });
+    for (const fn of stats.handlers.get("style.load") || []) fn();
+
+    // Zoom awal 11 -> set3D(true) menaikkan zoom ke 15 dalam satu easeTo bersama pitch 52
+    api.set3D(true);
+    assert.deepEqual(stats.easeToCalls.at(-1), { pitch: 52, zoom: 15, duration: 500 });
+
+    // Update lokasi GPS follow saat 3D aktif harus membawa pitch target (52) agar tidak membatalkan 3D
+    api.showUserLocation(-6.2, 106.82, 15, { follow: true, trackingActive: true });
+    assert.equal(stats.easeToCalls.at(-1).pitch, 52);
+
+    // prefers-reduced-motion aktif -> durasi 0ms; set3D(false) tidak memaksa zoom keluar
+    reducedMotion = true;
+    api.set3D(false);
+    assert.deepEqual(stats.easeToCalls.at(-1), { pitch: 0, bearing: 0, duration: 0 });
+    assert.equal("zoom" in stats.easeToCalls.at(-1), false);
+
+    // dragstart tanpa originalEvent (programatik) tidak mematikan follow; dengan originalEvent mematikan
+    for (const fn of stats.handlers.get("dragstart") || []) fn({});
+    assert.equal(dragStarts, 0);
+    for (const fn of stats.handlers.get("dragstart") || []) fn({ originalEvent: { type: "mousedown" } });
+    assert.equal(dragStarts, 1);
 
     api.destroy();
   } finally {

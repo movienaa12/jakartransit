@@ -795,6 +795,7 @@ export function ensureSchedulesLoaded() {
       import("../../js/relasi.js"),
       import("../../js/timetables.js"),
       import("../../js/platforms.js"),
+      import("../../js/specialSchedules.js"),
     ])
       .then(() => {
         schedulesReady = true;
@@ -3539,7 +3540,37 @@ function buildGapekaMatch(line, stops, best) {
   };
 }
 
-function matchSynthLeg(line, stops, earliestSec, dow) {
+function dateIsoWithOffset(dateRef, dayOff = 0) {
+  if (!dateRef || !Number.isFinite(dateRef.y) || !Number.isFinite(dateRef.m) || !Number.isFinite(dateRef.d)) {
+    return "";
+  }
+  const dt = new Date(Date.UTC(dateRef.y, dateRef.m - 1, dateRef.d + dayOff));
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(dt.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+export function isHolidayDate(dateRef, dayOff = 0) {
+  const iso = dateIsoWithOffset(dateRef, dayOff);
+  if (!iso) return false;
+  const holidays = typeof window !== "undefined" ? window.TRANSIT_SPECIAL_SCHEDULES?.holidays : null;
+  return Array.isArray(holidays) && holidays.includes(iso);
+}
+
+function isHolidayOrWeekend(dow, dateRef = null, dayOff = 0) {
+  return dow === 0 || dow === 6 || isHolidayDate(dateRef, dayOff);
+}
+
+export function getSpecialScheduleEvent(lineId, dateRef, dayOff = 0) {
+  const iso = dateIsoWithOffset(dateRef, dayOff);
+  if (!iso || !lineId) return null;
+  const events = typeof window !== "undefined" ? window.TRANSIT_SPECIAL_SCHEDULES?.events : null;
+  if (!Array.isArray(events)) return null;
+  return events.find((e) => e && e.lineId === lineId && e.date === iso) || null;
+}
+
+function matchSynthLeg(line, stops, earliestSec, dow, dateRef = null) {
   const TT = typeof window !== "undefined" ? window.TRANSIT_TIMETABLES : null;
   const S = TT?.synth;
   if (!S || !stops || stops.length < 2) return null;
@@ -3570,8 +3601,28 @@ function matchSynthLeg(line, stops, earliestSec, dow) {
   const candSecs = [];
   for (const dayOff of [0, 1]) {
     const effDow = (dow + dayOff) % 7;
-    const weekend = effDow === 0 || effDow === 6;
-    if (dir.deps) {
+    const weekend = isHolidayOrWeekend(effDow, dateRef, dayOff);
+    const special = getSpecialScheduleEvent(line.id, dateRef, dayOff);
+    const specialDeps = special?.deps?.[chosenDir] ?? special?.deps?.[String(chosenDir)];
+    const specialWin = Array.isArray(special?.windows) ? special.windows : null;
+    if (Array.isArray(specialDeps) && specialDeps.length) {
+      for (const t0 of specialDeps) {
+        const cand = t0 + off0 + dayOff * 86400;
+        if (cand >= earliestSec - 30) {
+          candSecs.push(cand);
+          if (candSecs.length >= 3) break;
+        }
+      }
+    } else if (specialWin) {
+      for (const [s, e, hw] of specialWin) {
+        const n0 = Math.max(0, Math.ceil((earliestSec - 30 - dayOff * 86400 - off0 - s) / hw));
+        for (let k = 0; k < 3; k++) {
+          const t0 = s + (n0 + k) * hw;
+          if (t0 > e) break;
+          candSecs.push(t0 + off0 + dayOff * 86400);
+        }
+      }
+    } else if (dir.deps) {
       const deps = dir.deps.all || (weekend ? dir.deps.weekend : dir.deps.weekday) || [];
       for (const t0 of deps) {
         const cand = t0 + off0 + dayOff * 86400;
@@ -3638,7 +3689,7 @@ function matchSynthLeg(line, stops, earliestSec, dow) {
   };
 }
 
-function scheduleRideLeg(leg, earliestSec, dow) {
+function scheduleRideLeg(leg, earliestSec, dow, dateRef = null) {
   const { line, stops } = leg;
   const preferredTrainId = leg._preferredTrainId || null;
   if (line.mode === "krl") {
@@ -3683,7 +3734,7 @@ function scheduleRideLeg(leg, earliestSec, dow) {
     const direct = matchGapekaSubLeg(line, stops, earliestSec, dow, preferredTrainId);
     if (direct) return direct;
   } else {
-    const synth = matchSynthLeg(line, stops, earliestSec, dow);
+    const synth = matchSynthLeg(line, stops, earliestSec, dow, dateRef);
     if (synth) return synth;
   }
 
@@ -3760,6 +3811,11 @@ export function scheduleRoute(route, departInfo = null, allLines = null) {
   const baseNow = nowWIB();
   const baseSec = departInfo?.sec ?? baseNow.sec;
   const dow = departInfo?.dow ?? baseNow.dow;
+  const dateRef = departInfo
+    ? Number.isFinite(departInfo.y) && Number.isFinite(departInfo.m) && Number.isFinite(departInfo.d)
+      ? departInfo
+      : null
+    : baseNow;
   const transferBuffers = departInfo?.transferBuffers || null;
   const fallbackBufferMin = Math.max(3, Number(departInfo?.transferBufferMin) || 3);
   const fallbackStationId = departInfo?.transferBufferStationId || null;
@@ -3808,7 +3864,7 @@ export function scheduleRoute(route, departInfo = null, allLines = null) {
     // Pada koridor bersama (mis. Cikarang–Cikampek dilayani Walahar & Jatiluhur,
     // atau Dukuh Atas–Cawang dilayani LRT Bekasi & Cibubur), pilih lin dengan kereta tiba paling awal.
     let chosenLine = leg.line;
-    let res = scheduleRideLeg(leg, cursor, dow);
+    let res = scheduleRideLeg(leg, cursor, dow, dateRef);
     if (Array.isArray(allLines) && leg.stops.length >= 2) {
       for (const altLine of allLines) {
         if (altLine.id === leg.line.id || altLine.mode !== leg.line.mode) continue;
@@ -3816,7 +3872,7 @@ export function scheduleRoute(route, departInfo = null, allLines = null) {
         if (altLine.id === "krl-A" && leg.line.id !== "krl-A") continue;
         const altSet = new Set(altLine.stations || []);
         if (!leg.stops.every((s) => altSet.has(s.id))) continue;
-        const altRes = scheduleRideLeg({ ...leg, line: altLine }, cursor, dow);
+        const altRes = scheduleRideLeg({ ...leg, line: altLine }, cursor, dow, dateRef);
         if (altRes.scheduleSource !== "est" && altRes.arriveSec < res.arriveSec) {
           chosenLine = altLine;
           res = altRes;
@@ -4945,8 +5001,10 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
   const isKpbStation = st.id === KRL_C_KPB_ID;
   if (gSt) {
     const RL = window.TRANSIT_RELASI;
-    // shortcut: libur nasional tak dicek — butuh daftar tanggal, upgrade kalau perlu
-    const wknd = (d) => d === 0 || d === 6;
+    const wknd = (dayOff) => isHolidayOrWeekend((now.dow + dayOff) % 7, now, dayOff);
+    if (isHolidayDate(now, 0) && now.dow >= 1 && now.dow <= 5) {
+      notes.add("Hari libur nasional — memakai pola jadwal akhir pekan.");
+    }
     for (const g of gSt) {
       const L = G.lintas[g.l];
       const rawLineId = (L && (L.line || L.name)) || g.l;
@@ -4969,13 +5027,13 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
               : ""
           : "";
         const batalAkhirPekan = ket.indexOf("Sabtu/Minggu") >= 0;
-        if (!(batalAkhirPekan && wknd(now.dow))) {
+        if (!(batalAkhirPekan && wknd(0))) {
           addLast(lineId, g.d, dep, r[1], viaKey);
           addAll(lineId, g.d, dep, r[1], null, viaKey);
           addNext(lineId, g.d, dep, r[1], null, viaKey);
         }
         if (dep < 4 * 3600) {
-          if (!(batalAkhirPekan && wknd((now.dow + 1) % 7))) {
+          if (!(batalAkhirPekan && wknd(1))) {
             addLast(lineId, g.d, dep + 86400, r[1], viaKey);
             addNext(lineId, g.d, dep + 86400, r[1], null, viaKey);
           }
@@ -5019,7 +5077,48 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
       if (lid.startsWith("krl-") && window.TRANSIT_GAPEKA) continue;
       const dir = S.lines[lid]?.dirs?.[d];
       if (!dir) continue;
-      const weekend = now.dow === 0 || now.dow === 6;
+      const isWeekdayHoliday = isHolidayDate(now, 0) && now.dow >= 1 && now.dow <= 5;
+      const weekend = isHolidayOrWeekend(now.dow, now, 0);
+      const special = getSpecialScheduleEvent(lid, now, 0);
+      if (special) {
+        notes.add(special.note ? `${special.label}: ${special.note}` : special.label);
+      } else if (isWeekdayHoliday) {
+        notes.add("Hari libur nasional — memakai pola jadwal akhir pekan.");
+      }
+
+      const specialDeps = special?.deps?.[d] ?? special?.deps?.[String(d)];
+      const specialWin = Array.isArray(special?.windows) ? special.windows : null;
+      const addSynthSrc = () => {
+        if (lid === "lrt-BK" || lid === "lrt-CB") srcs.add("lrt-jabodebek");
+        else if (lid === "lrt-S") srcs.add("lrt-jakarta");
+        else if (lid === "mrt-M") srcs.add("mrt");
+        else if (lid.startsWith("kalayang-")) srcs.add("kalayang");
+        else if (lid.startsWith("bsd-")) srcs.add("bsd");
+        else anySynth = true;
+      };
+
+      if (Array.isArray(specialDeps) && specialDeps.length > 0) {
+        addLast(lid, dir.to, specialDeps[specialDeps.length - 1] + off);
+        for (const t0 of specialDeps) {
+          addAll(lid, dir.to, t0 + off, null, d);
+          addNext(lid, dir.to, t0 + off, null, d);
+        }
+        addSynthSrc();
+        continue;
+      }
+
+      if (specialWin) {
+        for (const [s, e, hw] of specialWin) {
+          addLast(lid, dir.to, s + Math.floor((e - s) / hw) * hw + off);
+          for (let t0 = s, k = 0; t0 <= e && k < 400; t0 += hw, k++) {
+            const dep = t0 + off;
+            addAll(lid, dir.to, dep, null, d);
+            addNext(lid, dir.to, dep, null, d);
+          }
+        }
+        addSynthSrc();
+        continue;
+      }
 
       const stDepsObj = dir.byStation?.[st.id];
       if (stDepsObj || dir.deps) {
@@ -5032,12 +5131,7 @@ export function getStationBoard(st, lineById, now = nowWIB()) {
             addAll(lid, dir.to, t0 + depOff, null, d);
             addNext(lid, dir.to, t0 + depOff, null, d);
           }
-          if (lid === "lrt-BK" || lid === "lrt-CB") srcs.add("lrt-jabodebek");
-          else if (lid === "lrt-S") srcs.add("lrt-jakarta");
-          else if (lid === "mrt-M") srcs.add("mrt");
-          else if (lid.startsWith("kalayang-")) srcs.add("kalayang");
-          else if (lid.startsWith("bsd-")) srcs.add("bsd");
-          else anySynth = true;
+          addSynthSrc();
         }
         continue;
       }
@@ -6108,9 +6202,9 @@ function legDistanceKm(leg) {
   return (meters * 1.12) / 1000;
 }
 
-function isLrtJabodebekPeak(departSec, dow) {
-  // Akhir pekan (0=Minggu, 6=Sabtu) selalu off-peak (maks Rp 10.000)
-  if (dow === 0 || dow === 6) return false;
+function isLrtJabodebekPeak(departSec, dow, dateRef = null) {
+  // Akhir pekan & hari libur nasional selalu off-peak (maks Rp 10.000)
+  if (isHolidayOrWeekend(dow, dateRef, 0)) return false;
   if (departSec == null) return true;
   const h = Math.floor(((departSec % 86400) + 86400) % 86400 / 3600);
   return (h >= 6 && h <= 8) || (h >= 16 && h <= 19);
@@ -6221,9 +6315,15 @@ function estimateLegFare(leg, departInfo = null) {
 
   if (info.id === "lrt-jabodebek") {
     const km = legDistanceKm(leg);
-    const refSec = leg.departSec ?? departInfo?.sec ?? nowWIB().sec;
-    const refDow = departInfo?.dow ?? nowWIB().dow;
-    const peak = isLrtJabodebekPeak(refSec, refDow);
+    const refNow = nowWIB();
+    const refSec = leg.departSec ?? departInfo?.sec ?? refNow.sec;
+    const refDow = departInfo?.dow ?? refNow.dow;
+    const refDate = departInfo
+      ? Number.isFinite(departInfo.y) && Number.isFinite(departInfo.m) && Number.isFinite(departInfo.d)
+        ? departInfo
+        : null
+      : refNow;
+    const peak = isLrtJabodebekPeak(refSec, refDow, refDate);
     const cap = peak ? 20000 : 10000;
     const raw = 5000 + Math.max(0, Math.ceil(km - 1)) * 700;
     const fare = Math.min(cap, Math.round(raw / 100) * 100);

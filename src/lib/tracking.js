@@ -3822,6 +3822,56 @@ export function resyncTrackingAfterResume(
   };
 }
 
+// Ambil lokasi GPS cepat (high-accuracy timeout pendek) lalu fallback ke akurasi standar untuk kondisi dalam kereta/ruangan.
+export function requestCurrentPositionWithFallback(
+  geolocation,
+  onSuccess,
+  onError,
+  {
+    highAccuracyTimeoutMs = 7000,
+    fallbackTimeoutMs = 10000,
+    fallbackMaxAgeMs = 30000,
+  } = {}
+) {
+  if (!geolocation || typeof geolocation.getCurrentPosition !== "function") {
+    return () => {};
+  }
+  let cancelled = false;
+  geolocation.getCurrentPosition(
+    (pos) => {
+      if (!cancelled) onSuccess?.(pos);
+    },
+    (err) => {
+      if (cancelled) return;
+      if (err?.code === 1) {
+        onError?.(err);
+        return;
+      }
+      geolocation.getCurrentPosition(
+        (pos) => {
+          if (!cancelled) onSuccess?.(pos);
+        },
+        (fallbackErr) => {
+          if (!cancelled) onError?.(fallbackErr);
+        },
+        {
+          enableHighAccuracy: false,
+          maximumAge: fallbackMaxAgeMs,
+          timeout: fallbackTimeoutMs,
+        }
+      );
+    },
+    {
+      enableHighAccuracy: true,
+      maximumAge: 0,
+      timeout: highAccuracyTimeoutMs,
+    }
+  );
+  return () => {
+    cancelled = true;
+  };
+}
+
 export function restoreTrackingSnapshot(
   rawSnapshot,
   {
@@ -3954,7 +4004,7 @@ export function restoreTrackingSnapshot(
 
   const session = createTrackingSession(rehydratedRoute, {
     startedAt: Number.isFinite(snap.session.startedAt) ? snap.session.startedAt : refTs,
-    isFollowingMap: snap.session.isFollowingMap ?? true,
+    isFollowingMap: true, // Selalu aktifkan follow saat reload agar kamera kembali ke titik GPS.
     isQuickOnboard: Boolean(snap.session.isQuickOnboard),
     confirmedTransfers: snap.session.confirmedTransfers || {},
     lockedTripIdOverride: snap.session.lockedTripId || null,
